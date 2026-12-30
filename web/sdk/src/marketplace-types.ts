@@ -17,6 +17,8 @@ export interface MarketplaceCatalogItem {
   readonly recommended: boolean;
   /** The memory a service of it takes; left out for an app that has no template yet. */
   readonly memory_mb?: number;
+  /** What of yours a backup of it has in it, where that is worth knowing before one is set up. */
+  readonly backup_holds?: string;
 }
 
 /** `MarketplaceServiceView`: a provisioned service as shown. */
@@ -39,6 +41,12 @@ export interface MarketplaceService {
   readonly bucket_changed?: boolean;
   /** The cron it is backed up on. Without one it is backed up only when asked. */
   readonly backup_schedule?: string;
+  /** What of yours its backups have in them, as its template in the catalog says it. */
+  readonly backup_holds?: string;
+  /** The `https://` address people open it at. Left out for a service that is not opened in a browser. */
+  readonly address?: string;
+  /** Whether its template has a newer image, which opens the data the service has. */
+  readonly newer_image?: boolean;
   readonly detail: string | null;
 }
 

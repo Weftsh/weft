@@ -141,11 +141,16 @@ pub(crate) fn text(done: &MarketplaceDone) -> String {
         }
         MarketplaceDone::Listed(list) => list
             .iter()
-            .map(|s| format!("{} ({}) — {}{} · {}", s.name, s.template, s.status, on(s), projects_of(s)))
+            .map(|s| {
+                let address = s.address.as_deref().map(|at| format!(" · {at}")).unwrap_or_default();
+                let newer = if s.newer_image { " · a newer image is there" } else { "" };
+                let projects = projects_of(s);
+                format!("{} ({}) — {}{} · {projects}{address}{newer}", s.name, s.template, s.status, on(s))
+            })
             .collect::<Vec<_>>()
             .join("\n"),
         MarketplaceDone::Shown(view) => format!(
-            "{} ({}) is {}{}. Projects: {}. BYO-S3 backup: {}.{}{}",
+            "{} ({}) is {}{}. Projects: {}. BYO-S3 backup: {}.{}{}{}{}",
             view.name,
             view.template,
             view.status,
@@ -153,21 +158,24 @@ pub(crate) fn text(done: &MarketplaceDone) -> String {
             projects_of(view),
             if view.has_backup_config { format!("configured{}", to_bucket(view)) } else { "not configured".to_owned() },
             bucket_changed(view),
+            view.address.as_deref().map(|at| format!("\nIts address: {at}")).unwrap_or_default(),
+            if view.newer_image { "\nIts template has a newer image, which opens the data it has." } else { "" },
             view.detail.as_deref().map(|why| format!("\n{why}")).unwrap_or_default()
         ),
         MarketplaceDone::Linked(did) => rewired(did, ["Linked", "Would link"], "set in"),
         MarketplaceDone::Unlinked(did) => rewired(did, ["Unlinked", "Would unlink"], "taken out of"),
-        MarketplaceDone::Provisioned(view) => format!(
-            "Provisioned {} from {}{}. Status: {}. Link a project with `weft marketplace link {} <project>`.",
-            view.name,
-            view.template,
-            on(view),
-            view.status,
-            view.name
-        ),
+        MarketplaceDone::Provisioned(view) => {
+            let next = match &view.address {
+                Some(at) => format!("Its address: {at}"),
+                None => format!("Link a project with `weft marketplace link {} <project>`.", view.name),
+            };
+            let (name, template, status) = (&view.name, &view.template, &view.status);
+            format!("Provisioned {name} from {template}{}. Status: {status}. {next}", on(view))
+        }
         MarketplaceDone::Deleted(gone) => deleted(gone),
         MarketplaceDone::BackupConfigured(view) => {
-            format!("Configured BYO-S3 backup for {}{}.", view.name, to_bucket(view))
+            let holds = view.backup_holds.as_deref().map(|holds| format!("\n{holds}")).unwrap_or_default();
+            format!("Configured BYO-S3 backup for {}{}.{holds}", view.name, to_bucket(view))
         }
         MarketplaceDone::BackupStarted(view) => {
             format!("Started backup {} ({}).", view.id, view.status)
@@ -285,113 +293,5 @@ fn projects_of(view: &MarketplaceServiceView) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn shop_db() -> MarketplaceServiceView {
-        MarketplaceServiceView {
-            id: "svc_1".to_owned(),
-            name: "shop-db".to_owned(),
-            template: "neon".to_owned(),
-            status: "running".to_owned(),
-            server: Some("srv_1".to_owned()),
-            server_silent_since: None,
-            port: Some(5432),
-            projects: vec!["shop".to_owned()],
-            has_backup_config: false,
-            backup_bucket: None,
-            own_bucket: false,
-            bucket_changed: false,
-            backup_schedule: None,
-            detail: None,
-        }
-    }
-
-    #[test]
-    fn a_service_that_is_stopped_says_why_on_a_line_of_its_own() {
-        let shown = |status: &str, detail: Option<&str>| {
-            let (status, detail) = (status.to_owned(), detail.map(str::to_owned));
-            text(&MarketplaceDone::Shown(MarketplaceServiceView { status, detail, ..shop_db() }))
-        };
-        let stands = |status| {
-            format!("shop-db (neon) is {status} on srv_1. Projects: shop. BYO-S3 backup: not configured.")
-        };
-        assert_eq!(shown("running", None), stands("running"));
-        let why = "it was filling its server's disk, and was stopped";
-        assert_eq!(shown("stopped", Some(why)), format!("{}\n{why}", stands("stopped")));
-    }
-
-    #[test]
-    fn a_service_says_when_it_is_backed_up_and_that_the_teams_bucket_changed() {
-        let shown = |bucket_changed, schedule: Option<&str>| {
-            text(&MarketplaceDone::Shown(MarketplaceServiceView {
-                has_backup_config: true,
-                backup_bucket: Some("dumps".to_owned()),
-                own_bucket: true,
-                bucket_changed,
-                backup_schedule: schedule.map(str::to_owned),
-                ..shop_db()
-            }))
-        };
-        let to = "BYO-S3 backup: configured, to the team's own bucket, dumps";
-        assert!(shown(false, None).ends_with(&format!("{to}.")));
-        assert!(shown(false, Some("0 4 * * *")).ends_with(&format!("{to}, on the schedule 0 4 * * *.")));
-        let said = shown(true, Some("0 4 * * *"));
-        assert!(said.contains("\nThe team's bucket changed, so nothing is backed up: "), "{said}");
-        assert!(said.contains("backup-config shop-db --own-bucket --schedule '0 4 * * *'`"), "{said}");
-        assert!(shown(true, None).contains("backup-config shop-db --own-bucket`"));
-    }
-
-    #[test]
-    fn a_delete_without_a_backup_prints_what_is_lost() {
-        let lost = "It has no complete backup, so all it holds is lost.";
-        let said = |loses: Option<&str>, dry_run| {
-            text(&MarketplaceDone::Deleted(MarketplaceServiceDeleted {
-                service: "shop-db".to_owned(),
-                deleted: true,
-                last_backup: None,
-                loses: loses.map(str::to_owned),
-                projects: Vec::new(),
-                dry_run,
-                redeploys: Vec::new(),
-                kept: Vec::new(),
-            }))
-        };
-        assert_eq!(said(Some(lost), false), format!("Deleted marketplace service shop-db.\n{lost}"));
-        assert_eq!(
-            said(Some(lost), true),
-            format!("Would delete marketplace service shop-db.\n{lost}\nNothing was changed.")
-        );
-        assert_eq!(said(None, false), "Deleted marketplace service shop-db.");
-    }
-
-    #[test]
-    fn a_delete_that_waits_for_a_last_backup_says_where_it_goes_and_that_nothing_is_deleted_yet() {
-        let said = |id: Option<&str>, dry_run| {
-            text(&MarketplaceDone::Deleted(MarketplaceServiceDeleted {
-                service: "shop-db".to_owned(),
-                deleted: dry_run,
-                last_backup: Some(MarketplaceLastBackup {
-                    id: id.map(str::to_owned),
-                    bucket: "dumps".to_owned(),
-                    object: None,
-                }),
-                loses: None,
-                projects: vec![MarketplaceLetGo {
-                    project: "shop".to_owned(),
-                    environments: vec!["production".to_owned()],
-                }],
-                dry_run,
-                redeploys: Vec::new(),
-                kept: Vec::new(),
-            }))
-        };
-        let once = "It is deleted once that is complete, and stays if it fails.";
-        let under_way = format!("Backing up shop-db to dumps first (bak_1). {once}");
-        assert_eq!(said(Some("bak_1"), false), under_way);
-        let rest = "Would delete marketplace service shop-db.\nshop: its variables taken out of production.\nNothing was \
-                    changed.";
-        assert_eq!(said(None, true), format!("Would back up shop-db to dumps first. {once}\n{rest}"));
-        assert_eq!(said(Some("bak_1"), true), format!("{under_way}\n{rest}"));
-    }
-}
+#[path = "marketplace_tests.rs"]
+mod tests;

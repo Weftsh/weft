@@ -40,7 +40,8 @@ pub(crate) struct Client {
     router_key: Option<String>,
     /// Whether the team's bucket answers this server, which every call says (decision 0169).
     bucket: std::sync::Arc<crate::bucket_watch::BucketWatch>,
-    reach: roots::Reach,
+    /// What every call is sent through (`trust`).
+    http: ureq::Agent,
     /// Whom the calls to the team's bucket take its certificate from (`shelf::trust`).
     bucket_trust: weft_reach::Trust,
 }
@@ -79,10 +80,6 @@ impl Client {
         address: Option<std::net::IpAddr>,
         data_dir: &std::path::Path,
     ) -> Self {
-        // A call that outlasts the longest hold by this much is given up on, so a control plane that stopped
-        // answering mid-call cannot stall the agent (decision 0043).
-        let limit = std::time::Duration::from_secs(weft_contracts::MAX_HOLD_SECONDS + 30);
-        let reach = roots::Reach::new(limit);
         let key = std::sync::Arc::new(crate::server_key::ServerKey::at_start(data_dir, token));
         let signing = std::sync::Arc::new(crate::call_signing::CallSigning::at(data_dir));
         let (base, server) = (base.to_owned(), server.to_owned());
@@ -104,7 +101,7 @@ impl Client {
             runs_services: None,
             router_key,
             bucket: std::sync::Arc::default(),
-            reach,
+            http: trust::calling(&weft_reach::Trust::default()),
             bucket_trust: weft_reach::Trust::default(),
         }
     }
@@ -390,10 +387,10 @@ mod dated;
 
 #[path = "client_gone_builds.rs"]
 mod gone_builds;
-#[path = "client_roots.rs"]
-mod roots;
 #[path = "client_services.rs"]
 mod services;
+#[path = "client_trust.rs"]
+mod trust;
 
 #[cfg(test)]
 #[path = "client_tests.rs"]

@@ -67,6 +67,7 @@ mod pool;
 mod prepared;
 mod prepared_at_rest;
 mod project_deletion;
+mod project_deploy_paths;
 mod project_deployments;
 mod project_key;
 mod project_list;

@@ -3,10 +3,14 @@ use serde_json::json;
 use super::{Pattern, Suite, given, started};
 
 fn patterns(scripts: &serde_json::Value, program: &str) -> Vec<Pattern> {
+    read_of(scripts, program).unwrap()
+}
+
+fn read_of(scripts: &serde_json::Value, program: &str) -> Result<Vec<Pattern>, String> {
     let mut found = Vec::new();
     let read = |file: &str| if file == "web/a/tests/run.mjs" { program.to_owned() } else { String::new() };
-    given(scripts.as_object().unwrap(), "test", &mut Vec::new(), &read, "web/a", &mut found);
-    found
+    given(scripts.as_object().unwrap(), "test", &mut Vec::new(), &read, "web/a", &mut found)?;
+    Ok(found)
 }
 
 fn takes(patterns: &[Pattern], file: &str) -> bool {
@@ -51,6 +55,20 @@ fn finds_the_patterns_of_the_scripts_and_programs_a_script_starts() {
     let texts: Vec<&str> = found.iter().map(|pattern| pattern.text.as_str()).collect();
     assert_eq!(texts, ["web/a/src/*.test.ts", "tools/x.test.mjs", "web/a/tests/b/*.test.ts"]);
     assert_eq!(started("run(\"a\", [\"b\"])"), Vec::<String>::new());
+}
+
+/// It was read as one that starts nothing, so its files were said to be run by nothing.
+#[test]
+fn a_script_that_is_no_text_is_said() {
+    for scripts in
+        [json!({ "test": 1 }), json!({ "test": "pnpm run unit", "unit": ["node --test x.test.ts"] })]
+    {
+        let said = read_of(&scripts, "").unwrap_err();
+        assert!(
+            said.starts_with("web/a/package.json: its script `") && said.ends_with("is no text"),
+            "{said}"
+        );
+    }
 }
 
 /// A suite that no gate starts would pass its files as run.

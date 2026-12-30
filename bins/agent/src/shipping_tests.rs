@@ -202,3 +202,24 @@ fn a_minute_of_the_access_log_that_cannot_be_read_waits_and_holds_up_no_other() 
     assert_eq!(turn(), ["minute 3"]);
     assert!(turn().is_empty(), "once");
 }
+
+#[test]
+fn a_minute_of_the_access_log_that_cannot_be_read_is_said_once_a_minute() {
+    let data = TempDir::new("agent-ship-unread-said");
+    let agent = crate::tests::stranded(&data, Arc::new(MemoryRuntime::default()));
+    let folder = data.path().join(ACCESS_LOG_DIR);
+    std::fs::create_dir_all(&folder).unwrap();
+    let minute = |n: usize| folder.join(format!("{}.json", n * 60_000));
+    unreadable(&minute(2));
+    let said = |now_ms: u64| traced(|| agent.apps.sent(agent.apps.collect_logs(now_ms))).1;
+    assert_eq!(said(0).len(), 1);
+    unreadable(&minute(1));
+    assert!(said(59_999).is_empty(), "one line a minute, whichever files they are");
+    let events = said(60_000);
+    assert_eq!((warned_of(&events, &minute(1)), events.len()), (1, 1), "of the oldest: {events:?}");
+    assert_eq!(events[0].fields["unread"], "2");
+
+    // A clock set back a minute does not silence it.
+    assert_eq!(said(0).len(), 1);
+    assert!(said(1).is_empty());
+}

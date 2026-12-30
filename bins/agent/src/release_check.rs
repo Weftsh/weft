@@ -6,9 +6,9 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 use flate2::read::GzDecoder;
-use ureq::tls::TlsConfig;
 use weft_adapter_crypto::{Ed25519Check, sha256_hex};
 use weft_ports::{SignatureCheck, read_at_most};
+use weft_reach::Trust;
 
 /// The most any file of a release may be: an agent and a router, with room to grow.
 const MOST_BYTES: u64 = 256 * 1024 * 1024;
@@ -68,20 +68,7 @@ fn fetch(url: &str, roots: Option<&Path>) -> Result<Vec<u8>, String> {
         let file = std::fs::File::open(path).map_err(|e| format!("cannot read {url}: {e}"))?;
         read_at_most(file, MOST_BYTES).map_err(|e| format!("cannot read {url}: {e}"))
     } else if url.starts_with("https://") || url.starts_with("http://") {
-        let mut answer = client(None).get(url).call();
-        if let (Err(error), Some(roots)) = (&answer, roots)
-            && not_trusted(error)
-        {
-            let tls = weft_reach::trusts_only(roots)
-                .map_err(|e| format!("cannot fetch {url}: {error}, and {e}"))?;
-            let by_them = client(Some(tls)).get(url).call();
-            if let Err(by_it) = &by_them
-                && not_trusted(by_it)
-            {
-                return Err(format!("cannot fetch {url}: {}", refused_by_both(error, roots, by_it)));
-            }
-            answer = by_them;
-        }
+        let answer = client(roots).get(url).call();
         let mut response = answer.map_err(|e| format!("cannot fetch {url}: {e}"))?;
         if response.status() != 200 {
             return Err(format!("{url} answered {}", response.status()));
@@ -93,33 +80,11 @@ fn fetch(url: &str, roots: Option<&Path>) -> Result<Vec<u8>, String> {
     }
 }
 
-/// What asks for a file of a release: trusting `tls`'s roots, or Mozilla's.
-fn client(tls: Option<TlsConfig>) -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .timeout_global(Some(std::time::Duration::from_secs(600)))
-        .tls_config(tls.unwrap_or_default())
-        .build()
-        .into()
-}
-
-/// Whether the server's certificate was refused, and so nothing sent to it.
-pub(crate) fn not_trusted(error: &ureq::Error) -> bool {
-    let ureq::Error::Io(error) = error else { return false };
-    let tls = error.get_ref().and_then(|inner| inner.downcast_ref::<rustls::Error>());
-    matches!(tls, Some(rustls::Error::InvalidCertificate(_)))
-}
-
-/// A certificate that Mozilla's authorities refused with `mozilla`, and those in `roots` with `by_it`: both reasons, as
-/// the file is not what is wrong where the certificate is for another name or too old.
-pub(crate) fn refused_by_both(mozilla: &ureq::Error, roots: &Path, by_it: &ureq::Error) -> String {
-    format!("{} (SSL_CERT_FILE names {}, and by it: {})", reason(mozilla), roots.display(), reason(by_it))
-}
-
-/// Why a certificate was refused, without the kind of error `ureq` puts before it.
-pub(crate) fn reason(error: &ureq::Error) -> String {
-    let error = error.to_string();
-    error.strip_prefix("io: ").unwrap_or(&error).to_owned()
+/// What asks for a file of a release: trusting Mozilla's roots, and where those refuse a certificate, the ones in `roots`.
+fn client(roots: Option<&Path>) -> ureq::Agent {
+    Trust::new(roots.map(Path::to_owned)).agent(|config| {
+        config.http_status_as_error(false).timeout_global(Some(std::time::Duration::from_secs(600)))
+    })
 }
 
 /// Unpacks the agent and the router from `archive` into `into`, a new folder, each executable; an archive without

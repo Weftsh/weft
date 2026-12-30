@@ -1,6 +1,7 @@
 //! `logs.feature`: apps that print, run by the real agent, read back through `weft logs`.
 
 use cucumber::{given, then, when};
+use weft_ports::{BUILD_PROCESS, KEPT_BUILDS, NewLogLine};
 
 use super::builds::through_the_router;
 use super::projects::weft;
@@ -73,6 +74,22 @@ async fn latest_build_log(world: &mut Weft) -> String {
     let outcome = weft(world, &format!("weft deployments logs shop {}", latest.id), TOKEN).await;
     assert_eq!(outcome.code, 0, "{outcome:?}");
     outcome.stdout
+}
+
+/// What a project's deploys do in time: only the logs of its newest builds are kept, and the others' lines go.
+#[when(regex = r"^shop's (\d+) newest build logs are of other builds$")]
+async fn the_newest_build_logs_are_of_others(world: &mut Weft, builds: usize) {
+    assert_eq!(builds, KEPT_BUILDS, "how many builds' logs a project keeps");
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let project = state.projects().get(&weft_domain::TeamId::first(), "shop").await.unwrap();
+    let now = state.clock.now();
+    let line = |n| NewLogLine {
+        revision: format!("rev_other_{n}"),
+        process: BUILD_PROCESS.to_owned(),
+        at: now,
+        text: "built".to_owned(),
+    };
+    state.logs().record(&project.id, (0..builds).map(line).collect(), now).await.unwrap();
 }
 
 #[then(expr = "the latest deployment's build log shows {string}")]

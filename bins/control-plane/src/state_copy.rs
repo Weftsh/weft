@@ -75,7 +75,7 @@ impl<S: Stores> Clone for Parts<S> {
             clock: Arc::clone(&self.clock),
             domains: self.domains.clone(),
             token: self.token.clone(),
-            agent_token: self.agent_token.clone(),
+            also_let_in: self.also_let_in.clone(),
             server_keys: Arc::clone(&self.server_keys),
             app_keys: Arc::clone(&self.app_keys),
             macs: self.macs.clone(),

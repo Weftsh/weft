@@ -151,6 +151,9 @@ without it, si-quin reads: GitHub is unreachable
 GitHub could not be reached: io: invalid peer certificate: UnknownIssuer
 -> ok       a control plane whose GitHub is behind a certificate that only its SSL_CERT_FILE knows signs people in, and without that line nobody
 
+== an operator's digest of a reviewer's password starts a control plane, and the password in its place does not
+-> ok       an operator's digest of a reviewer's password starts a control plane, and the password in its place does not
+
 == a control plane with WEFT_DEMO=1 answers a browser in the demo from samples and lets it change nothing, and without it takes it for nobody
 > GET http://127.0.0.1:<port>/v1/me
 >   (as a browser in the demo)

@@ -16,7 +16,7 @@ is trusted for the connection it came over.
    the named ones alone. Nothing of it was sent before: a certificate is judged before the first byte of a request. A call
    that fails for any other reason is not sent again by this.
 2. **One rule for every call to the control plane**: claims, reports, logs, folders and the agent's own lines all go through
-   `Reach` (`bins/agent/src/client_roots.rs`), which alone holds what makes a connection there.
+   the one client that `bins/agent/src/client_trust.rs` makes with the shared one (`crates/reach`).
 3. **A file that is missing or cannot be read stops no call that Mozilla's authorities are enough for.** Where they are not,
    the error says why each refused, Mozilla's first, and names the file. After a refusal the file is read again at the
    next call, so a mended one needs no restart. (An agent whose builds fetch their own runtimes still does not start

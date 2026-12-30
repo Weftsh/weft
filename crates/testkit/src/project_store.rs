@@ -10,7 +10,7 @@ use weft_ports::{FirewallChanged, ProjectStore, ProjectStoreError};
 pub use crate::project_memory::keeps_the_memory_a_projects_apps_get;
 pub use crate::project_settings::makes_each_change_to_the_settings_that_stand;
 use crate::project_settings::{with_access, with_build, with_freeze};
-pub use crate::project_stops::*;
+pub use crate::{project_deploy_paths::*, project_stops::*};
 
 pub fn project(id: &str, team: &str, name: &str) -> Project {
     Project {
@@ -26,6 +26,7 @@ pub fn project(id: &str, team: &str, name: &str) -> Project {
         production_branch: "main".to_owned(),
         branch_previews_enabled: true,
         auto_deploy: true,
+        deploy_paths: Default::default(),
         worker_only: false,
         uptime_alerts_enabled: true,
         uptime_recovery_alerts: true,
@@ -355,7 +356,7 @@ macro_rules! project_store_contract {
                 keeps_a_projects_production_branch,
                 keeps_who_may_open_a_project, makes_each_change_to_the_settings_that_stand,
                 keeps_whether_branch_previews_deploy,
-                keeps_whether_auto_deploy_runs,
+                keeps_whether_auto_deploy_runs, keeps_a_projects_deploy_paths,
                 keeps_that_a_project_is_stopped, starts_a_stopped_project_and_no_other,
                 changes_no_stop_of_a_project_that_runs,
                 is_started_only_by_the_deploy_noted_last, waits_for_each_server_until_it_answers_this_stop,
@@ -383,7 +384,7 @@ macro_rules! project_store_contract {
                 keeps_a_projects_production_branch,
                 keeps_who_may_open_a_project, makes_each_change_to_the_settings_that_stand,
                 keeps_whether_branch_previews_deploy,
-                keeps_whether_auto_deploy_runs,
+                keeps_whether_auto_deploy_runs, keeps_a_projects_deploy_paths,
                 keeps_that_a_project_is_stopped, starts_a_stopped_project_and_no_other,
                 changes_no_stop_of_a_project_that_runs,
                 is_started_only_by_the_deploy_noted_last, waits_for_each_server_until_it_answers_this_stop,

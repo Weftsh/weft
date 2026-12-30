@@ -56,6 +56,7 @@ fn typed_by_people() -> Kept {
     kept! {
         TeamId by |t| TeamId::parse(t).ok(), |v| v.to_string(), &["team_a", "team_gh_mona-lisa"];
         RootDirectory by |t| RootDirectory::parse(t).ok().flatten(), |v| v.to_string(), &["web/site", "a/..b", "a b/c"];
+        DeployPaths by |t| DeployPaths::parse(t).ok(), |v| v.to_string(), &["web, !**/*.md", "! a /,b c", "a/[b]"];
         OutputDirectory by |t| OutputDirectory::parse(t).ok(), |v| v.to_string(), &["./dist/", "src/../a b", "/"];
         RepoRef by |t| RepoRef::parse(t).ok(), |v| v.to_string(), &["acme/shop", "Acme-Co/Shop.Web_2"];
         ProjectSlug by |t| ProjectSlug::parse(t).ok(), |v| v.to_string(), &["shop", "my-app"];

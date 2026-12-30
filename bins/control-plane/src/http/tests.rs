@@ -48,6 +48,7 @@ pub(crate) fn state() -> State {
         web_risk: None,
         preview_wildcard: true,
         demo: false,
+        reviewer: None,
         abuse: Default::default(),
         github_urls: crate::config::GitHubUrls::github_com(),
     };

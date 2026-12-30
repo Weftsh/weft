@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 
 use weft_domain::EnvTarget::{Preview, Production};
+use weft_domain::marketplace::{MarketplaceName, MarketplaceService, ServiceStatus, TemplateId};
 use weft_domain::{EnvTarget, Project};
 use weft_ports::{EnvStore, MarketplaceStore, OpenError, Sealer, StoredEnv};
 use weft_testkit::block_on;
@@ -69,7 +70,7 @@ fn links_no_service_that_nothing_answers_for() {
     let m = world.marketplace();
     let link = || block_on(m.link(&team(), "shop-db", "shop", None, false));
     let stop = weft_domain::marketplace::ServiceChange::Stopped("it ended with 1".to_owned());
-    let name = weft_domain::marketplace::MarketplaceName::parse("shop-db").unwrap();
+    let name = MarketplaceName::parse("shop-db").unwrap();
     let server = weft_domain::ServerId::parse("srv_1").unwrap();
     let service = block_on(world.services.find(&team(), &name)).unwrap().unwrap().id;
     block_on(world.services.change(&team(), &service, &server, stop)).unwrap().unwrap();
@@ -82,6 +83,26 @@ fn links_no_service_that_nothing_answers_for() {
     // By a name that holds wherever it runs, at the port its container listens on.
     let (_, url) = world.urls().pop().unwrap();
     assert!(url.ends_with("@shop-db.services.internal:5432/neondb"), "{url}");
+}
+
+/// Whatever else stands in the way: it can never be linked, also once it runs.
+#[test]
+fn links_no_service_whose_template_exports_no_variable() {
+    let world = begin();
+    let hooks = MarketplaceService {
+        id: weft_domain::ServiceId::parse("svc_hooks").unwrap(),
+        name: MarketplaceName::parse("hooks").unwrap(),
+        template: TemplateId::parse("svix").unwrap(),
+        status: ServiceStatus::Failed,
+        ..world.seed_neon_service("other-db")
+    };
+    block_on(world.services.create(hooks)).unwrap();
+    for dry_run in [true, false] {
+        let refused = block_on(world.marketplace().link(&team(), "hooks", "shop", None, dry_run));
+        assert_eq!(refused.unwrap_err().to_string(), "there is nothing to link: people open it in a browser");
+    }
+    let hooks = block_on(world.marketplace().show(&team(), "hooks")).unwrap();
+    assert!(hooks.service.links.is_empty());
 }
 
 #[test]

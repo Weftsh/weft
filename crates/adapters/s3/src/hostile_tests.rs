@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::extract::RawQuery;
 use axum::response::IntoResponse;
@@ -11,6 +11,7 @@ use tokio::sync::Semaphore;
 use weft_ports::{BlobStore, MOST_HELD, ObjectStore, StoreError};
 use weft_testkit::TempDir;
 use weft_testkit::endless::Endless;
+use weft_testkit::time_that_ran::Limit;
 
 use super::{KEY, S3Location, S3Store, SECRET, key, run};
 use crate::Turn;
@@ -71,13 +72,13 @@ fn gives_up_on_a_listing_that_always_names_another_page() {
     run(async {
         let (endpoint, asked) = always_another_page().await;
         let store = at(&endpoint);
-        let listed = tokio::time::timeout(Duration::from_secs(20), store.list_sized("blobs/", 10)).await;
+        let listed = Limit::of(Duration::from_secs(20)).wait_for(store.list_sized("blobs/", 10)).await;
         assert_eq!(
             said(listed.expect("still listing")),
             format!("the bucket's listing did not end in {MOST_PAGES} pages")
         );
         assert_eq!(asked.load(Ordering::SeqCst), MOST_PAGES);
-        let listed = tokio::time::timeout(Duration::from_secs(20), store.list("blobs/")).await;
+        let listed = Limit::of(Duration::from_secs(20)).wait_for(store.list("blobs/")).await;
         assert!(said(listed.expect("still listing")).contains("did not end"));
         assert_eq!(asked.load(Ordering::SeqCst), 2 * MOST_PAGES);
     });
@@ -107,9 +108,9 @@ fn trickling() -> String {
 fn gives_up_on_a_listing_sent_a_byte_at_a_time() {
     run(async {
         let store = at(&trickling()).answering_within(Duration::from_millis(150));
-        let started = Instant::now();
+        let limit = Limit::of(Duration::from_secs(5));
         assert!(store.list("").await.is_err());
-        assert!(started.elapsed() < Duration::from_secs(5), "waited {:?}", started.elapsed());
+        assert!(!limit.is_over(), "waited {:?}", limit.ran());
     });
 }
 
@@ -126,12 +127,13 @@ fn holds_a_turn_until_the_call_itself_has_ended_and_refuses_what_finds_none() {
         let its_own = || [turn(&one, "its own are all under way")];
         let store = at(&slow).answering_within(Duration::from_millis(400)).taking_turns(its_own());
         // Whoever asked goes away at once; the call it left behind still holds the thread, and the turn.
+        // ast-grep-ignore: test-limit-counts-a-halt -- the moment after which it goes away, no limit.
         let left = tokio::time::timeout(Duration::from_millis(50), store.list("")).await;
         assert!(left.is_err());
         assert_eq!(one.available_permits(), 0);
         let impatient = at(&slow).answering_within(Duration::from_millis(20)).taking_turns(its_own());
         assert_eq!(said(impatient.list("").await), "its own are all under way");
-        let waited = tokio::time::timeout(Duration::from_secs(10), one.acquire()).await;
+        let waited = Limit::of(Duration::from_secs(10)).wait_for(one.acquire()).await;
         assert!(waited.is_ok(), "the call ended and kept its turn");
     });
 }

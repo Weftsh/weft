@@ -2,7 +2,7 @@ use super::*;
 use crate::changelog::repo::Repo;
 use crate::images;
 use crate::own_tree::{file, whole};
-use crate::web_tests::Suite;
+use crate::web_suites::Suite;
 
 fn tests<C: FromIterator<Test>>(names: &[(&str, &str)]) -> C {
     names.iter().map(|(package, name)| ((*package).to_owned(), (*name).to_owned())).collect()

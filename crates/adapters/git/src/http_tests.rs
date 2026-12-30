@@ -12,7 +12,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use weft_domain::{RepoRef, RepoToken, Timestamp};
 use weft_ports::{Source, SourceError};
-use weft_testkit::{TempDir, told_when_stopped};
+use weft_testkit::{TempDir, time_that_ran::Limit, told_when_stopped};
 
 use super::tests::upstream;
 use super::{GitSource, without};
@@ -247,7 +247,7 @@ fn stops_git_when_its_host_never_answers() {
             let (done, said) = std::sync::mpsc::channel();
             let into = dir.path().join(format!("{within:?}"));
             std::thread::spawn(move || done.send(source.fetch(&shop(), "main", None, None, &into)).unwrap());
-            let fetched = said.recv_timeout(within + std::time::Duration::from_secs(20));
+            let fetched = Limit::of(within + std::time::Duration::from_secs(20)).recv(&said);
             let Err(SourceError::Failed(why)) = fetched.expect("git is still waiting") else {
                 panic!("it fetched from a host that says nothing");
             };
