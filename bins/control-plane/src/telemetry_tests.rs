@@ -3,7 +3,6 @@
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 
-use tracing::instrument::WithSubscriber;
 use weft_adapter_fakes::MemoryProjects;
 use weft_ports::ProjectStore;
 
@@ -17,7 +16,7 @@ type Sent = Vec<(String, String, BTreeMap<String, Property>)>;
 async fn sent_after(projects: &MemoryProjects, code: impl FnOnce()) -> Sent {
     let (subscriber, events, _) = subscriber();
     // The subscriber, and the layer's end of the channel with it, is dropped once `code` has run.
-    tracing::subscriber::with_default(subscriber, code);
+    weft_testkit::heard_by(subscriber, code);
     let sent = Mutex::new(Vec::new());
     forward(events, projects, |team, event, properties| {
         sent.lock().unwrap().push((team.to_string(), event.to_owned(), properties));
@@ -79,7 +78,7 @@ const TO_A_FULL_DISK: &str = "WEFT_LINES_TO_A_FULL_DISK";
 #[test]
 fn a_line_a_full_disk_refuses_is_dropped_and_nothing_panics() {
     if std::env::var_os(TO_A_FULL_DISK).is_some() {
-        tracing::subscriber::with_default(subscriber().0, || job_finished("prj_shop"));
+        weft_testkit::heard_by(subscriber().0, || job_finished("prj_shop"));
         return;
     }
     // `--nocapture`, so what the test prints goes to the real standard error, as the control plane's does.
@@ -108,7 +107,7 @@ async fn the_log_has_a_librarys_warnings_and_no_word_of_the_statements_a_request
             tracing::info!("a line of Weft's own");
         };
         let (subscriber, _events, _logs) = subscriber();
-        let ((), waited) = crate::timing::counted(request).with_subscriber(subscriber).await;
+        let ((), waited) = weft_testkit::heard_through(subscriber, crate::timing::counted(request)).await;
         assert_eq!(waited.statements, 3, "each is counted all the same");
         return;
     }

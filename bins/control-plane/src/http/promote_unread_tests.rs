@@ -21,7 +21,7 @@ impl Shop {
     async fn logged(&self, path: &str) -> (StatusCode, Value, Vec<String>) {
         let (subscriber, _events, switch) = subscriber();
         let kept = switch.on(Level::WARN).unwrap();
-        let here = tracing::subscriber::set_default(subscriber);
+        let here = weft_testkit::heard_while_kept(subscriber);
         let (status, answer) = self.ask(Method::POST, path, None).await;
         // The last holds on the lines: `send_on` ends once they are sent.
         drop((here, switch));

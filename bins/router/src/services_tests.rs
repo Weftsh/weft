@@ -112,7 +112,7 @@ pub(crate) fn log(dir: &TempDir) -> (impl Fn() -> String, tracing::subscriber::D
     let path = dir.path().join("log");
     let file = Arc::new(std::fs::File::create(&path).unwrap());
     let log = tracing_subscriber::fmt().with_ansi(false).with_writer(file).finish();
-    (move || std::fs::read_to_string(&path).unwrap(), tracing::subscriber::set_default(log))
+    (move || std::fs::read_to_string(&path).unwrap(), weft_testkit::heard_while_kept(log))
 }
 
 #[tokio::test]

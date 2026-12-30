@@ -4,7 +4,6 @@
 use axum::Router;
 use axum::http::{Method, header};
 use serde_json::{Value, json};
-use tracing::instrument::WithSubscriber;
 use weft_adapter_fakes::RecordingAnalytics;
 
 use super::super::session_tests::{Sent, send};
@@ -33,15 +32,13 @@ async fn ask(app: &Router, method: Method, path: &str, key: &str, body: Option<V
     let key = (header::HeaderName::from_static("idempotency-key"), key);
     let headers = [(header::AUTHORIZATION, bearer.as_str()), key];
     let (subscriber, _telemetry, _logs) = crate::telemetry::subscriber();
-    let sent = send(app, method, path, &headers, body).with_subscriber(subscriber).await;
+    let sent = weft_testkit::heard_through(subscriber, send(app, method, path, &headers, body)).await;
     assert!(sent.status.is_success(), "{path}: {}", String::from_utf8_lossy(&sent.body));
     sent
 }
 
 #[tokio::test]
 async fn an_answer_and_its_event_say_the_statements_postgres_saw_and_none_of_their_words() {
-    // The pool opens connections beside the calls.
-    weft_testkit::asks_every_time();
     let relay = Relay::to(&new_database("timing").await).await;
     let analytics = RecordingAnalytics::default();
     let app = router(plane(&relay.url).await.with_analytics(analytics.clone()));

@@ -200,7 +200,7 @@ async fn an_outage_whose_webhooks_could_not_be_read_is_logged_and_queued_by_the_
     let look = async || {
         let (subscriber, _events, switch) = subscriber();
         let kept = switch.on(tracing::Level::WARN).unwrap();
-        let here = tracing::subscriber::set_default(subscriber);
+        let here = weft_testkit::heard_while_kept(subscriber);
         crate::offline::look_at_every_server(&state, &CannedProbe::default()).await.unwrap();
         // The last holds on the lines: `send_on` ends once they are sent.
         drop((here, switch));

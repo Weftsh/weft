@@ -28,7 +28,7 @@ pub(super) const MARKER: &str = "zebrafinch";
 async fn kept_of(from: Level, work: impl Future<Output = ()>) -> Kept {
     let (subscriber, _events, switch) = subscriber();
     let kept = switch.on(from).unwrap();
-    let here = tracing::subscriber::set_default(subscriber);
+    let here = weft_testkit::heard_while_kept(subscriber);
     work.await;
     tokio::time::sleep(Duration::from_millis(50)).await;
     drop(here);
@@ -219,7 +219,7 @@ fn answers_as_fast_with_a_posthog_that_never_answers_or_refuses_as_with_none() {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         runtime.block_on(async {
             let (subscriber, _events, switch) = subscriber();
-            let _here = tracing::subscriber::set_default(subscriber);
+            let _here = weft_testkit::heard_while_kept(subscriber);
             let sending = host.as_ref().map(|host| {
                 tokio::spawn(send_on(switch.on(Level::WARN).unwrap(), PostHog::new(host, "phc_test")))
             });

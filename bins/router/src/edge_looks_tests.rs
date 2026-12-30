@@ -316,7 +316,7 @@ fn says_which_stranger_it_closed_once_a_minute_however_many_come() {
     let written = Written::default();
     let kept = written.clone();
     let log = tracing_subscriber::fmt().with_ansi(false).with_writer(move || kept.clone()).finish();
-    tracing::subscriber::with_default(log, || {
+    weft_testkit::heard_by(log, || {
         assert!(super::passes_here(&state, "127.0.0.1".parse().unwrap()));
         for stranger in ["127.0.0.7", "127.0.0.8", "127.0.0.8"] {
             assert!(!super::passes_here(&state, stranger.parse().unwrap()));
