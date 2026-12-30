@@ -15,6 +15,7 @@ use weft_contracts::{AgentLogLine, Kept, ROUTER_GRANT_MS, RouterGrant, ShareLink
 use weft_domain::Timestamp;
 use weft_ports::Signer;
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
 use crate::comes_to::{DONE_WITHIN, comes_to};
 use crate::{RouterState, router};
@@ -249,7 +250,7 @@ fn someone_who_opens_a_log_and_reads_none_of_it_holds_no_thread_files_are_served
         let unread = open(&state, &signer).await;
         let blog = Request::builder().uri("/").header("host", "blog.weft.test");
         let blog = router(Arc::clone(&state)).oneshot(blog.body(axum::body::Body::empty()).unwrap());
-        let served = tokio::time::timeout(Duration::from_secs(2), blog).await;
+        let served = Limit::of(Duration::from_secs(2)).wait_for(blog).await;
         drop(unread);
         served.map(|page| page.unwrap().status())
     });

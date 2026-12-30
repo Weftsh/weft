@@ -18,8 +18,10 @@ use tower::ServiceExt;
 use weft_adapter_fakes::ManualClock;
 use weft_contracts::{AgentAnswer, AgentCommand};
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
 use crate::lifecycle::AgentLink;
+use crate::waits::OUTLASTS_A_HALT;
 use crate::{RouterState, router};
 
 /// The agent beside the router: says what is frozen, and on a wake writes where the app listens.
@@ -152,7 +154,7 @@ fn state(dir: &TempDir, agent: &Agent, clock: &Arc<ManualClock>) -> Arc<RouterSt
         RouterState::new(dir.path())
             .with_clock(Arc::clone(clock))
             .with_agent(agent.clone())
-            .with_wake_waits(Duration::from_millis(100), Duration::from_secs(5)),
+            .with_wake_waits(Duration::from_millis(100), OUTLASTS_A_HALT),
     )
 }
 
@@ -242,6 +244,7 @@ async fn freezes_an_app_again_after_a_visitor_left_while_it_was_waking() {
     let state = state(&dir, &agent, &clock);
     state.say_hello().await;
     let ask = || router(Arc::clone(&state)).oneshot(get("feature--shop.weft.test", false));
+    // ast-grep-ignore: test-limit-counts-a-halt -- the moment after which a visitor leaves, no limit.
     let leaves = || tokio::time::timeout(Duration::from_millis(5), ask());
     assert!(leaves().await.is_err(), "it left before the app was up");
     // One that stays is served all the same, and one that leaves beside it takes nothing of its with it.
@@ -286,6 +289,8 @@ async fn shows_a_browser_the_waking_page_while_the_app_starts() {
     let again = router(Arc::clone(&state)).oneshot(get("feature--shop.weft.test", true)).await.unwrap();
     assert_eq!(text(again).await.0, StatusCode::SERVICE_UNAVAILABLE, "still starting");
     up.notify_one();
+    let waited = router(Arc::clone(&state)).oneshot(get("feature--shop.weft.test", false)).await.unwrap();
+    assert_eq!(text(waited).await.0, StatusCode::OK, "one that shows no page waits for it");
     let later = router(Arc::clone(&state)).oneshot(get("feature--shop.weft.test", true)).await.unwrap();
     assert_eq!(text(later).await, (StatusCode::OK, "hello from the app".to_owned()));
     assert_eq!(agent.said(), ["hello", "wake prj_1/rev_1"]);
@@ -312,7 +317,7 @@ async fn opens_nothing_until_the_agent_has_said_what_is_frozen() {
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert!(!waiting.is_finished(), "served before the hello");
     state.say_hello().await;
-    let answer = waiting.await.unwrap().unwrap();
+    let answer = Limit::of(Duration::from_secs(5)).wait_for(waiting).await.expect("served").unwrap().unwrap();
     assert_eq!(text(answer).await.0, StatusCode::OK);
     assert_eq!(agent.said(), ["hello", "wake prj_1/rev_1"], "it would have reached a stopped app");
 }

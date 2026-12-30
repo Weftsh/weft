@@ -10,8 +10,9 @@ use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 use weft_adapter_fakes::ManualClock;
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
-use super::tests::NOW;
+use super::tests::{NOW, held_for};
 use crate::crossing::tests::{API, HERE, THERE, WEB, called, calls, key, serve_there, server};
 use crate::hop::HopKey;
 use crate::{Forwarder, RouterState};
@@ -124,7 +125,7 @@ pub(super) async fn still_held(call: &JoinHandle<Answer>, why: &str) {
 }
 
 pub(super) async fn soon<T>(answer: impl Future<Output = T>) -> T {
-    tokio::time::timeout(LONG / 2, answer).await.expect("no call waits for the longer wait")
+    Limit::of(LONG / 2).wait_for(answer).await.expect("no call waits for the longer wait")
 }
 
 /// Answered by api itself: it says the host it was asked at first.
@@ -199,7 +200,7 @@ async fn a_held_call_waits_as_long_as_a_visitor_would_and_is_then_told_the_app_m
         two.here("srv_a", part("leaving"));
         let began = tokio::time::Instant::now();
         let (status, told) = soon(called(&two.here, headers)).await;
-        assert!(began.elapsed() >= short, "it was held first");
+        assert!(held_for(short, began), "it was held first");
         assert_eq!((status, told.as_str()), (StatusCode::SERVICE_UNAVAILABLE, MOVING), "{headers:?}");
         // One that crossed waits on the other server for as long, and is told the same.
         let two = Two::servers(false, (LONG, LONG), short).await;

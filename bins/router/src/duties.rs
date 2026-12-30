@@ -58,6 +58,7 @@ mod tests {
     use std::time::Duration;
 
     use super::Duties;
+    use weft_testkit::time_that_ran::Limit;
 
     async fn steady() {
         std::future::pending::<()>().await;
@@ -72,7 +73,7 @@ mod tests {
             panic!("failed printing to stderr: No space left on device (os error 28)")
         });
         duties.start("certificates", steady());
-        let ended = tokio::time::timeout(Duration::from_secs(10), duties.first_ended()).await;
+        let ended = Limit::of(Duration::from_secs(10)).wait_for(duties.first_ended()).await;
         assert_eq!(
             ended.as_deref(),
             Ok(
@@ -86,7 +87,7 @@ mod tests {
         let mut duties = Duties::default();
         duties.start("freeze sweep", steady());
         duties.start("callers", async {});
-        let ended = tokio::time::timeout(Duration::from_secs(10), duties.first_ended()).await;
+        let ended = Limit::of(Duration::from_secs(10)).wait_for(duties.first_ended()).await;
         assert_eq!(ended.as_deref(), Ok("its callers duty ended"));
     }
 

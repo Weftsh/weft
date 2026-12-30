@@ -11,6 +11,7 @@ use tokio::time::Instant;
 use weft_adapter_fakes::{ManualClock, MemoryCertificates, MemoryResolver};
 use weft_domain::{BuildEnd, Resolved, RevisionId, TeamId};
 use weft_ports::DomainResolver;
+use weft_testkit::time_that_ran::Limit;
 
 use super::router;
 use super::tests::{authed, state};
@@ -82,7 +83,8 @@ impl Plane {
     async fn ask(&self, method: Method, path: &str, body: Option<Value>) -> Value {
         let at = format!("/v1/{path}");
         let asked = authed(&self.app, method, &at, body);
-        let (status, said) = tokio::time::timeout(Duration::from_secs(60), asked)
+        let (status, said) = Limit::of(Duration::from_secs(60))
+            .wait_for(asked)
             .await
             .unwrap_or_else(|_| panic!("{path} waits for DNS"));
         assert!(status.is_success(), "{path}: {said}");

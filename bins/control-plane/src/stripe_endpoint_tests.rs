@@ -11,6 +11,7 @@ use tower::ServiceExt;
 use weft_adapter_fakes::{FakeStripe, PLAN_PRICE};
 use weft_adapter_fetch::HttpProbe;
 use weft_ports::BillingEndpoint;
+use weft_testkit::time_that_ran::Limit;
 
 use super::*;
 use crate::http::tests::state;
@@ -134,10 +135,11 @@ async fn the_api_answers_while_stripe_never_does() {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     };
-    tokio::time::timeout(Duration::from_secs(10), asked).await.expect("the check never began");
+    Limit::of(Duration::from_secs(10)).wait_for(asked).await.expect("the check never began");
     let request = Request::get("/healthz").body(Body::empty()).unwrap();
-    let answer = tokio::time::timeout(Duration::from_secs(10), crate::router(state).oneshot(request)).await;
+    let answer = Limit::of(Duration::from_secs(10)).wait_for(crate::router(state).oneshot(request)).await;
     assert_eq!(answer.expect("the API waits for Stripe").unwrap().status(), StatusCode::OK);
+    // ast-grep-ignore: test-limit-counts-a-halt (a real time, in which none may end)
     let ended = tokio::time::timeout(Duration::from_millis(50), loops.first_ended()).await;
     assert!(ended.is_err(), "{ended:?}");
 }

@@ -15,7 +15,7 @@ use weft_domain::log_line::{FieldValue, LeavingLine, Program};
 use weft_domain::{ServerId, Standing, TeamId};
 use weft_ports::ServerStore as _;
 use weft_reach::Trust;
-use weft_testkit::{TracedEvent, traced_through};
+use weft_testkit::{TracedEvent, time_that_ran::Limit, traced_through};
 
 use super::posthog_logs_tests::{MARKER, posthog_that};
 use super::router;
@@ -63,6 +63,7 @@ async fn sent(kept: Kept) -> (Vec<LeavingLine>, Vec<(String, String)>) {
     let log = RecordingControlPlaneLog::default();
     let ((), events) = traced_through(async {
         // The control plane still runs, so its loop never ends: two rounds of five seconds see to all that waits.
+        // ast-grep-ignore: test-limit-counts-a-halt (it is to run out, on its callers' paused clock)
         let _ = tokio::time::timeout(Duration::from_secs(11), send_on(kept, log.clone())).await;
     })
     .await;
@@ -91,7 +92,7 @@ async fn a_line_reaches_posthog_with_its_server_team_program_and_release() {
         json!([{"name": "attempt", "value": 3}, {"name": "outcome", "value": "late"}]);
     assert_eq!(post(&app, ROUTE, said).await, json!({"lines_from": "warn"}));
 
-    let taken = tokio::task::spawn_blocking(move || received.recv_timeout(Duration::from_secs(10)));
+    let taken = tokio::task::spawn_blocking(move || Limit::of(Duration::from_secs(10)).recv(&received));
     let (path, body) = taken.await.unwrap().expect("it is sent");
     loops.abort();
     assert_eq!(path, "/i/v1/logs");
@@ -300,7 +301,7 @@ fn a_posthog_that_never_answers_holds_up_no_batch_and_no_claim() {
             }
         };
         // Less than the ten seconds one call to PostHog may take: waiting for a single one would be too long.
-        let answered = tokio::time::timeout(Duration::from_secs(5), asked).await;
+        let answered = Limit::of(Duration::from_secs(5)).wait_for(asked).await;
         assert!(answered.is_ok(), "a batch or a claim waited");
         assert!(!loops.is_finished(), "the loop goes on");
     });

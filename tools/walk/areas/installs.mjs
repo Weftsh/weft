@@ -4,7 +4,7 @@
 // Covers: install crates/application/src/{install,install_releases,agent_updates,agent_trial,uninstall,ssh_sessions}
 // Covers: bins/agent/src/{ssh_keys_only,ssh_guard,ssh_guard_command,ssh_guard_journal,ssh_guard_rules} crates/domain/src/ssh/{keys_only,guard_rules,guesses,lines}
 // Covers: crates/application/src/server_install bins/agent/src/{left,kept_file}
-// Covers: bins/agent/src/{client_roots,releases,release_check,runtime_update,runtime_service,split_runtime,nofile_limit}
+// Covers: bins/agent/src/{client_trust,releases,release_check,runtime_update,runtime_service,split_runtime,nofile_limit}
 // Covers: bins/control-plane/src/http/{agent_updates,join} bins/control-plane/src/{install_stamp,release_key,shell}
 // Covers: crates/domain/src/{server_release,rollout,install_key} crates/ports/src/{rollouts,install_keys}
 // Covers: crates/adapters/postgres/src/{rollouts,install_keys}

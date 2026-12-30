@@ -1,7 +1,9 @@
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::TcpListener;
+use std::sync::{Arc, Mutex};
 
 use rustls::{ServerConnection, StreamOwned};
+use weft_testkit::closing::Closing;
 use weft_testkit::{TempDir, traced};
 
 use super::*;
@@ -201,4 +203,18 @@ fn asks_once_where_the_certificate_was_not_what_failed() {
     let refused = refusal(&client(&data, &base, Some(data.path().join("nothing.pem"))));
     assert!(!refused.contains("certificate"), "{refused}");
     assert_eq!(asked(&came), ["one"]);
+}
+
+/// The shared client keeps none unless it is told to, and a handshake for each call would be paid for by every server.
+#[test]
+fn keeps_its_connection_for_the_next_call_with_named_roots_or_none() {
+    let data = TempDir::new("agent-roots-kept");
+    for roots in [None, Some(data.path().join("nothing.pem"))] {
+        let plane = Closing::after(1, "{}");
+        let client = client(&data, &plane.url, roots);
+        assert!(client.claim(Vec::new(), None, None, Vec::new()).is_ok());
+        // It is lost on the first call's connection, where one of its own would have been answered.
+        let lost = refusal(&client);
+        assert!(lost.contains("cannot reach the control plane"), "{lost}");
+    }
 }
