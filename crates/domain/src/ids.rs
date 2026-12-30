@@ -81,6 +81,11 @@ impl TeamId {
         Self("team_default".to_owned())
     }
 
+    /// The demo's (decision 2431), which is nobody's: every team's own id starts with `team_`, and no store has this one.
+    pub fn demo() -> Self {
+        Self("demo".to_owned())
+    }
+
     /// The team open sign-up makes for the first account to come under `login` (decision 0041,
     /// `specs/tla/SignUp.tla`): named for the login, under a prefix no other team has. Another account that comes
     /// under it later gets a team with an id of its own (`AccountStore::found_team`), so this name alone never says

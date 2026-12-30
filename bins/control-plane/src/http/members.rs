@@ -71,6 +71,7 @@ pub(super) async fn whoami<S: Stores>(
         bills: state.stripe.is_some(),
         mails: state.mails(),
         apps_domain: Some(state.domains.platform.clone()),
+        demo: None,
     };
     Ok(Json(match caller {
         Caller::Operator => WhoAmI { operator: true, ..on },
@@ -94,6 +95,8 @@ pub(super) async fn whoami<S: Stores>(
         Caller::App(_) => {
             return Err(Failure::new(ErrorCode::Forbidden, weft_domain::AppRefused::NotForApps.to_string()));
         }
+        // Answered from the demo's own samples, long before.
+        Caller::Demo => return Err(Failure::new(ErrorCode::Forbidden, crate::demo::NO_FURTHER)),
     }))
 }
 

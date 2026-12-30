@@ -4,7 +4,7 @@
 // Covers: bins/control-plane/src/http/{sign_in,cli_login,preview_sign_in,page_policy,codes,cookies,canonical}
 // Covers: crates/domain/src/{session,cookie_site,cli_code} crates/application/src/invitations
 // Covers: crates/adapters/postgres/src/invitations web/dashboard/src/{sign-in,sign-in-preview,hosted-links}
-// Covers: bins/control-plane/src/{cookie_reach,trust} crates/adapters/github/src/lib
+// Covers: bins/control-plane/src/{cookie_reach,demo,trust} crates/adapters/github/src/lib
 import fs from "node:fs";
 import net from "node:net";
 import { area, ask, check, CP, deploy, done, E, equal, git, hostOf, includes, lacks, notHere, PATIENCE, push, quietly, repo, run, sleep, step, TREE, W, weft, write } from "../lib.mjs";
@@ -217,6 +217,27 @@ await step("a control plane whose GitHub is behind a certificate that only its S
   write(`without it, si-quin reads: ${await words(refused)}`);
   equal(heard.includes(exchanged), false, "whether GitHub was handed the code");
   await refused.context().close();
+  await stop();
+}, { timeout: 60_000 });
+await step("a control plane with WEFT_DEMO=1 answers a browser in the demo from samples and lets it change nothing, and without it takes it for nobody", async () => {
+  const own = ownControl(4779);
+  const cookie = "weft_session=demo_walk";
+  const who = () => ask(`${own.at}/v1/me`, { who: "a browser in the demo", headers: { cookie } });
+  let stop = await own.start("demo", { WEFT_DEMO: "1" });
+  includes(fs.readFileSync(`${E}/walk/cp-demo.log`, "utf8"), "the demo is on (WEFT_DEMO)", "what it says as it starts");
+  const demo = await who();
+  equal([demo.status, demo.json().team], [200, "demo"], "who it is told it is");
+  includes(demo.json().demo, "all of it is made-up sample data, and nothing in it can be changed");
+  const made = await ask(`${own.at}/v1/projects`, {
+    method: "POST", who: "a browser in the demo", body: '{"name":"si-shop","repo":"acme/shop"}',
+    headers: { cookie, origin: own.at, "content-type": "application/json" },
+  });
+  equal(made.status, 403, "a project made in the demo");
+  includes(made.text, `${own.at}/v1/auth/github`, "where to sign in instead");
+  lacks((await own.op("projects list", { code: 0 })).all, "si-shop", "the projects there are");
+  await stop();
+  stop = await own.start("no-demo", {});
+  equal((await who()).status, 401, "the same browser where the demo is off");
   await stop();
 }, { timeout: 60_000 });
 await close();

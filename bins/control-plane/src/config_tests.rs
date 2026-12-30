@@ -178,6 +178,19 @@ fn reaches_servers_over_ssh_only_at_public_addresses_unless_told_private_ones_ar
 }
 
 #[test]
+fn has_a_demo_only_where_the_operator_turns_it_on() {
+    let token = "a".repeat(64);
+    let with = |value: &str| Config::from_env(env(&[("WEFT_TOKEN", &token), ("WEFT_DEMO", value)]));
+    assert!(!Config::from_env(env(&[("WEFT_TOKEN", &token)])).unwrap().demo);
+    for (value, on) in [("1", true), ("true", true), ("0", false), ("false", false), ("", false)] {
+        assert_eq!(with(value).unwrap().demo, on, "WEFT_DEMO={value}");
+    }
+    let bad = with("on").unwrap_err();
+    assert_eq!(bad, ConfigError::BadSwitch("WEFT_DEMO", "on".to_owned()));
+    assert!(bad.to_string().contains("WEFT_DEMO"), "{bad}");
+}
+
+#[test]
 fn never_shows_a_secret_in_debug_output() {
     let (token, agent, key) = ("operator-token-".repeat(3), "agent-token-".repeat(3), "cd".repeat(32));
     let config = Config::from_env(env(&[

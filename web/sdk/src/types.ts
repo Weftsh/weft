@@ -227,6 +227,8 @@ export interface WhoAmI {
   readonly mails?: boolean;
   /** The domain its projects get their addresses under; absent from a control plane that does not say it yet. */
   readonly apps_domain?: string;
+  /** In Weft's demo team alone: a sentence saying that it is made-up sample data and cannot be changed (decision 2431). */
+  readonly demo?: string;
 }
 
 /** `MemberView` */
