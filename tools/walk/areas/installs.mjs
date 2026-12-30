@@ -313,6 +313,15 @@ await step("root turns SSH passwords off there once a key of the owner's has sig
   check(await password(), "a password signs in again");
   await there.sh("kill $(cat /run/walk-sshd.pid); rm -f /usr/local/sbin/journalctl /usr/local/sbin/systemctl; rm -rf /tmp/keys; userdel -r walker 2> /dev/null", { shown: "that sshd, walker and the stand-ins go" });
 }, { guarded: true, timeout: 170_000 });
+await step("a weft-uninstall there that is older than what it has to take off is this release's again once the runtime service starts", async () => {
+  released();
+  const script = async () => (await quietly(() => there.sh("cat /usr/local/bin/weft-uninstall"))).out;
+  const ours = await script();
+  await there.sh("sed -i 's| \"$root/usr/local/bin/weft-ssh-guard\"||' /usr/local/bin/weft-uninstall && chmod 0700 /usr/local/bin/weft-uninstall && ! grep weft-ssh-guard /usr/local/bin/weft-uninstall && systemctl restart weft-runtime", { shown: "weft-uninstall as it was before there was a weft-ssh-guard, and the runtime service restarted" });
+  await until("the script to be this release's", async () => (await script()) === ours, { timeout: 30_000 });
+  includes(ours, "weft-ssh-guard", "the script");
+  equal((await there.sh("stat -c '%U %a' /usr/local/bin/weft-uninstall")).out.trim(), "root 755", "whose it is, and its mode");
+});
 await step("uninstalled, nothing of Weft's is left there but what is said", async () => {
   released();
   await there.sh("weft-uninstall < /dev/null", { timeout: 100_000 });

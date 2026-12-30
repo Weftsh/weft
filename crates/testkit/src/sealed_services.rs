@@ -4,7 +4,7 @@ use weft_domain::marketplace::{
     MarketplaceBackupConfig, MarketplaceName, MarketplaceService, ServiceChange, ServiceStatus, TemplateId,
 };
 use weft_domain::{BucketPlace, ServerId, ServiceId, Timestamp};
-use weft_ports::{MarketplaceStore, SealedKind, SealedValues};
+use weft_ports::{Deletes, MarketplaceStore, SealedKind, SealedValues};
 
 use crate::sealed_kinds::{Kind, team};
 
@@ -52,7 +52,7 @@ impl<S: MarketplaceStore + SealedValues> Kind for ServicePasswords<'_, S> {
 
     /// A service's password is written once, as it is made: another is a service made again.
     async fn put(&self, n: u8, sealed: &[u8]) {
-        self.0.delete(&team(1), &service_name(n)).await.unwrap();
+        self.0.delete(&team(1), &service_name(n), Deletes::Any).await.unwrap();
         keep_service(self.0, n, sealed).await;
     }
 
@@ -63,7 +63,7 @@ impl<S: MarketplaceStore + SealedValues> Kind for ServicePasswords<'_, S> {
     }
 
     async fn remove(&self, n: u8) {
-        self.0.delete(&team(1), &service_name(n)).await.unwrap();
+        self.0.delete(&team(1), &service_name(n), Deletes::Any).await.unwrap();
     }
 
     async fn update_metadata(&self, n: u8) {

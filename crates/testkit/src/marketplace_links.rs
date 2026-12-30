@@ -5,7 +5,9 @@ use std::collections::BTreeSet;
 
 use weft_domain::marketplace::MarketplaceLink;
 use weft_domain::{EnvTarget, ProjectId, ServiceId};
-use weft_ports::{EnvStore, MarketplaceStore, MarketplaceStoreError, NewLink, ProjectStore, StoredEnv};
+use weft_ports::{
+    Deletes, EnvStore, MarketplaceStore, MarketplaceStoreError, NewLink, ProjectStore, StoredEnv,
+};
 
 use crate::env_store::stored;
 use crate::marketplace_store::{name, service, team};
@@ -13,11 +15,11 @@ use crate::project_store::project;
 
 const URL: &str = "DATABASE_URL";
 
-fn prj(id: &str) -> ProjectId {
+pub(crate) fn prj(id: &str) -> ProjectId {
     ProjectId::parse(id).unwrap()
 }
 
-fn only(target: EnvTarget) -> BTreeSet<EnvTarget> {
+pub(crate) fn only(target: EnvTarget) -> BTreeSet<EnvTarget> {
     BTreeSet::from([target])
 }
 
@@ -26,7 +28,7 @@ fn both() -> BTreeSet<EnvTarget> {
 }
 
 /// What the service `id` writes in `prj_shop` when it is linked for `targets`: its URL, sealed as `sealed`.
-fn link(id: &str, targets: BTreeSet<EnvTarget>, sealed: &[u8]) -> NewLink {
+pub(crate) fn link(id: &str, targets: BTreeSet<EnvTarget>, sealed: &[u8]) -> NewLink {
     let service = Some(ServiceId::parse(id).unwrap());
     let url = |target: &EnvTarget| StoredEnv { service: service.clone(), ..stored(URL, *target, sealed, 1) };
     let variables = targets.iter().map(url).collect();
@@ -34,7 +36,7 @@ fn link(id: &str, targets: BTreeSet<EnvTarget>, sealed: &[u8]) -> NewLink {
 }
 
 /// Each of the project's values: its environment, what it is sealed as, and the service that wrote it.
-async fn values(env: &impl EnvStore) -> Vec<(EnvTarget, Vec<u8>, Option<String>)> {
+pub(crate) async fn values(env: &impl EnvStore) -> Vec<(EnvTarget, Vec<u8>, Option<String>)> {
     let held = env.list(&prj("prj_shop")).await.unwrap();
     held.into_iter()
         .map(|value| (value.target, value.sealed, value.service.map(|id| id.to_string())))
@@ -67,7 +69,7 @@ pub async fn a_link_writes_its_variables_and_an_unlink_takes_them_away(
     assert_eq!(left.service.links, BTreeSet::from([production.clone()]));
     assert_eq!(values(env).await, [wrote(EnvTarget::Production)]);
 
-    assert_eq!(services.delete(&team, &db).await.unwrap(), Some(BTreeSet::from([production])));
+    assert_eq!(services.delete(&team, &db, Deletes::Any).await.unwrap(), Some(BTreeSet::from([production])));
     assert_eq!(values(env).await, []);
     assert_eq!(services.find(&team, &db).await.unwrap(), None);
 }
@@ -124,7 +126,7 @@ pub async fn a_value_set_by_hand_since_outlives_the_link_and_the_service(
     let theirs = |target| (target, b"managed".to_vec(), None);
     let left = services.unlink(&team, &db, &prj("prj_shop"), &only(EnvTarget::Preview)).await.unwrap();
     assert_eq!(left.unwrap().changed, BTreeSet::new(), "nothing the project runs changed");
-    assert_eq!(services.delete(&team, &db).await.unwrap(), Some(BTreeSet::new()));
+    assert_eq!(services.delete(&team, &db, Deletes::Any).await.unwrap(), Some(BTreeSet::new()));
     assert_eq!(values(env).await, [theirs(EnvTarget::Production), theirs(EnvTarget::Preview)]);
 }
 
@@ -146,7 +148,7 @@ pub async fn links_only_the_teams_own_service_and_project(
     services.link(&ours, &db, link("svc_a", production.clone(), b"url")).await.unwrap().unwrap();
     let crossed = services.unlink(&theirs, &db, &prj("prj_shop"), &production).await.unwrap().unwrap();
     assert_eq!(crossed.changed, BTreeSet::new());
-    assert_eq!(services.delete(&theirs, &db).await.unwrap(), Some(BTreeSet::new()));
+    assert_eq!(services.delete(&theirs, &db, Deletes::Any).await.unwrap(), Some(BTreeSet::new()));
     assert_eq!(services.unlink(&theirs, &db, &prj("prj_shop"), &production).await.unwrap(), None);
     assert_eq!(values(env).await.len(), 1, "what this team linked is as it was");
 }

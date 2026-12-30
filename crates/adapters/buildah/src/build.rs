@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use rustix::fs::OFlags;
 use weft_domain::ImageConfig;
-use weft_os::PrivateDir;
+use weft_os::{PrivateDir, made_by_pasta};
 use weft_ports::{ImageBuild, ImageBuildError, LARGEST_REPO_FILE};
 
 use super::run::Limit;
@@ -162,16 +162,27 @@ impl Buildah {
         let args: Vec<OsString> = store.args().into_iter().chain(task.args).collect();
         let root = super::is_root();
         Behind::settle(root, Path::new("/etc")).map_err(unavailable("buildah's settings"))?;
+        run::named(task.log, &task.label).map_err(unavailable("the build's log"))?;
+        made_by_pasta(|| self.raised(&wall, &own, (root, &args), (task.limit, task.log)))
+    }
+
+    /// Raises `wall` and runs buildah behind it with `args`, once.
+    fn raised(
+        &self,
+        wall: &Behind<'_>,
+        own: &PrivateDir,
+        (root, args): (bool, &[OsString]),
+        (limit, log): (&Limit, &Path),
+    ) -> Result<run::Outcome, ImageBuildError> {
         let (program, entry) = Behind::entry(root, &self.program);
         let capped::Wrapped { mut command, cgroup, .. } = capped::command(program, &capped::Caps::for_host());
         command.env_clear().envs(super::environment());
-        wall.raise(&mut command, (root, entry), (&self.program, &args), task.log)
+        wall.raise(&mut command, (root, entry), (&self.program, args), log)
             .map_err(unavailable("its network"))?;
         let errors = own.join("errors");
         let stop = || cgroup.iter().for_each(capped::BuildCgroup::kill);
-        let printed = run::Printed { log: task.log, errors: &errors };
-        let outcome =
-            run::run(command, &task.label, task.limit, &printed, &stop).map_err(unavailable("buildah"))?;
+        let printed = run::Printed { log, errors: &errors };
+        let outcome = run::run(command, limit, &printed, &stop).map_err(unavailable("buildah"))?;
         // What it started and its cgroup go before anything reads what it left.
         drop(cgroup);
         if !wall.stood() && !outcome.timed_out {

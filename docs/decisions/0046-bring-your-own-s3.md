@@ -103,8 +103,8 @@ without being pointed at its own network?
   each minute while its build is still there, until the bucket takes it or the team has no bucket; a build the bucket
   already holds is not sent again, and nothing is packed while the bucket cannot say what it holds
   (`bins/agent/src/keeping.rs`). Until it arrives, a server that needs it builds the revision from its commit.
-- Large objects (a build, a snapshot) move with `put_file` and `get_file`, which stream between a local file and
-  the bucket and never hold the object in memory: 50 MB each way through the adapter against moto peaked at 9.6 MB
+- Large objects (a build, a snapshot) move with `put_file` and `get_file_at_most`, which stream between a local file
+  and the bucket, a download no further than its caller says, and never hold the object in memory: 50 MB each way through the adapter against moto peaked at 9.6 MB
   of memory. A download is written beside its file and renamed into place once whole. One PUT carries up to 5 GB,
   S3's limit for a single request; multipart upload, for anything larger, is not done yet, and a request may take
   30 minutes. A bucket that has not started answering a request 30 s after it was sent is given up on

@@ -32,6 +32,10 @@ pub struct ServerDrained {
     /// provider. None while that server has no address.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub repoint: Vec<DomainView>,
+    /// The marketplace services on it, by name, which stay there and go on running (decision 2051). Left out when there
+    /// are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub services: Vec<String>,
 }
 
 /// What `servers.undrain` did: the server takes apps again.

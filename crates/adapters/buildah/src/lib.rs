@@ -75,6 +75,8 @@ const PASSED_THROUGH: [&str; 17] = [
 #[derive(Debug, Clone)]
 pub struct Buildah {
     program: PathBuf,
+    /// The pasta that makes a build's network: the one on `PATH`, but in a test.
+    pasta: PathBuf,
     /// The agent's data folder, as the system names it: what a build does not see but for what it is given.
     data: PathBuf,
     stores: Stores,
@@ -89,7 +91,7 @@ impl Buildah {
 
     fn with_program(program: PathBuf, data: &Path) -> Self {
         let data = data.canonicalize().unwrap_or_else(|_| data.to_owned());
-        Self { program, stores: Stores::new(&data), data }
+        Self { program, pasta: PathBuf::from("pasta"), stores: Stores::new(&data), data }
     }
 
     /// Stops the builds an agent before this one left running as it was stopped, whose steps go on with no one to
@@ -134,7 +136,7 @@ impl Buildah {
     /// What buildah is given for whatever it does on `store`: the folders it works in, the base images that starts
     /// from, and how registries are reached; `signing_in`, also who signs in to them as whom.
     fn behind<'a>(
-        &self,
+        &'a self,
         store: &Store,
         own: &'a PrivateDir,
         tmp: &'a Path,
@@ -144,7 +146,7 @@ impl Buildah {
         let mut reads: Vec<PathBuf> = store.bases().iter().map(Store::root).collect();
         reads.extend(registries::settings(signing_in));
         let blank = if signing_in { Vec::new() } else { registries::sign_ins() };
-        Behind { reads, blank, writes: store.folders().to_vec(), own, tmp, cwd }
+        Behind { reads, blank, writes: store.folders().to_vec(), own, tmp, cwd, pasta: &self.pasta }
     }
 
     fn inspect(&self, store: &Store, tag: &str) -> Result<ImageConfig, ImageBuildError> {

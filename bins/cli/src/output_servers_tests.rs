@@ -2,6 +2,18 @@
 
 use super::*;
 
+/// `web/dashboard/src/server-words.test.ts` holds the dashboard to the same words.
+const ONE_STAYS: &str = "shop-db stays on srv_1 and goes on running: a service does not move. To have it on another \
+                         server, back it up, delete it once the backup is complete, then provision it there and restore \
+                         the backup.";
+
+fn several_stay(names: &str) -> String {
+    format!(
+        "{names} stay on srv_1 and go on running: a service does not move. To have one on another server, back it up, \
+         delete it once its backup is complete, then provision it there and restore the backup."
+    )
+}
+
 #[test]
 fn says_what_a_drain_began_and_each_record_to_change_by_hand_last() {
     use weft_contracts::{DomainRecord, DomainView, MoveView, ServerDrained};
@@ -30,10 +42,19 @@ fn says_what_a_drain_began_and_each_record_to_change_by_hand_last() {
         apps: 1,
         moving: Some(moving),
         repoint: vec![domain(vec![record])],
+        services: Vec::new(),
     };
     assert_eq!(
         text(&Done::ServerDrained(drained.clone())),
         "Moving shop from srv_1 to srv_2.\npoint example.com's A record at srv_2's address, 203.0.113.2"
+    );
+    let with_service = ServerDrained { services: vec!["shop-db".to_owned()], ..drained.clone() };
+    assert_eq!(
+        text(&Done::ServerDrained(with_service)),
+        format!(
+            "Moving shop from srv_1 to srv_2.\n{ONE_STAYS}\npoint example.com's A record at srv_2's address, \
+             203.0.113.2"
+        )
     );
     let no_address = ServerDrained { repoint: vec![domain(Vec::new())], ..drained.clone() };
     assert!(text(&Done::ServerDrained(no_address)).ends_with("which its agent has not said yet"));
@@ -48,7 +69,18 @@ fn says_what_a_drain_began_and_each_record_to_change_by_hand_last() {
         "Moving shop from srv_1 to srv_2: srv_1 is draining, and its other app moves after it."
     );
     let empty = ServerDrained { apps: 0, moving: None, repoint: Vec::new(), ..drained };
-    assert_eq!(text(&Done::ServerDrained(empty)), "srv_1 is draining, and runs no apps.");
+    assert_eq!(text(&Done::ServerDrained(empty.clone())), "srv_1 is draining, and runs no apps.");
+    for (services, stay) in [
+        (&["shop-db"][..], ONE_STAYS.to_owned()),
+        (&["cache", "shop-db"], several_stay("cache and shop-db")),
+        (&["cache", "search", "shop-db"], several_stay("cache, search and shop-db")),
+    ] {
+        let services = services.iter().map(|&name| name.to_owned()).collect();
+        assert_eq!(
+            text(&Done::ServerDrained(ServerDrained { services, ..empty.clone() })),
+            format!("srv_1 is draining, and runs no apps.\n{stay}")
+        );
+    }
 }
 
 #[test]

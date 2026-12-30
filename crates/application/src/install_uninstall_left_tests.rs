@@ -3,11 +3,11 @@
 //! afterwards and was not before is what Weft leaves behind.
 
 use std::collections::BTreeSet;
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::process::Command;
 
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, write_program};
 
 use super::super::tests::script_for;
 use crate::lockdown::{APT_SETTINGS, SSH_DROP_IN, SYSCTL_SETTINGS};
@@ -122,8 +122,7 @@ fn written_and_left(locked_down: bool, control_plane: bool) -> (BTreeSet<String>
         .concat();
     for (name, body) in STAND_INS {
         let body = body.replace("{server}", &server.display().to_string()).replace("{sums}", &sums);
-        write(&bin.join(name), &format!("#!/bin/sh\n{body}\n"));
-        std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_program(&bin.join(name), &format!("#!/bin/sh\n{body}\n"));
     }
     // What an Ubuntu has of its own where the install writes; userdel takes weft's line out of the first two.
     for (path, text) in [

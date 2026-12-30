@@ -32,7 +32,7 @@ async fn asks(store: S3Store, bucket: &Closing, holds: &str) {
     assert_eq!(store.get(&key()).await.expect("the get"), Some(holds.into()));
     std::fs::write(&file, "kept").unwrap();
     store.put_file(&key(), &file).await.expect("the file's put");
-    assert!(store.get_file(&key(), &file).await.expect("the file's get"));
+    assert!(store.get_file_at_most(&key(), &file, 4).await.expect("the file's get"));
     assert_eq!(std::fs::read_to_string(&file).unwrap(), holds);
     store.delete(&key()).await.expect("the delete");
     let arrived: Vec<_> =

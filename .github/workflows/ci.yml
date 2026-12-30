@@ -89,6 +89,7 @@ jobs:
       rust: ${{ steps.want.outputs.rust }}
       shake: ${{ steps.want.outputs.shake }}
       shake_dashboard: ${{ steps.want.outputs.shake_dashboard }}
+      shake_containers: ${{ steps.want.outputs.shake_containers }}
       containers: ${{ steps.want.outputs.containers }}
       coverage: ${{ steps.want.outputs.coverage }}
       specs: ${{ steps.want.outputs.specs }}
@@ -732,13 +733,83 @@ jobs:
       - name: The change's own dashboard scenarios, on a busy machine
         run: cargo xtask shake --dashboard --base "$MAIN"
 
+  # The tests that make real containers which a pull request itself adds or edits, as root, ten runs each beside loops that
+  # want every processor. It installs what `containers` does.
+  shake_containers:
+    needs: plan
+    if: needs.plan.outputs.shake_containers == 'true'
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    env:
+      RUNSC: 20261207.2
+      RUNSC_SHA256: 9f09e4ec9f95423480f8059b392b43906943eeccaf50ee553b43527a9db1dcd8
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      # As in `shake`: the base GitHub names often trails main, whose newer tests would be shaken too.
+      - name: Fetch main as this is merged into it
+        run: |
+          main=$(git cat-file -p HEAD | sed -n 's/^parent //p' | sed -n 1p)
+          git fetch --no-tags --depth=1 origin "$main"
+          echo "MAIN=$main" >> "$GITHUB_ENV"
+      - name: Read the pinned toolchain
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - name: LLVM's tools for the pinned toolchain
+        run: cargo --version && rustup component add llvm-tools
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-rust
+          save-if: false
+      - id: tools
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cargo/bin/cargo-nextest
+          key: tools-cargo-nextest@0.9.154
+      - if: steps.tools.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-nextest@0.9.154
+      - id: runsc
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/runsc.deb
+          key: runsc-${{ env.RUNSC }}
+      - if: steps.runsc.outputs.cache-hit != 'true'
+        name: runsc's package
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/runsc.deb" \
+            "https://storage.googleapis.com/gvisor/releases/pool/$RUNSC/binary-amd64/runsc.deb"
+      - name: CRIU, nftables, pasta, runsc and sshd
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends criu nftables passt openssh-server ||
+            { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends criu nftables passt openssh-server; }
+          echo "$RUNSC_SHA256  $RUNNER_TEMP/runsc.deb" | sha256sum -c -
+          sudo dpkg -i "$RUNNER_TEMP/runsc.deb"
+          sudo criu check
+          sudo nft --version
+          command -v pasta
+          runsc --version
+          command -v sshd
+      - name: The change's own container tests, on a busy machine
+        run: cargo xtask shake --containers --base "$MAIN"
+
   # Required check name for ruleset 30008776 (`gates` + `signed`). Always runs, and passes only when every leg did what
   # the plan said: one the plan asked for passed, and one it did not was skipped. An answer that is neither `true` nor
   # `false` (a plan that failed, an output nothing sets) fails the run: read as `false`, it once left out the browser
   # legs of a change that reached them and passed (decision 0215).
   gates:
     if: always() && !cancelled()
-    needs: [plan, lint, rust, shake, shake_dashboard, containers, coverage, specs, site, dashboard]
+    needs: [plan, lint, rust, shake, shake_dashboard, shake_containers, containers, coverage, specs, site, dashboard]
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 2
     steps:
@@ -752,6 +823,8 @@ jobs:
           WANT_SHAKE: ${{ needs.plan.outputs.shake }}
           SHAKE_DASHBOARD: ${{ needs.shake_dashboard.result }}
           WANT_SHAKE_DASHBOARD: ${{ needs.plan.outputs.shake_dashboard }}
+          SHAKE_CONTAINERS: ${{ needs.shake_containers.result }}
+          WANT_SHAKE_CONTAINERS: ${{ needs.plan.outputs.shake_containers }}
           CONTAINERS: ${{ needs.containers.result }}
           WANT_CONTAINERS: ${{ needs.plan.outputs.containers }}
           COVERAGE: ${{ needs.coverage.result }}
@@ -775,6 +848,7 @@ jobs:
           leg rust "$WANT_RUST" "$RUST"
           leg shake "$WANT_SHAKE" "$SHAKE"
           leg shake_dashboard "$WANT_SHAKE_DASHBOARD" "$SHAKE_DASHBOARD"
+          leg shake_containers "$WANT_SHAKE_CONTAINERS" "$SHAKE_CONTAINERS"
           leg containers "$WANT_CONTAINERS" "$CONTAINERS"
           leg coverage "$WANT_COVERAGE" "$COVERAGE"
           leg specs "$WANT_SPECS" "$SPECS"

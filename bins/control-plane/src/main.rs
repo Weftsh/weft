@@ -2,8 +2,8 @@
 
 use weft_adapter_crypto::{HmacSha256, XChaChaSealer};
 use weft_adapter_fakes::{
-    MemoryAccounts, MemoryActivity, MemoryBypass, MemoryDeployments, MemoryDomains, MemoryEnv, MemoryJobs,
-    MemoryLogs, MemoryMarketplace, MemoryProjects, MemoryServers,
+    MemoryAccounts, MemoryActivity, MemoryBypass, MemoryDeployments, MemoryDomains, MemoryEnv,
+    MemoryInstallations, MemoryJobs, MemoryLogs, MemoryMarketplace, MemoryProjects, MemoryServers,
 };
 use weft_adapter_github::{GitHubAppClient, GitHubOAuth};
 use weft_adapter_system::{RandomIds, SystemClock};
@@ -18,7 +18,8 @@ use weft_control_plane::posthog_logs::Kept;
 use weft_control_plane::secret_keys::SecretKeys;
 use weft_control_plane::stopping::signalled;
 use weft_control_plane::telemetry::Events;
-use weft_control_plane::{AppState, Config, InMemory, Postgres, Stores, router};
+use weft_control_plane::{AppState, Config, InMemory, Postgres, Stores, router, trust};
+use weft_reach::Trust;
 
 /// jemalloc in place of the C library's allocator (decision 0103).
 #[global_allocator]
@@ -42,6 +43,7 @@ async fn main() -> anyhow::Result<()> {
     if let Some(posthog) = &config.posthog {
         weft_control_plane::errors::report_panics(&posthog.host, &posthog.key);
     }
+    let trust = trusting();
     // Every key the control plane derives from WEFT_SECRET_KEY, and the key beside it while it changes (decision 0176);
     // without one, keys that live as long as this process.
     let keys = SecretKeys::from_env(config.secret_key.as_deref(), |key| std::env::var(key).ok())?;
@@ -64,9 +66,8 @@ async fn main() -> anyhow::Result<()> {
                 .with_changes(changes)
                 .with_database(&installations)
                 .with_analytics_key(analytics_key);
-            let state = keyed(state, keys);
-            let state = with_weft_app(state, &config, installations)?;
-            serve(with_github(state, &config), &config, telemetry, logs).await
+            let state = with_weft_app(keyed(state, keys), &config, &trust, installations)?;
+            serve(with_github(state, &config, &trust), &config, telemetry, logs).await
         }
         None => {
             eprintln!(
@@ -111,10 +112,19 @@ async fn main() -> anyhow::Result<()> {
             );
             let state =
                 keyed(AppState::<InMemory>::new(stores, RandomIds, SystemClock, sealer, &config), keys);
-            let state = with_weft_app(state, &config, weft_adapter_fakes::MemoryInstallations::default())?;
-            serve(with_github(state, &config), &config, telemetry, logs).await
+            let state = with_weft_app(state, &config, &trust, MemoryInstallations::default())?;
+            serve(with_github(state, &config, &trust), &config, telemetry, logs).await
         }
     }
+}
+
+/// Whose word every vendor's client takes for a certificate (decision 2228).
+fn trusting() -> Trust {
+    let named = trust::named(|key| std::env::var(key).ok());
+    if let Some(file) = &named {
+        eprintln!("{}", trust::said(file));
+    }
+    trust::of(named.as_deref())
 }
 
 /// Seals, signs and checks under the keys the secret key derives, when the control plane was given one.
@@ -129,6 +139,7 @@ fn keyed<S: Stores>(state: AppState<S>, keys: Option<SecretKeys>) -> AppState<S>
 fn with_weft_app<S: Stores>(
     state: AppState<S>,
     config: &Config,
+    trust: &Trust,
     installations: impl weft_ports::InstallationStore + 'static,
 ) -> anyhow::Result<AppState<S>> {
     let Some(app) = &config.weft_app else {
@@ -140,18 +151,18 @@ fn with_weft_app<S: Stores>(
     let pem = std::fs::read_to_string(&app.key_path)
         .map_err(|e| anyhow::anyhow!("WEFT_GITHUB_APP_KEY {}: {e}", app.key_path.display()))?;
     let urls = &config.github_urls;
-    let client = GitHubAppClient::at(&app.id, &app.slug, &pem, &urls.web, &urls.api)
+    let client = GitHubAppClient::at(&app.id, &app.slug, &pem, &urls.web, &urls.api, trust)
         .map_err(|e| anyhow::anyhow!("WEFT_GITHUB_APP_KEY {}: {e}", app.key_path.display()))?;
     eprintln!(
         "private repositories are cloned and pull requests commented through the GitHub App {} (setup URL {}/v1/github/installed)",
         app.slug, config.public_url
     );
-    let comments = weft_adapter_github::GitHubPullRequests::without_token(&urls.api);
+    let comments = weft_adapter_github::GitHubPullRequests::without_token(&urls.api, trust);
     Ok(state.with_github_app(client, installations).with_app_pull_requests(comments))
 }
 
 /// GitHub's webhook, sign-in and pull request comments, each when it is configured.
-fn with_github<S: Stores>(state: AppState<S>, config: &Config) -> AppState<S> {
+fn with_github<S: Stores>(state: AppState<S>, config: &Config, trust: &Trust) -> AppState<S> {
     // Importing needs nothing set up: each import brings its own Vercel token.
     let state =
         state.with_importer(config.vercel_api.as_deref().map_or_else(VercelApi::default, VercelApi::at));
@@ -173,6 +184,7 @@ fn with_github<S: Stores>(state: AppState<S>, config: &Config) -> AppState<S> {
             state.with_pull_requests(weft_adapter_github::GitHubPullRequests::at(
                 token,
                 &config.github_urls.api,
+                trust,
             ))
         }
         None => state,
@@ -185,7 +197,13 @@ fn with_github<S: Stores>(state: AppState<S>, config: &Config) -> AppState<S> {
         Some(app) => {
             eprintln!("people sign in with GitHub at {}/v1/auth/github", config.public_url);
             let urls = &config.github_urls;
-            state.with_github(GitHubOAuth::at(&app.client_id, &app.client_secret, &urls.web, &urls.api))
+            state.with_github(GitHubOAuth::at(
+                &app.client_id,
+                &app.client_secret,
+                &urls.web,
+                &urls.api,
+                trust,
+            ))
         }
         None => {
             eprintln!(

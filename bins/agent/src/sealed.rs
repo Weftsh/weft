@@ -82,7 +82,7 @@ impl Drop for Checked {
 const LARGEST_LIST: u64 = 8 << 20;
 
 /// The most an archive kept here may be, its seal included: as much as S3 takes in one request, which is how each is
-/// sent, and all that is fetched of one (`S3Store::get_file`). Its seal says whose it is only once all of it has been
+/// sent, and all that is fetched of one (`take_file`). Its seal says whose it is only once all of it has been
 /// digested, so its size is what bounds an object nobody sealed. A project's build cache is dropped at as much.
 const LARGEST_ARCHIVE: u64 = 5 << 30;
 
@@ -178,8 +178,10 @@ impl TeamBucket {
         }
         // From here on the file goes with it, whatever becomes of it.
         let fetched = Checked { path: to };
-        if !self.shelf.get_file(&object.key(), fetched.path())? {
-            return Ok(Taken::Nothing);
+        match self.shelf.get_file(&object.key(), fetched.path(), self.largest)? {
+            Held::Whole(()) => {}
+            Held::Larger => return Ok(Taken::Unsealed(TOO_LARGE)),
+            Held::Nothing => return Ok(Taken::Nothing),
         }
         let sealed = self.open(object, fetched.path()).map_err(|e| e.to_string())?;
         Ok(match sealed {

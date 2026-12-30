@@ -134,6 +134,29 @@ fn a_test_that_needs_what_this_machine_has_not_is_refused_by_name_with_what_is_m
     refuse(all[2..].iter(), &nothing).unwrap();
 }
 
+#[test]
+fn the_changes_tests_that_need_what_a_machine_has_not_are_left_out_by_name_and_red_in_ci() {
+    let test = |name: &str| (containers::CRATE.to_owned(), name.to_owned());
+    let (saves, runs) = (test("snapshot::with_criu::saves"), test("runtime::tests::runs"));
+    let batch = || Batch {
+        of: super::super::Of::Tests,
+        selected: Vec::new(),
+        listed: BTreeSet::from([saves.clone(), runs.clone()]),
+        programs: Vec::new(),
+        env: Vec::new(),
+        held: None,
+    };
+    let mut last = Vec::new();
+    let left = able(batch(), Mode::Local, &nothing, &mut last).unwrap();
+    assert_eq!(left.listed, BTreeSet::from([runs.clone()]));
+    assert_eq!(left.selected, selection(std::slice::from_ref(&runs)));
+    let named = "weft-adapter-runc snapshot::with_criu::saves does not run here: no such thing";
+    assert_eq!(last, [format!("left out: {named}")]);
+    let red = able(batch(), Mode::Ci, &nothing, &mut Vec::new()).err().unwrap();
+    assert_eq!(red.to_string(), named);
+    assert_eq!(able(batch(), Mode::Ci, &|_| Ok(()), &mut Vec::new()).unwrap().listed.len(), 2);
+}
+
 fn nothing(_: containers::Can) -> std::result::Result<(), String> {
     Err("no such thing".to_owned())
 }

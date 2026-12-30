@@ -124,10 +124,12 @@ fn prints_every_output_ci_reads_by_its_name() {
 
 #[test]
 fn says_whether_the_changes_own_tests_are_shaken_whatever_else_runs() {
-    for (here, dashboard) in [(true, true), (true, false), (false, true), (false, false)] {
-        let said = outputs(whole(), &Plan::EVERYTHING, Wanted { here, dashboard }).unwrap();
+    let (yes, no) = (true, false);
+    for (here, dashboard, containers) in [(yes, yes, yes), (yes, no, no), (no, yes, no), (no, no, yes)] {
+        let said = outputs(whole(), &Plan::EVERYTHING, Wanted { here, dashboard, containers }).unwrap();
         assert!(said.contains(&("shake", here.to_string())), "{said:?}");
         assert!(said.contains(&("shake_dashboard", dashboard.to_string())), "{said:?}");
+        assert!(said.contains(&("shake_containers", containers.to_string())), "{said:?}");
     }
 }
 

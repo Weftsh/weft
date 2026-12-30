@@ -4,11 +4,10 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, write_program};
 
 use super::super::{INSTALLER, RELEASE_WORKFLOW, VERSION, said, sha256};
 use super::{key, sign, stand_in};
@@ -49,8 +48,7 @@ impl Releases {
         let (folder, stage) = (self.folder(version), self.dir.path().join("stage"));
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::create_dir_all(&stage).unwrap();
-        std::fs::write(stage.join("weft"), format!("#!/bin/sh\necho \"weft {version}\"\n")).unwrap();
-        std::fs::set_permissions(stage.join("weft"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_program(&stage.join("weft"), &format!("#!/bin/sh\necho \"weft {version}\"\n"));
         let packed = folder.join(build(version));
         let made = Command::new("tar").arg("-czf").arg(&packed).arg("-C").arg(&stage).arg("weft").status();
         assert!(made.unwrap().success());

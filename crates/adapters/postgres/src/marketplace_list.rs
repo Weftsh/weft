@@ -31,7 +31,8 @@ pub struct MarketplaceList {
 /// What `ServiceRow` reads but for the password, in `ListedRow`'s order.
 macro_rules! listed_columns {
     () => {
-        "id, team, name, template, status, server, image, memory_mb, port, work, work_backup, work_until, detail, created_at"
+        "id, team, name, template, status, server, image, memory_mb, port, work, work_backup, work_until, \
+         last_work, last_redeploy, detail, created_at"
     };
 }
 pub(crate) use listed_columns;
@@ -79,6 +80,8 @@ type ListedRow = (
     Option<String>,
     Option<i64>,
     Option<String>,
+    Option<bool>,
+    Option<String>,
     i64,
 );
 
@@ -100,6 +103,8 @@ fn without_password(
         work,
         work_backup,
         work_until,
+        last_work,
+        last_redeploy,
         detail,
         created_at,
     ): ListedRow,
@@ -118,6 +123,8 @@ fn without_password(
         work,
         work_backup,
         work_until,
+        last_work,
+        last_redeploy,
         sealed_password,
         detail,
         created_at,

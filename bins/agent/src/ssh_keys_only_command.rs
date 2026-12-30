@@ -1,10 +1,11 @@
-//! The commands the runtime service leaves for root to run: `weft-ssh-keys-only` (decision 2034) and `weft-ssh-guard`
-//! (decision 2042).
+//! The commands the runtime service leaves for root to run: `weft-ssh-keys-only` (decision 2034), `weft-ssh-guard`
+//! (decision 2042) and the install's own `weft-uninstall`, kept as this release has it (decision 0063).
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use weft_application::{UNINSTALL, UNINSTALL_FILE};
 use weft_domain::ssh::{guard, keys_only};
 
 /// Root's own copy of this program, never the agent's: the `weft` user can change that one.
@@ -31,9 +32,13 @@ const COMMANDS: [Command; 2] = [
 /// Leaves the commands where root finds them, on servers installed before there were any too: the runtime service calls
 /// this as it starts. Nothing is written where there is no copy of root's for them to run, as on a developer's machine.
 pub(crate) fn leave_commands() {
-    for command in COMMANDS {
-        let path = command.0;
-        match leave_command_under(Path::new("/"), command) {
+    leave_commands_under(Path::new("/"));
+}
+
+fn leave_commands_under(root: &Path) {
+    let commands = COMMANDS.map(|command| (command.0, text_of(command)));
+    for (path, text) in commands.into_iter().chain([(UNINSTALL_FILE, UNINSTALL.to_owned())]) {
+        match leave_command_under(root, path, &text) {
             Ok(false) => {}
             Ok(true) => tracing::info!(path, "wrote a command for root to run"),
             Err(error) => tracing::warn!(%error, path, "cannot write a command for root to run"),
@@ -41,23 +46,26 @@ pub(crate) fn leave_commands() {
     }
 }
 
-/// Whether it had to be written.
-fn leave_command_under(root: &Path, (file, word, about): Command) -> std::io::Result<bool> {
-    let at = |file: &str| root.join(file.trim_start_matches('/'));
-    let command = format!(
+fn text_of((_, word, about): Command) -> String {
+    format!(
         "#!/bin/sh\n\
          {about}\
          PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n\
          export PATH\n\
          exec {PROGRAM} {word} \"$@\"\n"
-    );
+    )
+}
+
+/// Whether it had to be written.
+fn leave_command_under(root: &Path, file: &str, command: &str) -> std::io::Result<bool> {
+    let at = |file: &str| root.join(file.trim_start_matches('/'));
     let file = at(file);
     let there = std::fs::metadata(&file).is_ok_and(|is| is.permissions().mode() & 0o777 == 0o755)
         && std::fs::read_to_string(&file).is_ok_and(|text| text == command);
     if there || !at(PROGRAM).is_file() {
         return Ok(false);
     }
-    put(&file, &command, 0o755).map(|()| true)
+    put(&file, command, 0o755).map(|()| true)
 }
 
 /// Writes `file` whole, or not at all. Each time under a new name first: of two at once under one name, the first to end
@@ -88,7 +96,7 @@ mod tests {
         for (command, name) in COMMANDS.into_iter().zip(["ssh-keys-only", "ssh-guard"]) {
             let dir = TempDir::new("ssh-commands");
             let file = dir.path().join(format!("usr/local/bin/weft-{name}"));
-            let write = || leave_command_under(dir.path(), command).unwrap();
+            let write = || leave_command_under(dir.path(), command.0, &text_of(command)).unwrap();
             assert!(!write() && !file.exists(), "there is no program of root's for it to run");
             let program = dir.path().join("usr/local/lib/weft/runtime/current/weft-agent");
             std::fs::create_dir_all(program.parent().unwrap()).unwrap();
@@ -106,6 +114,67 @@ mod tests {
             assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
             assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o755);
         }
+    }
+
+    /// The uninstall as the install script writes it, between its marks.
+    fn installed_uninstall() -> String {
+        let server = weft_domain::ServerId::parse("srv_1").unwrap();
+        let settings = weft_application::InstallSettings {
+            server: &server,
+            control_plane: "https://cp.example.com",
+            agent_token: "a-token-of-at-least-thirty-two-chars",
+            releases: "https://github.com/weftsh/weft/releases/download",
+            version: "0.1.0",
+            release_key: None,
+            locked_down: false,
+        };
+        let script = weft_application::install_script(&settings).unwrap();
+        let (_, rest) =
+            script.split_once("\ncat > /usr/local/bin/weft-uninstall <<'WEFT_UNINSTALL'\n").unwrap();
+        rest.split_once("WEFT_UNINSTALL\n").unwrap().0.to_owned()
+    }
+
+    /// The script there was the install's alone, so one written before a file of the service's left that file behind
+    /// (#2296).
+    #[test]
+    fn an_older_uninstall_is_replaced_by_the_installs_own_which_takes_away_all_the_service_leaves() {
+        let dir = TempDir::new("older-uninstall");
+        let (root, bin) = (dir.path().join("server"), dir.path().join("bin"));
+        let file = root.join("usr/local/bin/weft-uninstall");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "#!/bin/sh\n# an older one\n").unwrap();
+        leave_commands_under(&root);
+        let older = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(older, "#!/bin/sh\n# an older one\n", "there is no program of root's");
+
+        let program = root.join(PROGRAM.trim_start_matches('/'));
+        std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+        std::fs::write(&program, "").unwrap();
+        let units = root.join("etc/systemd/system");
+        crate::nofile_limit::reconcile_at(&units, true);
+        put(&root.join("etc/weft/ssh-guard"), "on\n", 0o644).unwrap();
+        leave_commands_under(&root);
+        let now = std::fs::read_to_string(&file).unwrap();
+        assert!(now == installed_uninstall(), "not what the install writes:\n{now}");
+        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o755);
+        let commands = COMMANDS.map(|(file, ..)| root.join(file.trim_start_matches('/')));
+        assert!(commands.iter().all(|command| command.is_file()));
+        assert_eq!(std::fs::read_dir(&units).unwrap().count(), 3, "a drop-in for each unit");
+
+        // With no other program to find, it reaches nothing of the machine the test runs on.
+        std::fs::create_dir_all(&bin).unwrap();
+        weft_testkit::write_program(&bin.join("id"), "#!/bin/sh\n[ \"$1\" = -u ] && echo 0\n");
+        for real in ["grep", "rm", "rmdir"] {
+            let at = ["/bin", "/usr/bin"].map(|folder| Path::new(folder).join(real));
+            let at = at.iter().find(|at| at.exists()).unwrap();
+            std::os::unix::fs::symlink(at, bin.join(real)).unwrap();
+        }
+        let mut uninstall = std::process::Command::new("/bin/sh");
+        uninstall.arg(&file).env_clear().env("PATH", &bin).env("WEFT_UNINSTALL_ROOT", &root);
+        let ran = uninstall.output().unwrap();
+        assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+        let left = |folder: &str| std::fs::read_dir(root.join(folder)).map_or(0, Iterator::count);
+        assert_eq!(["usr/local/bin", "etc/weft", "etc/systemd/system"].map(left), [0, 0, 0]);
     }
 
     /// Two of root's commands, or one and the service, write the same file.

@@ -5,7 +5,7 @@ use weft_domain::marketplace::{
     TemplateId,
 };
 use weft_domain::{BucketPlace, CronSchedule, ServiceId, Standing, TeamId, Timestamp};
-use weft_ports::{GoneServices, MarketplaceStore, MarketplaceStoreError, ServerStore};
+use weft_ports::{Deletes, GoneServices, MarketplaceStore, MarketplaceStoreError, ServerStore};
 
 use crate::marketplace_room::{calls, holding};
 use crate::server_store::{ours, server};
@@ -151,8 +151,11 @@ async fn no_backup_config_for(store: &impl MarketplaceStore, theirs: &TeamId, id
 pub async fn deletes_only_the_teams_own_service(store: &impl MarketplaceStore) {
     store.create(service("team_a", "shop-db", "svc_a1")).await.unwrap();
     store.create(service("team_b", "shop-db", "svc_b1")).await.unwrap();
-    assert_eq!(store.delete(&team("team_a"), &name("shop-db")).await.unwrap(), Some(Default::default()));
-    assert_eq!(store.delete(&team("team_a"), &name("shop-db")).await.unwrap(), None);
+    assert_eq!(
+        store.delete(&team("team_a"), &name("shop-db"), Deletes::Any).await.unwrap(),
+        Some(Default::default())
+    );
+    assert_eq!(store.delete(&team("team_a"), &name("shop-db"), Deletes::Any).await.unwrap(), None);
     assert!(store.find(&team("team_b"), &name("shop-db")).await.unwrap().is_some());
 }
 
@@ -200,7 +203,7 @@ pub async fn a_deleted_service_is_remembered_until_its_own_server_says_that_it_i
         services.create(holding(named, "srv_1", 1)).await.unwrap();
     }
     assert_eq!(left_on_srv_1(services).await, [], "neither is deleted");
-    services.delete(&ours(), &name("db")).await.unwrap().unwrap();
+    services.delete(&ours(), &name("db"), Deletes::Any).await.unwrap().unwrap();
     assert_eq!(left_on_srv_1(services).await, [id("svc_db")]);
     assert_eq!(services.removed(&ours(), &server("srv_1"), &id("svc_kept")).await, Ok(false));
     assert_eq!(services.removed(&ours(), &server("srv_1"), &id("svc_db")).await, Ok(true));
@@ -216,7 +219,7 @@ pub async fn another_servers_word_on_a_deleted_service_changes_nothing(
     calls(servers, "srv_1", &ours(), None, true).await;
     calls(servers, "srv_2", &ours(), None, true).await;
     services.create(holding("db", "srv_1", 1)).await.unwrap();
-    services.delete(&ours(), &name("db")).await.unwrap().unwrap();
+    services.delete(&ours(), &name("db"), Deletes::Any).await.unwrap().unwrap();
     for (of, on) in [(ours(), "srv_2"), (team("team_b"), "srv_1")] {
         assert_eq!(services.to_remove(&of, &server(on)).await, Ok(vec![]), "{of} {on}");
         assert_eq!(services.removed(&of, &server(on), &id("svc_db")).await, Ok(false), "{of} {on}");
@@ -230,7 +233,7 @@ pub async fn a_word_on_a_deleted_service_writes_nothing(
 ) {
     calls(servers, "srv_1", &ours(), None, true).await;
     services.create(holding("db", "srv_1", 1)).await.unwrap();
-    services.delete(&ours(), &name("db")).await.unwrap().unwrap();
+    services.delete(&ours(), &name("db"), Deletes::Any).await.unwrap().unwrap();
     let (ours, db, on) = (ours(), id("svc_db"), server("srv_1"));
     let late = || services.change(&ours, &db, &on, started());
     assert_eq!(late().await, Ok(None));
@@ -255,11 +258,11 @@ pub async fn a_service_is_remembered_whatever_its_status_unless_it_has_no_server
         if let Some(said) = said {
             services.change(&ours(), &service.id, &server("srv_1"), said).await.unwrap().unwrap();
         }
-        services.delete(&ours(), &service.name).await.unwrap().unwrap();
+        services.delete(&ours(), &service.name, Deletes::Any).await.unwrap().unwrap();
     }
     let nowhere = MarketplaceService { server: None, ..holding("nowhere", "srv_1", 1) };
     services.create(nowhere).await.unwrap();
-    services.delete(&ours(), &name("nowhere")).await.unwrap().unwrap();
+    services.delete(&ours(), &name("nowhere"), Deletes::Any).await.unwrap().unwrap();
     assert_eq!(left_on_srv_1(services).await, ["svc_asked", "svc_failed", "svc_running"].map(id));
 }
 
@@ -270,7 +273,7 @@ pub async fn a_retired_server_has_nothing_left_to_remove(
     for (on, named) in [("srv_1", "db"), ("srv_2", "cache")] {
         calls(servers, on, &ours(), None, true).await;
         services.create(holding(named, on, 1)).await.unwrap();
-        services.delete(&ours(), &name(named)).await.unwrap().unwrap();
+        services.delete(&ours(), &name(named), Deletes::Any).await.unwrap().unwrap();
     }
     assert!(servers.stand(&server("srv_1"), Standing::Active, Standing::Draining, false).await.unwrap());
     assert_eq!(left_on_srv_1(services).await, [id("svc_db")], "a draining one removes it yet");
@@ -282,7 +285,7 @@ pub async fn a_retired_server_has_nothing_left_to_remove(
     let late = MarketplaceService { server: None, memory_mb: None, ..holding("late", "srv_1", 1) };
     services.create(late.clone()).await.unwrap();
     services.change(&ours(), &late.id, &server("srv_1"), started()).await.unwrap().unwrap();
-    services.delete(&ours(), &late.name).await.unwrap().unwrap();
+    services.delete(&ours(), &late.name, Deletes::Any).await.unwrap().unwrap();
     assert_eq!(left_on_srv_1(services).await, []);
 }
 
