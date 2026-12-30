@@ -4,7 +4,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, write_program};
 
 use crate::uninstall::UNINSTALL;
 
@@ -36,9 +36,7 @@ fn stand_ins(bin: &Path, log: &Path) {
         ("apparmor_parser", ""),
     ] {
         let path = bin.join(name);
-        std::fs::write(&path, format!("#!/bin/sh\necho \"{name} $*\" >> {}\n{body}\n", log.display()))
-            .unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_program(&path, &format!("#!/bin/sh\necho \"{name} $*\" >> {}\n{body}\n", log.display()));
     }
 }
 

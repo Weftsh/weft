@@ -1,9 +1,8 @@
 //! Ubuntu 24.04's pasta drops TCP keep-alives; the install upgrades it to Ubuntu 26.04's (decision 0202).
 
-use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, write_program};
 
 use super::tests::{at, script};
 use crate::install_pasta_keepalive::PASTA_KEEPALIVE;
@@ -26,50 +25,41 @@ fn run_with(system: &str, machine: &str, says: &str, package: &str, deb: Option<
     let bin = dir.path().join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let query = bin.join("dpkg-query");
-    std::fs::write(&query, package).unwrap();
-    std::fs::set_permissions(&query, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&query, package);
     let pasta = bin.join("pasta");
-    std::fs::write(&pasta, says).unwrap();
-    std::fs::set_permissions(&pasta, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&pasta, says);
     let noted = dir.path().join("installed");
     let dpkg = bin.join("dpkg");
-    std::fs::write(
+    write_program(
         &dpkg,
-        format!(
+        &format!(
             "#!/bin/sh\necho \"$*\" > '{}'\n# Pretend the new package's pasta is now on PATH.\ncat > '{}' <<'EOF'\n#!/bin/sh\necho 'pasta 0.0~git20260120.386b5f5-1'\nEOF\nchmod 755 '{}'\n",
             noted.display(),
             pasta.display(),
             pasta.display()
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&dpkg, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let curl = bin.join("curl");
     let sha = bin.join("sha256sum");
     if let Some((name, sum)) = deb {
         let package = dir.path().join(name);
         std::fs::write(&package, b"passt-deb").unwrap();
-        std::fs::write(
+        write_program(
             &curl,
-            format!(
+            &format!(
                 "#!/bin/sh\n# last arg is the output file (-o PATH URL)\nout=\"\"\nwhile [ $# -gt 0 ]; do\n  case \"$1\" in -o) out=\"$2\"; shift 2 ;; *) shift ;; esac\ndone\ncp '{}' \"$out\"\n",
                 package.display()
             ),
-        )
-        .unwrap();
-        std::fs::write(
+        );
+        write_program(
             &sha,
-            format!(
+            &format!(
                 "#!/bin/sh\nread -r want _\ngot={sum}\nif [ \"$want\" = \"$got\" ]; then echo OK; exit 0; fi\necho BAD >&2; exit 1\n"
             ),
-        )
-        .unwrap();
+        );
     } else {
-        std::fs::write(&curl, "#!/bin/sh\necho curl-failed >&2; exit 1\n").unwrap();
-        std::fs::write(&sha, "#!/bin/sh\nexit 1\n").unwrap();
-    }
-    for tool in [&curl, &sha] {
-        std::fs::set_permissions(tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_program(&curl, "#!/bin/sh\necho curl-failed >&2; exit 1\n");
+        write_program(&sha, "#!/bin/sh\nexit 1\n");
     }
     let body = format!(
         "set -euo pipefail\nPATH='{}:/usr/bin:/bin'\n{PASTA_KEEPALIVE}\npasta_keeps_tcp_alive \"$1\" \"$2\"\n",

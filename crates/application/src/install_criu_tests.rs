@@ -4,7 +4,7 @@
 use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, write_program};
 
 use super::CRIU;
 
@@ -48,8 +48,7 @@ fn choose(system: &str, in_archive: bool, answers: bool) -> Chosen {
     ];
     for (name, body) in stand_ins {
         let path = programs.path().join(name);
-        std::fs::write(&path, body).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_program(&path, body);
     }
     let path = format!("{}:{}", programs.path().display(), std::env::var("PATH").unwrap_or_default());
     let out = Command::new("bash")

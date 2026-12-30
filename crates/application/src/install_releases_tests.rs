@@ -5,7 +5,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::Path;
 use std::process::{Command, Output};
 
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, write_program};
 
 use super::tests::{at, script};
 
@@ -26,8 +26,7 @@ fn lay_out(releases: &Path, agent: &str, as_weft: bool) -> (Output, String, Stri
     // The section clears the environment before `runuser`, so what the stand-in needs is written into it.
     let said = bin.path().join("said");
     let settings = format!("SAID='{}'\nONLY_SAY={}\n", said.display(), if as_weft { "" } else { "1" });
-    std::fs::write(&runuser, RUNUSER.replacen('\n', &format!("\n{settings}"), 1)).unwrap();
-    std::fs::set_permissions(&runuser, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&runuser, &RUNUSER.replacen('\n', &format!("\n{settings}"), 1));
     let path = format!("{}:{}", bin.path().display(), std::env::var("PATH").unwrap_or_default());
     let out = Command::new("bash")
         .env("LC_ALL", "C")
