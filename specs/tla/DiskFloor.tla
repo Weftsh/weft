@@ -21,6 +21,15 @@
 (* the turn reads what is written down, then starts what it read was not,  *)
 (* a step later. "wakeful": a freeze and a wake take no notice of it.      *)
 (* "forgetful": the floor keeps it in memory alone.                        *)
+(*                                                                         *)
+(* Beside the app runs one service, a database (decision 2078;             *)
+(* bins/agent/src/services/filling.rs). The floor writes it down as        *)
+(* stopped in its folder, and it is stopped after that, which may take a   *)
+(* minute; its own thread, once the agent was told what to run, starts it  *)
+(* where nothing is written down and the disk is not under the floor, and  *)
+(* forgets what is written once it has stopped and the disk is above twice *)
+(* the floor. "eager": it starts what the floor stopped at its next look,  *)
+(* as it does any that ended.                                              *)
 (***************************************************************************)
 EXTENDS Naturals
 
@@ -42,9 +51,16 @@ VARIABLES
     held,       \* held[r]: the floor stopped r (what the agent ought to know)
     half,       \* "late": the revision whose processes the floor stopped and has not yet written down, or NoRev
     read,       \* "unlocked": the revision the turn read it may start, or NoRev
-    restarts    \* how often the agent has restarted
+    restarts,   \* how often the agent has restarted
+    disk,       \* "short": under the floor, "near": under twice the floor, "clear": above that
+    svc,        \* whether the service's container runs
+    kept,       \* the record in the service's folder that the floor stopped it
+    barred,     \* the floor stopped the service, and the disk was not clear since (what the agent ought to know)
+    told        \* whether the agent was told, since it started, what services to run
 
-vars == <<routed, running, frozen, stopped, saved, held, half, read, restarts>>
+service == <<disk, svc, kept, barred, told>>
+
+vars == <<routed, running, frozen, stopped, saved, held, half, read, restarts, service>>
 
 TypeOK ==
     /\ routed \in Revs
@@ -56,6 +72,11 @@ TypeOK ==
     /\ half \in Revs \cup {NoRev}
     /\ read \in Revs \cup {NoRev}
     /\ restarts \in 0..1
+    /\ disk \in {"short", "near", "clear"}
+    /\ svc \in BOOLEAN
+    /\ kept \in BOOLEAN
+    /\ barred \in BOOLEAN
+    /\ told \in BOOLEAN
 
 Init ==
     /\ routed = R1
@@ -67,9 +88,15 @@ Init ==
     /\ half = NoRev
     /\ read = NoRev
     /\ restarts = 0
+    /\ disk = "clear"
+    /\ svc = FALSE
+    /\ kept = FALSE
+    /\ barred = FALSE
+    /\ told = FALSE
 
 \* The disk is under the floor and r is writing: the floor stops it.
 Floor(r) ==
+    /\ disk = "short"
     /\ running[r] > 0
     /\ half = NoRev
     /\ held' = [held EXCEPT ![r] = TRUE]
@@ -80,7 +107,7 @@ Floor(r) ==
        ELSE /\ stopped' = [stopped EXCEPT ![r] = TRUE]
             /\ saved' = IF Mode = "forgetful" THEN saved ELSE [saved EXCEPT ![r] = TRUE]
             /\ UNCHANGED half
-    /\ UNCHANGED <<routed, frozen, read, restarts>>
+    /\ UNCHANGED <<routed, frozen, read, restarts, service>>
 
 \* "late": the floor writes down what it stopped.
 FloorWrites ==
@@ -88,7 +115,7 @@ FloorWrites ==
     /\ stopped' = [stopped EXCEPT ![half] = TRUE]
     /\ saved' = [saved EXCEPT ![half] = TRUE]
     /\ half' = NoRev
-    /\ UNCHANGED <<routed, running, frozen, held, read, restarts>>
+    /\ UNCHANGED <<routed, running, frozen, held, read, restarts, service>>
 
 \* What the turn forgets and stops: everything of a revision the table no longer routes.
 Kept(f) == [r \in Revs |-> f[r] /\ r = routed]
@@ -108,14 +135,14 @@ Turn ==
             /\ running' = KeptRunning
        ELSE /\ running' = [r \in Revs |-> IF MayStart(r) THEN Replicas ELSE KeptRunning[r]]
             /\ UNCHANGED read
-    /\ UNCHANGED <<routed, held, half, restarts>>
+    /\ UNCHANGED <<routed, held, half, restarts, service>>
 
 \* "unlocked": the turn starts what it read it may start.
 TurnStarts ==
     /\ read /= NoRev
     /\ running' = [running EXCEPT ![read] = IF read = routed THEN Replicas ELSE @]
     /\ read' = NoRev
-    /\ UNCHANGED <<routed, frozen, stopped, saved, held, half, restarts>>
+    /\ UNCHANGED <<routed, frozen, stopped, saved, held, half, restarts, service>>
 
 \* The router freezes an idle app: the agent writes it down as frozen, then stops it.
 Freeze(r) ==
@@ -125,7 +152,7 @@ Freeze(r) ==
        THEN UNCHANGED <<frozen, running>>
        ELSE /\ frozen' = [frozen EXCEPT ![r] = TRUE]
             /\ running' = [running EXCEPT ![r] = 0]
-    /\ UNCHANGED <<routed, stopped, saved, held, half, read, restarts>>
+    /\ UNCHANGED <<routed, stopped, saved, held, half, read, restarts, service>>
 
 \* A visit wakes a frozen app: the agent starts it, then clears the record.
 Wake(r) ==
@@ -135,13 +162,13 @@ Wake(r) ==
        THEN UNCHANGED <<frozen, running>>
        ELSE /\ frozen' = [frozen EXCEPT ![r] = FALSE]
             /\ running' = [running EXCEPT ![r] = Replicas]
-    /\ UNCHANGED <<routed, stopped, saved, held, half, read, restarts>>
+    /\ UNCHANGED <<routed, stopped, saved, held, half, read, restarts, service>>
 
 \* One of r's replicas exits.
 Crash(r) ==
     /\ running[r] > 0
     /\ running' = [running EXCEPT ![r] = @ - 1]
-    /\ UNCHANGED <<routed, frozen, stopped, saved, held, half, read, restarts>>
+    /\ UNCHANGED <<routed, frozen, stopped, saved, held, half, read, restarts, service>>
 
 \* The agent restarts: it keeps what it wrote to disk, and the apps' containers keep running.
 Restart ==
@@ -150,12 +177,59 @@ Restart ==
     /\ stopped' = saved
     /\ half' = NoRev
     /\ read' = NoRev
-    /\ UNCHANGED <<routed, running, frozen, saved, held>>
+    /\ told' = FALSE
+    /\ UNCHANGED <<routed, running, frozen, saved, held, disk, svc, kept, barred>>
 
 Deploy ==
     /\ routed = R1
     /\ routed' = R2
-    /\ UNCHANGED <<running, frozen, stopped, saved, held, half, read, restarts>>
+    /\ UNCHANGED <<running, frozen, stopped, saved, held, half, read, restarts, service>>
+
+app == <<routed, running, frozen, stopped, saved, held, half, read, restarts>>
+
+\* What is written on the disk and removed from it, by whatever is on the server, moves it by one level.
+DiskMoves ==
+    /\ disk' \in IF disk = "near" THEN {"short", "clear"} ELSE {"near"}
+    /\ barred' = (barred /\ disk' /= "clear")
+    /\ UNCHANGED <<app, svc, kept, told>>
+
+\* The disk is under the floor, no app writes and the service does: the floor writes it down as stopped.
+FloorService ==
+    /\ disk = "short"
+    /\ svc
+    /\ kept' = TRUE
+    /\ barred' = TRUE
+    /\ UNCHANGED <<app, disk, svc, told>>
+
+\* What is written down as stopped is stopped: by the floor, or by the service's own thread.
+ServiceStops ==
+    /\ kept
+    /\ svc
+    /\ svc' = FALSE
+    /\ UNCHANGED <<app, disk, kept, barred, told>>
+
+\* The service exits by itself.
+ServiceEnds ==
+    /\ svc
+    /\ svc' = FALSE
+    /\ UNCHANGED <<app, disk, kept, barred, told>>
+
+\* The control plane answers what services to run.
+Tell ==
+    /\ ~told
+    /\ told' = TRUE
+    /\ UNCHANGED <<app, disk, svc, kept, barred>>
+
+\* A look of the service's own thread at one that does not run.
+ServiceLook ==
+    /\ told
+    /\ ~svc
+    /\ IF Mode = "eager"
+       THEN /\ svc' = TRUE
+            /\ kept' = FALSE
+       ELSE /\ kept' = (kept /\ disk /= "clear")
+            /\ svc' = (~kept' /\ disk /= "short")
+    /\ UNCHANGED <<app, disk, barred, told>>
 
 Next ==
     \/ \E r \in Revs : Floor(r) \/ Freeze(r) \/ Wake(r) \/ Crash(r)
@@ -164,6 +238,12 @@ Next ==
     \/ TurnStarts
     \/ Restart
     \/ Deploy
+    \/ DiskMoves
+    \/ FloorService
+    \/ ServiceStops
+    \/ ServiceEnds
+    \/ Tell
+    \/ ServiceLook
 
 Spec ==
     /\ Init
@@ -171,10 +251,22 @@ Spec ==
     /\ WF_vars(Turn)
     /\ WF_vars(TurnStarts)
     /\ WF_vars(FloorWrites)
+    /\ WF_vars(ServiceStops)
+    /\ WF_vars(Tell)
+    /\ WF_vars(ServiceLook)
 
 \* What the floor stopped never runs again while it is routed.
 NeverRunsAgain == \A r \in Revs : held[r] /\ r = routed => running[r] = 0
 
 \* A new deploy runs, unless it is frozen or the floor stops it too.
 DeployRuns == routed = R2 ~> (running[R2] > 0 \/ frozen[R2] \/ held[R2])
+
+\* No service is started under the floor, nor one the floor stopped before the disk was above twice the floor.
+StartsWithRoom == [][~svc /\ svc' => disk /= "short" /\ ~barred]_vars
+
+\* A service the floor wrote down as stopped does stop.
+ServiceIsStopped == kept ~> ~svc
+
+\* Once the disk stays above twice the floor, the service runs again, however often it ends.
+ServiceRunsAgain == <>[](disk = "clear") => []<>svc
 =============================================================================

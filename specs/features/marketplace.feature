@@ -31,3 +31,9 @@ Feature: Marketplace catalog, Self-Hosted Neon, and BYO-S3 backup
     Then it prints "is running on srv_db (offline: nothing is known of it since 1970-01-01 00:01 UTC)."
     When I run `weft marketplace list`
     Then it prints "running on srv_db (offline: nothing is known of it since 1970-01-01 00:01 UTC)"
+
+  Scenario: A service that is stopped says why
+    Given "srv_db" stopped the service "shop-db", as "it was filling its server's disk. Its data is kept."
+    When I run `weft marketplace show shop-db`
+    Then it prints "shop-db (neon) is stopped on srv_db"
+    And it prints "it was filling its server's disk. Its data is kept."

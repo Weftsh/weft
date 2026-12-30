@@ -141,7 +141,7 @@ await step("a service that cannot be backed up is deleted only with --without-ba
     await gone();
   }
 }, { guarded: true });
-await step("a service says which server it runs on, and since when nothing is known of it while that server is offline", async () => {
+await step("a service says which server it runs on, and since when nothing is known of it while that server is offline, and why it is stopped", async () => {
   const { url, psql, gone } = await database("weft_walk_market_silent");
   const { start, op } = ownControl(4799);
   const stop = await start("market-silent", { WEFT_DATABASE_URL: url });
@@ -150,6 +150,8 @@ await step("a service says which server it runs on, and since when nothing is kn
     await psql("INSERT INTO servers (id, team, agent_version, first_seen, last_seen) VALUES ('srv_silent', 'team_default', '0.1.0', 1, 1577836800000)");
     await psql("INSERT INTO marketplace_services (id, team, name, template, status, server, port, sealed_password, created_at) VALUES ('mks_silent', 'team_default', 'silent', 'neon', 'running', 'srv_silent', 5432, '\\x00', 1)");
     const said = "running on srv_silent (offline: nothing is known of it since 2020-01-01 00:00 UTC)";
+    await psql("INSERT INTO marketplace_services (id, team, name, template, status, server, port, detail, sealed_password, created_at) VALUES ('mks_full', 'team_default', 'full', 'neon', 'stopped', 'srv_silent', 5433, 'it was filling its disk. Its data is kept.', '\\x00', 1)");
+    includes((await op("marketplace show full", { code: 0 })).out, "it was filling its disk. Its data is kept.", "why it is stopped");
     for (const words of ["list", "show silent"]) includes((await op(`marketplace ${words}`, { code: 0 })).out, said, `marketplace ${words}`);
   } finally {
     await stop();
