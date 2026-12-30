@@ -4,7 +4,7 @@
 // Covers: web/{dashboard,ui,sdk} bins/control-plane/src/http/{dashboard,page_policy,pages,project_list,related}
 // Covers: bins/control-plane/src/{project_list_reads,project_deployments_reads,server_list_reads}
 import { address, also, api, area, built, check, CP, deploy, done, equal, includes, lacks, quietly, repo, step, until, write } from "../lib.mjs";
-import { close, github, lookAtEach, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
+import { close, github, lookAtEach, person, settled, shot, sideways, signIn, statusLines, words } from "../browser.mjs";
 import { asked, removing, reveal } from "../forms.mjs";
 import { furnish, pages } from "../furnished.mjs";
 
@@ -363,7 +363,7 @@ await step("an app that went over its memory says so above its project's deploym
   await until("glutton to answer", async () => (await e.visit(glutton, "/more")).text === "fed /more", { timeout: 40_000 });
   await until("its server to say it went over", async () => (await mine("/v1/projects/glutton/deployments"))[0].app?.over_memory, { timeout: 60_000 });
   await go("/project/?name=glutton");
-  const line = page.getByRole("status").filter({ hasText: "went over its 128 MB of memory" });
+  const line = statusLines(page).filter({ hasText: "went over its 128 MB of memory" });
   includes(await line.innerText(), "and was started again. Give it more in Settings, then deploy.", "the line above the list");
   for (const width of [375, 1280]) {
     await page.setViewportSize({ width, height: 800 });

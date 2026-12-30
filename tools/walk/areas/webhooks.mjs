@@ -6,7 +6,7 @@
 // Covers: web/dashboard/src/webhooks web/sdk/src/{webhook-events,webhook-operations,webhook-types}
 // Covers: tools/walk/receiver.mjs
 import { api, area, check, deploy, done, equal, includes, lacks, put, quietly, commit, push, repo, run, settledLists, step, until, write } from "../lib.mjs";
-import { close, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
+import { close, person, settled, shot, sideways, signIn, statusLines, words } from "../browser.mjs";
 import { removing, reveal } from "../forms.mjs";
 import { agentWith } from "../over-mcp.mjs";
 import { receiver, signedWith, TOLD } from "../receiver.mjs";
@@ -284,7 +284,7 @@ await step("on the Team page one is added, its secret shown once, tested, turned
   await form.getByLabel("URL").fill(url);
   await form.getByRole("checkbox", { name: "deploy.failed" }).click();
   await form.getByRole("button", { name: "Add endpoint" }).click();
-  const once = page.getByRole("status").filter({ hasText: "whsec_" });
+  const once = statusLines(page).filter({ hasText: "whsec_" });
   await once.waitFor();
   shown(await once.innerText());
   await settled(page);

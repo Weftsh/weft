@@ -135,3 +135,48 @@ fn sees_a_server_in_every_layout() {
         Area::read("shop", text).servers.contains("edge")
     });
 }
+
+#[test]
+fn refuses_a_status_line_looked_for_on_the_whole_page() {
+    let asked = |code: &str| {
+        let text = format!("// Core: most apps are one\n// Covers: web\n{code}\n");
+        found(&[("servers", &text)], &["web/a.ts"])
+    };
+    // As heavy run 52771290048 met it, and its other spellings.
+    for whole in [
+        r#"const note = page.getByRole("status").filter({ hasText: b.id });"#,
+        "await page.getByRole('status').innerText();",
+        "await page.getByRole(`status`, { name: \"Saved\" }).innerText();",
+        "const theirs = await person();\nawait theirs.getByRole(\"status\").waitFor();",
+        "let back = await person({ width: 375 });\nawait back\n  .getByRole(\"status\").waitFor();",
+    ] {
+        let problems = asked(whole);
+        let [problem] = problems.as_slice() else { panic!("{whole}: {problems:?}") };
+        assert!(problem.starts_with("tools/walk/areas/servers.mjs"), "{problem}");
+        assert!(problem.contains("`statusLines(page)` of tools/walk/browser.mjs"), "{problem}");
+    }
+    for well in [
+        r#"await line.getByRole("status").innerText();"#,
+        r#"await form.getByRole("status").innerText();"#,
+        r#"await homepage.getByRole("status").innerText();"#,
+        r#"await page.getByRole("dialog").getByRole("status").innerText();"#,
+        r#"await page.getByRole("button", { name: "status" }).click();"#,
+        r#"await statusLines(page).filter({ hasText: b.id }).waitFor();"#,
+        r#"// page.getByRole("status") finds the announcer too"#,
+    ] {
+        assert_eq!(asked(well), [""; 0], "{well}");
+    }
+}
+
+#[test]
+fn sees_a_status_line_of_a_page_in_every_layout() {
+    let not_so_far = "no area gives a role by a name, and a step that does is read by its reviewer";
+    let passed_over = [
+        ("by a name", not_so_far),
+        ("put together", not_so_far),
+        ("type arguments", "an area is JavaScript, which has none"),
+    ];
+    in_every_layout("page.getByRole(\"status\")", "\"status\"", &passed_over, |text| {
+        Area::read("servers", text).asks_the_whole_page
+    });
+}
