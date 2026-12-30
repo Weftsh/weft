@@ -17,6 +17,8 @@ let services: Record<string, unknown>[] = [];
 let deletes: Record<string, string>[] = [];
 /** What it refuses a delete without `without_backup` with, and a dry run with it. */
 let refused: string | undefined;
+/** What it refuses a delete with `without_backup` with. */
+let refusedWithout: string | undefined;
 let unread: string | undefined;
 /** The dry runs not answered yet: `undefined` once they are answered as they come. */
 let waiting: Route[] | undefined;
@@ -34,6 +36,7 @@ function deleted(route: Route) {
   deletes.push(asked);
   const without = asked.without_backup === "true";
   if (refused && !without) return route.fulfill(no(409, refused));
+  if (refusedWithout && without) return route.fulfill(no(503, refusedWithout));
   const [service] = services;
   if (without || service?.status !== "running") {
     services = [];
@@ -48,7 +51,7 @@ async function theService(page: Page, more: object) {
     { id: "svc_1", name: NAME, template: "neon", server: "srv_1", has_backup_config: true, detail: null, ...more },
   ];
   deletes = [];
-  refused = unread = waiting = undefined;
+  refused = refusedWithout = unread = waiting = undefined;
   await page.route("**/v1/marketplace/services", (route) => route.fulfill({ json: services }));
   await page.route(`**/v1/marketplace/services/${NAME}?*`, deleted);
   await page.route(`**/v1/marketplace/services/${NAME}`, deleted);
@@ -67,6 +70,10 @@ Given("the team's {string} service {string} never ran", async ({ page }, status:
 
 Given("the control plane refuses to delete it: {string}", ({}, why: string) => {
   refused = why;
+});
+
+Given("the control plane refuses to delete it even without a last backup: {string}", ({}, why: string) => {
+  refusedWithout = why;
 });
 
 Given("the control plane cannot say what is lost: {string}", ({}, why: string) => {
@@ -117,6 +124,10 @@ When("I press delete", async ({ page }) => {
 
 Then("the dialog stays open, saying {string}", async ({ page }, words: string) => {
   await expect(dialog(page).getByRole("alert")).toHaveText(words);
+});
+
+Then("the dialog no longer says why a delete was refused", async ({ page }) => {
+  await expect(dialog(page).getByRole("alert")).toHaveCount(0);
 });
 
 Then("{string} is still typed in it", async ({ page }, name: string) => {

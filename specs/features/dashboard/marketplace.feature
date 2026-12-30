@@ -199,9 +199,12 @@ Feature: The dashboard: the marketplace's catalog and the team's services
     And "shop-db" is still typed in it
     When I tick the box to delete it without a last backup, and what is lost is still being read
     Then the dialog tells a person and a browser agent "Reading what is lost without a last backup… shop loses the variables shop-db set, and is deployed again without them."
+    And the dialog no longer says why a delete was refused
     And the delete button is shut
     When what is lost is read: "What was written since its newest complete backup, begun 2026-12-28 03:00 UTC, is lost."
     Then the dialog tells a person and a browser agent "What was written since its newest complete backup, begun 2026-12-28 03:00 UTC, is lost. shop loses the variables shop-db set, and is deployed again without them."
+    And the dialog no longer says why a delete was refused
+    And "shop-db" is still typed in it
     And axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
     And pictures are taken of the marketplace as "delete-without"
@@ -211,12 +214,15 @@ Feature: The dashboard: the marketplace's catalog and the team's services
 
   Scenario: Nothing is deleted without a last backup while what is lost cannot be read
     Given the team's "stopped" service "shop-db" can be deleted, and is linked to "shop"
+    And the control plane refuses to delete it: "shop-db is not deleted, as it cannot be backed up first: it is stopped. Wait until it runs."
     And the control plane cannot say what is lost: "the database is not answering"
     When I open the marketplace signed in as "octocat"
     And I ask to delete "shop-db"
-    And I type "shop-db" in the dialog
-    And I tick the box to delete it without a last backup
+    And I type "shop-db" and press delete
+    Then the dialog stays open, saying "shop-db is not deleted, as it cannot be backed up first: it is stopped. Wait until it runs."
+    When I tick the box to delete it without a last backup
     Then the dialog tells a person and a browser agent "What is lost without a last backup could not be read: the database is not answering. Untick the box to go on, or to try again. shop loses the variables shop-db set, and is deployed again without them."
+    And the dialog no longer says why a delete was refused
     And the delete button is shut
     And pictures are taken of the marketplace as "delete-unread"
     When I untick the box to delete it without a last backup
@@ -225,6 +231,16 @@ Feature: The dashboard: the marketplace's catalog and the team's services
     And I close the dialog and ask to delete "shop-db" again
     Then the box to delete it without a last backup is not ticked
     And the dialog tells a person and a browser agent "shop-db is backed up one last time to its bucket, and deleted with everything it holds only once that backup is complete. If the backup fails, nothing is deleted. What apps write while it is made may not be in it. shop loses the variables shop-db set, and is deployed again without them. Its completed backups stay, for another neon service to be restored from."
+
+  Scenario: A delete without a last backup that is refused says why
+    Given the team's "running" service "shop-db" can be deleted, and is linked to "shop"
+    And the control plane refuses to delete it even without a last backup: "the database is not answering"
+    When I open the marketplace signed in as "octocat"
+    And I ask to delete "shop-db"
+    And I tick the box to delete it without a last backup
+    And I type "shop-db" and press delete
+    Then the dialog stays open, saying "the database is not answering"
+    And "shop-db" is still typed in it
 
   Scenario: What is lost without a last backup is not said, nor meant, once the box is unticked again
     Given the team's "running" service "shop-db" can be deleted, and is linked to "shop"
