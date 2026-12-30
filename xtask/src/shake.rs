@@ -30,7 +30,8 @@ const LOOPS_A_PROCESSOR: usize = 10;
 const SCENARIOS: &str = "every_user_promise_in_specs_features_holds";
 const USAGE: &str = "`shake` takes `--base <commit>` (default origin/main), `--test <name>`, or `--scenario \
                      <file>:<line>` as often as you like; with `--dashboard`, which runs the scenarios that need a \
-                     browser, no `--test`; or `--script <file>`, one test of a script under tools/, and nothing else";
+                     browser, no `--test`; with `--containers`, the change's own tests that make containers, `--base` \
+                     alone; or `--script <file>`, one test of a script under tools/, and nothing else";
 
 #[path = "shake_edited.rs"]
 mod edited;
@@ -96,6 +97,10 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result {
     if let Some(at) = args.iter().position(|arg| *arg == "--dashboard") {
         args.remove(at);
         return in_a_browser::run(root, &program, &args);
+    }
+    if let Some(at) = args.iter().position(|arg| *arg == "--containers") {
+        args.remove(at);
+        return in_containers::run(root, &program, &args);
     }
     let mut asked = asked(root, &args)?;
     let left = std::mem::take(&mut asked.left);
@@ -213,7 +218,7 @@ fn of_the_change(root: &Path, base: &str) -> Result<Asked<'static>> {
     let (left, tests) = apart(tests_of(root, &files)?);
     let left = match left.as_slice() {
         [] => String::new(),
-        left => edited::left(left, Some(&edited::edited(root, base, &files)?)),
+        left => edited::left(left, Some((base, &edited::edited(root, base, &files)?))),
     };
     let scripts = in_scripts::among(root, &files)?;
     Ok(Asked { tests, scenarios, scripts, left, ..Asked::default() })
@@ -235,16 +240,11 @@ fn tests(root: &Path, chosen: &[Test], one: Option<&str>) -> Result<Option<Batch
     match one {
         Some(name) if listed.is_empty() => Err(format!("nextest lists no test named {name}").into()),
         _ if listed.is_empty() => Ok(None),
-        // One test shares with nobody.
-        Some(_) => Ok(Some(Batch {
-            of: Of::Tests,
-            selected,
-            listed,
-            programs: Vec::new(),
-            env: Vec::new(),
-            held: None,
-        })),
-        None => Ok(Some(Batch { of: Of::Tests, selected, listed, programs, env: Vec::new(), held: None })),
+        _ => {
+            // One test shares with nobody.
+            let programs = if one.is_some() { Vec::new() } else { programs };
+            Ok(Some(Batch { of: Of::Tests, selected, listed, programs, env: Vec::new(), held: None }))
+        }
     }
 }
 
@@ -255,6 +255,8 @@ pub(crate) struct Wanted {
     pub(crate) here: bool,
     /// Its scenarios that need a browser.
     pub(crate) dashboard: bool,
+    /// The tests that make containers which it adds or edits itself.
+    pub(crate) containers: bool,
 }
 
 /// Whether CI shakes this change: a pull request alone, and only for a test of its own or a scenario named for it
@@ -266,14 +268,15 @@ pub(crate) fn wanted(root: &Path, event: Option<&str>) -> Result<Wanted> {
     }
     // Without that commit the jobs start, and say what is wrong.
     let Some(files) = changed_files(root, "HEAD^1")? else {
-        return Ok(Wanted { here: true, dashboard: true });
+        return Ok(Wanted { here: true, dashboard: true, containers: true });
     };
     let scripts = in_scripts::among(root, &files)?;
     let tests = tests_of(root, &files)?;
     let runs = |(package, name): &Test| left_out(package, name).is_none() && !by_a_macro(name);
     let (scenarios, browser) = to_run(root, "HEAD^1")?;
     let here = tests.iter().any(runs) || !scenarios.is_empty() || !scripts.is_empty();
-    Ok(Wanted { here, dashboard: !browser.is_empty() })
+    let containers = !in_containers::own(root, "HEAD^1", &files)?.is_empty();
+    Ok(Wanted { here, dashboard: !browser.is_empty(), containers })
 }
 
 /// Why a test does not run here, if it does not.
@@ -367,14 +370,14 @@ fn shake(root: &Path, batch: &mut Batch, limit: Duration, ceiling: Duration) -> 
     let read =
         |path: &Path| Ok::<_, std::io::Error>(String::from_utf8_lossy(&std::fs::read(path)?).into_owned());
     let started = Instant::now();
+    let tried = |json: &str| batch.of.tried(json, &batch.listed);
     let mut stopped = None;
     let status = loop {
         if let Some(status) = nextest.try_wait()? {
             break status;
         }
         let spent = started.elapsed();
-        if stopped.is_none() && spent >= limit && is_over(spent, limit, ceiling, results::any(&read(&json)?))
-        {
+        if stopped.is_none() && spent >= limit && is_over(spent, limit, ceiling, tried(&read(&json)?)) {
             if let Some(held) = &mut batch.held {
                 held.note()?;
             }

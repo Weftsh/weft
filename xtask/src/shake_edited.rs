@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use super::{SCENARIOS, Test, began, in_packages, left_out, plural};
+use super::{SCENARIOS, Test, began, by_a_macro, in_containers, in_packages, left_out, plural};
 use crate::scan::{blank_literals, strip_comments_preserving_newlines};
 use crate::scenarios::git;
 use crate::{Result, containers};
@@ -104,8 +104,8 @@ fn touched(before: &str, after: &str) -> Vec<Found> {
 }
 
 /// What is said of the tests `left` out: how many of each crate, why, those that the change itself adds or edits, and
-/// how to run one. Without `edited` they were asked for by name, and each is named.
-pub(super) fn left(left: &[Test], edited: Option<&BTreeSet<Test>>) -> String {
+/// how to run one. Without `edited`, those since the commit it names, they were asked for by name, and each is named.
+pub(super) fn left(left: &[Test], edited: Option<(&str, &BTreeSet<Test>)>) -> String {
     let mut crates: BTreeMap<(&str, &str), Vec<&Test>> = BTreeMap::new();
     let mut said = Vec::new();
     for test in left {
@@ -119,8 +119,8 @@ pub(super) fn left(left: &[Test], edited: Option<&BTreeSet<Test>>) -> String {
     }
     for ((package, why), tests) in crates {
         said.push(format!("left out: {} of {package}: {why}", plural(tests.len(), "test")));
-        let named: Vec<&Test> =
-            tests.iter().copied().filter(|test| edited.is_none_or(|edited| edited.contains(*test))).collect();
+        let is_named = |test: &&Test| edited.is_none_or(|(_, edited)| edited.contains(*test));
+        let named: Vec<&Test> = tests.iter().copied().filter(is_named).collect();
         if edited.is_some() {
             let others = match tests.len() - named.len() {
                 0 => String::new(),
@@ -131,8 +131,13 @@ pub(super) fn left(left: &[Test], edited: Option<&BTreeSet<Test>>) -> String {
             said.push(format!("the change itself adds or edits {these} of them{others}{colon}"));
         }
         said.extend(named.iter().map(|(package, name)| format!("  {package} {name}")));
+        let base =
+            edited.filter(|_| package == containers::CRATE && named.iter().any(|test| !by_a_macro(&test.1)));
+        said.extend(base.map(|(base, _)| {
+            format!("to run these, as root or with sudo: cargo xtask shake --containers --base {base}")
+        }));
         said.push(if package == containers::CRATE {
-            "to run one, as root or with sudo: cargo xtask shake --test <name>".to_owned()
+            in_containers::RUN_ONE.to_owned()
         } else {
             format!("to run one: cargo nextest run -p {package} <name>")
         });

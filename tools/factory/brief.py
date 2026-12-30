@@ -126,7 +126,7 @@ SHAKEN = re.compile(
 BROKE_OFF = re.compile(r"^\S+ ((tools/\S+)): its runs broke off", re.M)
 # And how it says that something failed which has no name to look up.
 NAMELESS = re.compile(
-    r"^\S+ (no scenario failed, but at its end the run itself failed|no run came to its end"
+    r"^\S+ (no scenario failed, but at its end the run itself failed|no run came to its end|not every test had a run"
     r"|\S+ ended with no answer for every test|The last run ended without its result)\b",
     re.M,
 )
