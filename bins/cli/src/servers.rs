@@ -123,12 +123,14 @@ fn staying(id: &str, services: &[String]) -> Option<String> {
     if before.is_empty() {
         return Some(format!(
             "{last} stays on {id} and goes on running: a service does not move. To have it on another server, back it \
-             up, delete it once the backup is complete, then provision it there and restore the backup."
+             up, delete it once the backup is complete, then provision it there, restore the backup and link it to its \
+             apps again."
         ));
     }
     Some(format!(
         "{} and {last} stay on {id} and go on running: a service does not move. To have one on another server, back it \
-         up, delete it once its backup is complete, then provision it there and restore the backup.",
+         up, delete it once its backup is complete, then provision it there, restore the backup and link it to its apps \
+         again.",
         before.join(", ")
     ))
 }

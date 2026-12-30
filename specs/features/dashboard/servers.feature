@@ -122,6 +122,19 @@ Feature: The dashboard: a team's servers
     And the server "srv_gone" is no longer listed
     And the API lists "srv_gone" as "removed"
 
+  Scenario: What removing a server says is a line for each thing left to do by hand
+    Given a server "srv_steps" with 256 MB has called in
+    And removing "srv_steps" leaves the bucket's key "AKIAACME" to rotate, and "shop.example" to point at "203.0.113.2"
+    When I open the servers signed in as "octocat"
+    And I start removing "srv_steps"
+    And I type "srv_steps" and remove it
+    Then the page says these, each on a line of its own, at desktop and phone widths:
+      | Removed srv_steps: its agent is answered no more. |
+      | Weft could not take itself off srv_steps (Weft holds no SSH key for it): run sudo weft-uninstall on it to stop its agent, router and apps and remove what they kept. |
+      | srv_steps could read the key AKIAACME: make a new one, then delete it. |
+      | shop.example still pointed at srv_steps: point its A record at 203.0.113.2. |
+    And nothing scrolls sideways on a phone
+
   Scenario: A member drains a server after typing its id, and both servers' rows name the move as it goes
     Given "dr" runs on the server "srv_drained", which has more room than any other
     When I open the servers signed in as "octocat"
@@ -137,6 +150,21 @@ Feature: The dashboard: a team's servers
     When the test server says it staged "dr", "srv_drained" that it stopped it, and the test server that it runs it
     Then the servers "srv_drained" and "srv_browser" each say "Moving dr from srv_drained to srv_browser: srv_drained forwards its requests until its names point at srv_browser."
     And the server "srv_drained" runs nothing, and says nothing of what it takes
+
+  Scenario: What a drain says is a line for the move, one for the services that stay, and one for each record to change
+    Given "dr" runs on the server "srv_lines", which has more room than any other
+    And the team has a project "dr" with the domain "dr.example"
+    And the team has a project "dr" with the domain "shop.example"
+    And a drain of "srv_lines" leaves the service "shop-db" on it
+    When I open the servers signed in as "octocat"
+    And I start draining "srv_lines"
+    And I type "srv_lines" and drain it
+    Then the page says these, each on a line of its own, at desktop and phone widths:
+      | Moving dr from srv_lines to srv_browser. |
+      | shop-db stays on srv_lines and goes on running: a service does not move. To have it on another server, back it up, delete it once the backup is complete, then provision it there, restore the backup and link it to its apps again. |
+      | Point dr.example's A record at srv_browser's address, 203.0.113.20. |
+      | Point shop.example's A record at srv_browser's address, 203.0.113.20. |
+    And nothing scrolls sideways on a phone
 
   Scenario: A drain is refused in its dialog while an app's only build is on the server
     Given the team has no bucket

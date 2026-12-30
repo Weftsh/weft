@@ -49,7 +49,7 @@ pub enum RemoveError {
 
 /// A server kept for the marketplace services on it, whose data goes with it. Its words say how to take that elsewhere: a
 /// backup is made while the server answers, and the delete comes before the restore, as a backup of a service the team
-/// still has is restored into no other.
+/// still has is restored into no other. The delete also unlinks it, and nothing links it again by itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HoldsServices {
     server: String,
@@ -77,14 +77,15 @@ impl fmt::Display for HoldsServices {
             return write!(
                 f,
                 "{server} is offline and runs {runs}: if it will not come back, delete {goes} (`weft marketplace \
-                 delete {it} --without-backup`), then provision it on another server and restore its last backup there"
+                 delete {it} --without-backup`), then provision it on another server, restore its last backup there \
+                 and link it to its apps again"
             );
         }
         write!(
             f,
             "{server} runs {runs}, and a service does not move to another server: back {each} up (`weft marketplace \
              backup {it}`), delete it once {its} backup is complete (`weft marketplace delete {it}`), then provision \
-             it on another server and restore the backup there"
+             it on another server, restore the backup there and link it to its apps again"
         )
     }
 }

@@ -4,6 +4,7 @@
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
+import { typeAndConfirm } from "./confirm.ts";
 import { asOperator, test } from "./fixtures.ts";
 
 const { Given, When, Then } = createBdd(test);
@@ -31,6 +32,26 @@ Given(
     );
   },
 );
+
+Given(
+  "turning it off leaves {string} and {string} to point at {string}",
+  async ({ page }, first: string, second: string, value: string) => {
+    const repoint = [first, second].map((domain) => ({
+      domain,
+      url: `https://${domain}`,
+      records: [{ type: "A", name: "@", zone: domain, value }],
+    }));
+    await page.route("**/v1/edge", (route) =>
+      route.request().method() === "DELETE"
+        ? route.fulfill({ json: { cloud: "hetzner", address: "95.217.0.50", holder: "srv_1", since: 1, repoint } })
+        : route.fallback(),
+    );
+  },
+);
+
+When("I type {string} and turn it off", async ({ page }, address: string) => {
+  await typeAndConfirm(page, "Turn off", address);
+});
 
 Then("the edge address says {string}", async ({ page }, words: string) => {
   await expect(edge(page).getByText(words, { exact: true })).toBeVisible();

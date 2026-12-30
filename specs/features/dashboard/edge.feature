@@ -39,3 +39,16 @@ Feature: The dashboard: a team's edge address
     And the edge address says "Every app answers at 95.217.0.50, held by srv_1, with srv_2 standing by for automatic failover."
     And the edge address offers "Turn off 95.217.0.50"
     And nothing scrolls sideways on a phone
+
+  Scenario: Turning edge mode off says each custom domain to change by hand on a line of its own
+    Given the team has a Hetzner account in "nbg1"
+    And the edge endpoint reports single-server edge "95.217.0.50" held by "srv_1"
+    And turning it off leaves "shop.example" and "new.example" to point at "203.0.113.1"
+    When I open the servers signed in as "octocat"
+    And I click "Turn off 95.217.0.50" in the edge address
+    And I type "95.217.0.50" and turn it off
+    Then the page says these, each on a line of its own, at desktop and phone widths:
+      | hetzner gives 95.217.0.50 to another customer then. If it is the A record of a custom domain, change that now. |
+      | Point shop.example at 203.0.113.1. |
+      | Point new.example at 203.0.113.1. |
+    And nothing scrolls sideways on a phone

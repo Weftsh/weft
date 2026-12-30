@@ -62,6 +62,6 @@ test("says which custom domains to point elsewhere before another customer has t
         { ...domain, domain: "new.example" },
       ],
     }),
-    "hetzner gives `95.217.0.53` to another customer then. If it is the A record of a custom domain, change that now. Point `shop.example` at `203.0.113.1`. Point `new.example` at the server its production runs on, whose agent has not said its address yet.",
+    "hetzner gives `95.217.0.53` to another customer then. If it is the A record of a custom domain, change that now.\nPoint `shop.example` at `203.0.113.1`.\nPoint `new.example` at the server its production runs on, whose agent has not said its address yet.",
   );
 });

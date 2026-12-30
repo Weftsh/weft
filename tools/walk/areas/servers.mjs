@@ -15,6 +15,7 @@
 import fs from "node:fs";
 import { area, ask, check, CP, deploy, done, E, equal, hostOf, includes, lacks, notHere, quietly, repo, run, SCRATCH, sha256, sleep, SRV_A, step, TREE, until, weft, write } from "../lib.mjs";
 import { howTheyRun, onOneLine } from "../agent-lines.mjs";
+import { close, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
 import { alone, installKey, newcomer, server, settings } from "../team.mjs";
 
 area("servers", "A team's own servers", { told: true });
@@ -154,6 +155,38 @@ await step("a server's key is changed over SSH, or by installing it again: the a
   equal((await at(own, "someone with a copy of its own key")).status, 401, "its own key, sent by another");
   equal((await at(key, "someone with a copy of the second install's key")).status, 401, "the second install's key, spent");
 }, { timeout: 120_000, guarded: true });
+await step("a server drained in the dashboard: the move and each record to change by hand are said on a line of their own", async () => {
+  // An app of its own: the one that moved is forwarded for ten minutes, and moves no more until then.
+  await kai.weft("projects create rove --repo acme/roam", { code: 0 });
+  await deploy("rove", [], { token: kai.token, as: "sv-kai" });
+  equal((await one(b.id)).apps?.length, 1, "the apps on the server with the most room");
+  const domains = ["rove.example", "wander.example"];
+  for (const domain of domains) await kai.weft(["domains", "add", "rove", domain], { code: 0 });
+  const { address } = await one(c.id);
+  const page = await person();
+  await signIn(page, "sv-kai");
+  await page.goto(`${CP}/servers/`);
+  await settled(page);
+  await page.getByRole("button", { name: `Drain ${b.id}`, exact: true }).click();
+  const dialog = page.getByRole("alertdialog");
+  await dialog.getByLabel(`Type ${b.id} to confirm`).fill(b.id);
+  await dialog.getByRole("button", { name: `Drain ${b.id}`, exact: true }).click();
+  const note = page.getByRole("status").filter({ hasText: b.id });
+  await note.or(dialog.getByRole("alert")).first().waitFor();
+  write(`(browser) sv-kai reads: ${await words(page)}`);
+  const lines = [`Moving rove from ${b.id} to ${c.id}.`, ...domains.map((domain) => `Point ${domain}'s A record at ${c.id}'s address, ${address}.`)];
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 900 });
+    await settled(page);
+    equal((await note.innerText()).split("\n"), lines, `the lines at ${width}`);
+    equal(await sideways(page), 0, `pixels it scrolls sideways at ${width}`);
+    await shot(page, `servers-drained-${width}`);
+  }
+  equal(page.met, [], "errors in their browser");
+  await page.context().close();
+  await until("it to run on the server it moved to", async () => (await one(c.id)).apps?.length === 2 && (await one(b.id)).moving?.every((move) => move.phase === "started"), { timeout: 110_000 });
+  await kai.weft(["servers", "undrain", b.id], { code: 0 });
+}, { timeout: 150_000, guarded: true });
 await step("edge mode: refused where a team has too few servers in a connected cloud", async () => {
   await kai.weft("edge", { code: 0 });
   await kai.weft("edge enable --cloud hetzner");
@@ -163,6 +196,7 @@ await step("edge mode holding one address for every app, passed on by its holder
 });
 await b?.die();
 await c?.die();
+await close();
 done();
 /** An object's keys and kinds, without its values. */
 function shape(value) {
