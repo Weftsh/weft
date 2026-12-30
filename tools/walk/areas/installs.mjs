@@ -263,8 +263,11 @@ await step("five wrong SSH passwords shut an address out there once root turned 
   await says("nothing to be blocked before root says so", false, 0);
   equal((await there.sh("runuser -u weft -- weft-ssh-guard on")).code, 1, "the code for who is not root");
   await guard("status", "off: the default on a server somebody connected");
+  // For the guard to read, and not for the sshd that runs.
+  await there.sh("echo 'UseDNS yes' > /etc/ssh/sshd_config.d/names.conf");
   await guard("on", "The block on SSH guessing is on");
   await says("the guard to be on", true, 0);
+  includes((await there.sh("cat /var/log/weft-runtime.log; rm /etc/ssh/sshd_config.d/names.conf")).out, "wrong passwords through keyboard-interactive are not counted on this server", "what its log says where sshd writes host names");
   const guesses = await Promise.all(Array.from({ length: 5 }, () => enters("password", THERE, "guess")));
   check(!guesses.includes(true), "a wrong password signs in");
   await says("the address that guessed to be blocked", true, 1);
