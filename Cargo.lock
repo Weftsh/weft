@@ -4931,6 +4931,7 @@ dependencies = [
  "ureq",
  "weft-domain",
  "weft-ports",
+ "weft-reach",
  "weft-testkit",
 ]
 
@@ -4998,6 +4999,7 @@ dependencies = [
  "weft-folders",
  "weft-os",
  "weft-ports",
+ "weft-reach",
  "weft-testkit",
 ]
 
@@ -5209,6 +5211,17 @@ version = "0.0.0"
 dependencies = [
  "thiserror",
  "weft-domain",
+]
+
+[[package]]
+name = "weft-reach"
+version = "0.0.0"
+dependencies = [
+ "rcgen",
+ "rustls",
+ "thiserror",
+ "ureq",
+ "weft-testkit",
 ]
 
 [[package]]

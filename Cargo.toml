@@ -10,6 +10,7 @@ members = [
   "crates/load",
   "crates/os",
   "crates/ports",
+  "crates/reach",
   "crates/adapters/config-dockerfile",
   "crates/adapters/config-procfile",
   "crates/adapters/config-vercel",
@@ -98,6 +99,7 @@ weft-domain = { path = "crates/domain" }
 weft-folders = { path = "crates/folders" }
 weft-os = { path = "crates/os" }
 weft-ports = { path = "crates/ports" }
+weft-reach = { path = "crates/reach" }
 weft-testkit = { path = "crates/testkit" }
 
 # External crates. Versions live here so every crate builds against the same ones.

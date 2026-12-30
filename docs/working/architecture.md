@@ -15,7 +15,8 @@ list `forbiddenCode` (`std::fs`, `std::net`, `std::process`, `std::env`, `System
 | `ports` | `domain` | adapters |
 | `application` | `domain`, `ports` | adapters, bins, vendor crates |
 | `contracts` | `domain` | everything else |
-| `adapter` | `ports`, `domain`, vendor crates | other adapters, bins |
+| `reach` (`weft-reach`: HTTP clients that go by `SSL_CERT_FILE` too) | `ureq`, `rustls` | any crate of ours |
+| `adapter` | `ports`, `domain`, `reach`, vendor crates | other adapters, bins |
 | `fake` (`weft-adapter-fakes`) | `ports`, `domain`; any layer's tests may use it | vendor crates |
 | `bin` | everything above, wired at the composition root | other bins |
 | `ee` | public crates | nothing public may depend on `ee` |
