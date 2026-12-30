@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 
 import { type APIRequestContext, expect } from "@playwright/test";
-import type { ServerDrained } from "@weft/sdk";
+import type { Outputs, ServerDrained } from "@weft/sdk";
 import { createBdd, type DataTable } from "playwright-bdd";
 
 import { startConfirming, staysShutUntilTyped, typeAndConfirm } from "./confirm.ts";
@@ -91,6 +91,23 @@ Given("a drain of {string} leaves the service {string} on it", async ({ page }, 
     await route.fulfill({ response, json: { ...done, services: [service] } });
   });
 });
+
+// No bucket is connected and no domain forwarded here, so both are put into what the control plane answers.
+Given(
+  "removing {string} leaves the bucket's key {string} to rotate, and {string} to point at {string}",
+  async ({ page }, id: string, key: string, domain: string, value: string) => {
+    const advice = `${id} could read the key ${key}: make a new one, then delete it`;
+    const records = [{ type: "A", name: "@", zone: domain, value }];
+    await page.route(`**/v1/servers/${id}/remove`, async (route) => {
+      const response = await route.fetch();
+      if (!response.ok()) return route.fulfill({ response });
+      const done = (await response.json()) as Outputs["servers.remove"];
+      const bucket_key = { bucket: "acme-weft", access_key_id: key, advice };
+      const repoint = [{ domain, url: `https://${domain}`, records }];
+      await route.fulfill({ response, json: { ...done, bucket_key, repoint } });
+    });
+  },
+);
 
 Then(
   "the page says these, each on a line of its own, at desktop and phone widths:",

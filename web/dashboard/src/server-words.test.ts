@@ -114,13 +114,13 @@ test("removing a server says what Weft did, and what is left to run there when i
   const left = "Weft could not take itself off srv_a (no route to host): run `sudo weft-uninstall` on it";
   assert.equal(
     removed({ id: "srv_a", taken_off: false, left }),
-    `Removed srv_a: its agent is answered no more. ${left}.`,
+    `Removed srv_a: its agent is answered no more.\n${left}.`,
   );
   const key =
     "Weft could not take its SSH key off srv_a (no route to host), and holds it no more: remove this line from ~/.ssh/authorized_keys there:\n  ssh-ed25519 AAAA weft@srv_a";
   assert.equal(
     removed({ id: "srv_a", taken_off: true, left: key }),
-    `Removed srv_a and took Weft off it. ${key}`,
+    `Removed srv_a and took Weft off it.\n${key}`,
     "the key's line last, with no full stop after it",
   );
 });
@@ -146,11 +146,24 @@ test("removing or destroying a server says what to do about the bucket's key it 
   const bucket_key = { bucket: "acme-weft", access_key_id: "AKIAACME", advice: "srv_a could read the key AKIAACME" };
   assert.equal(
     removed({ id: "srv_a", taken_off: true, left: "remove this line:\n  ssh-ed25519 AAAA", bucket_key }),
-    "Removed srv_a and took Weft off it. srv_a could read the key AKIAACME. remove this line:\n  ssh-ed25519 AAAA",
+    "Removed srv_a and took Weft off it.\nsrv_a could read the key AKIAACME.\nremove this line:\n  ssh-ed25519 AAAA",
+  );
+  const left = "run `sudo weft-uninstall` on it";
+  const records = [{ type: "A" as const, name: "@", zone: "example.com", value: "203.0.113.2" }];
+  const repoint = [{ domain: "example.com", url: "https://example.com", records }];
+  assert.deepEqual(
+    removed({ id: "srv_a", taken_off: false, left, bucket_key, repoint }).split("\n"),
+    [
+      "Removed srv_a: its agent is answered no more.",
+      "run `sudo weft-uninstall` on it.",
+      "srv_a could read the key AKIAACME.",
+      "example.com still pointed at srv_a: point its A record at 203.0.113.2.",
+    ],
+    "each thing to do by hand on a line of its own",
   );
   assert.equal(
     destroyed({ id: "srv_a", provider: "hetzner", bucket_key }),
-    "Destroyed srv_a in hetzner. srv_a could read the key AKIAACME.",
+    "Destroyed srv_a in hetzner.\nsrv_a could read the key AKIAACME.",
   );
 });
 

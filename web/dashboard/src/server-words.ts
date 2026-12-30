@@ -65,7 +65,7 @@ export function inTeam(servers: readonly Server[]): readonly Server[] {
 }
 
 /** What removing a server did, in the words `weft servers remove` uses: what is left to run there, when anything is,
- * and each custom domain that still pointed at it. */
+ * and each custom domain that still pointed at it, each on a line of its own. */
 export function removed(done: {
   readonly id: string;
   readonly taken_off: boolean;
@@ -76,9 +76,9 @@ export function removed(done: {
   const held = heldKey(done.bucket_key);
   const said =
     done.left && done.taken_off
-      ? `Removed ${done.id} and took Weft off it.${held} ${done.left}`
+      ? `Removed ${done.id} and took Weft off it.${held}\n${done.left}`
       : done.left
-        ? `Removed ${done.id}: its agent is answered no more. ${done.left}.${held}`
+        ? `Removed ${done.id}: its agent is answered no more.\n${done.left}.${held}`
         : done.taken_off
           ? `Removed ${done.id} and took Weft off it.${held}`
           : `Removed ${done.id}.${held}`;
@@ -96,9 +96,9 @@ export function destroyed(done: {
   return withRepoint(said, done.id, done.repoint);
 }
 
-/** What to do about the bucket's key a server that left was handed (decision 0063), when it was. */
+/** A line on what to do about the bucket's key a server that left was handed (decision 0063), when it was. */
 function heldKey(held: BucketKeyHeld | undefined): string {
-  return held ? ` ${held.advice}.` : "";
+  return held ? `\n${held.advice}.` : "";
 }
 
 /** `said`, then each custom domain that still pointed at server `id`, which forwarded it to production until now

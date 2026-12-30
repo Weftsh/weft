@@ -122,6 +122,19 @@ Feature: The dashboard: a team's servers
     And the server "srv_gone" is no longer listed
     And the API lists "srv_gone" as "removed"
 
+  Scenario: What removing a server says is a line for each thing left to do by hand
+    Given a server "srv_steps" with 256 MB has called in
+    And removing "srv_steps" leaves the bucket's key "AKIAACME" to rotate, and "shop.example" to point at "203.0.113.2"
+    When I open the servers signed in as "octocat"
+    And I start removing "srv_steps"
+    And I type "srv_steps" and remove it
+    Then the page says these, each on a line of its own, at desktop and phone widths:
+      | Removed srv_steps: its agent is answered no more. |
+      | Weft could not take itself off srv_steps (Weft holds no SSH key for it): run sudo weft-uninstall on it to stop its agent, router and apps and remove what they kept. |
+      | srv_steps could read the key AKIAACME: make a new one, then delete it. |
+      | shop.example still pointed at srv_steps: point its A record at 203.0.113.2. |
+    And nothing scrolls sideways on a phone
+
   Scenario: A member drains a server after typing its id, and both servers' rows name the move as it goes
     Given "dr" runs on the server "srv_drained", which has more room than any other
     When I open the servers signed in as "octocat"
