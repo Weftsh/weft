@@ -135,7 +135,8 @@ export function refused(what: string): boolean {
 
 /**
  * The entry's `what` as a sentence's predicate: "rolled site back", what was done or, for an entry not done, asked
- * for (a dry run, or a request refused). Anything it cannot read passes through.
+ * for (a dry run, or a request refused). A delete that waits for a last backup has deleted nothing, and says so.
+ * Anything it cannot read passes through.
  */
 export function said(what: string): string {
   const [id = "", path = ""] = what.split(" ");
@@ -143,6 +144,12 @@ export function said(what: string): string {
   const say = SAYS[id];
   const [, route = ""] = EVERY_ROUTE[id].split(" ");
   const names = named(route, path);
+  if (names && what.endsWith(", not deleted yet)")) {
+    const { service } = names;
+    return what.includes("(began ")
+      ? `began the last backup of ${service}, which is deleted once that is complete`
+      : `asked for ${service} to be deleted, whose last backup is under way`;
+  }
   return say && names ? say(names) : what;
 }
 

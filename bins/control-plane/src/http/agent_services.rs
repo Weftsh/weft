@@ -7,15 +7,17 @@ use std::collections::BTreeMap;
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Extension, Query, State};
-use weft_application::{SaidOfService, ServiceToRun, WordOnService, WorkToRun};
+use weft_application::{GoneByItsLast, SaidOfService, ServiceToRun, WordOnService, WorkToRun};
 use weft_contracts::{
     AgentBucket, AgentService, AgentServices, AssignedServiceWork, EndedServiceWork, RoutesFor, ServiceCheck,
     ServiceLimits, ServiceState, ServiceTask, ServiceWorkEnd, ServicesReport, StartStep,
 };
 use weft_domain::marketplace::{Dump, HealthCheck, ServiceChange, Sha256Hex, WorkEnd};
-use weft_domain::{AppLimits, ServiceId, ServiceWorkId};
+use weft_domain::{Activity, AppLimits, ServiceId, ServiceWorkId, TeamId};
+use weft_ports::{ActivityStore, Clock};
 
 use super::agent_caller::AgentCaller;
+use super::env::redeploy;
 use super::failure::Failure;
 use crate::state::{AppState, Stores};
 
@@ -115,12 +117,39 @@ pub(super) async fn record<S: Stores>(
         let id = ServiceId::parse(&said.id).ok()?;
         (word.stands.is_some() || word.ended.is_some()).then_some((id, word))
     });
-    let heard = state.marketplace().heard(&agent.team, &server, words.collect::<BTreeMap<_, _>>()).await?;
+    // On the side, so that a server that waits no longer for its answer takes no deploy with it.
+    let gone = |gone| crate::loops::aside(deploy_again(state.clone(), agent.team.clone(), gone));
+    let words = words.collect::<BTreeMap<_, _>>();
+    let heard = state.marketplace().heard(&agent.team, &server, words, &gone).await?;
     // Most words say again how a service stands, which wakes nobody.
     if heard.changed {
         state.changes.announce(Some(&agent.team)).await;
     }
     Ok(Json(serde_json::json!({ "kept": heard.its_own })))
+}
+
+/// Deploys again what ran with the variables of a service that went with its last backup (decision 0109). Nobody waits for
+/// an answer by then, so the team's activity log has what could not be, with why.
+async fn deploy_again<S: Stores>(state: AppState<S>, team: TeamId, gone: GoneByItsLast) {
+    for (project, changed) in gone.projects {
+        let again = redeploy(&state, &team, &project, &changed, false).await;
+        for why in again.kept {
+            let entry = Activity {
+                team: team.clone(),
+                at: state.clock.now(),
+                by: "weft".to_owned(),
+                what: format!(
+                    "did not deploy {} again without the variables of {}",
+                    project.name, gone.service
+                ),
+                why,
+                done: false,
+            };
+            if let Err(error) = state.activity.record(entry).await {
+                tracing::error!(%error, project = %project.name, "a deploy that was not made is not in the activity log");
+            }
+        }
+    }
 }
 
 fn stands(state: ServiceState) -> Option<SaidOfService> {

@@ -56,6 +56,7 @@ environments were the default, and that nothing the project runs took the change
 - **The links, the variables and the service change together**, in one transaction that holds the project against its
   deletion. Letting go of a service never opens its password: one that no longer opens could not be unlinked, and its
   delete left the variables for good.
+- **A delete takes one last backup first**, and does all of this once that is complete (decision 2165).
 - **What runs takes the change**, as with any variable (decision 0109): link, unlink and delete deploy again the
   environments they changed, say which, and take `--dry-run` and `--no-redeploy`. A link is `PUT .../links/{project}`,
   so the activity log names the project.

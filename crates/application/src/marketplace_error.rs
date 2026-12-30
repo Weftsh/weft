@@ -3,7 +3,9 @@
 use weft_domain::marketplace::{
     CannotRestore, MarketplaceName, MarketplaceNameError, ServiceStatus, TemplateIdError,
 };
-use weft_domain::{BucketError, BucketPlace, CronError, EnvName, EnvTarget, ProjectSlug, ServerId};
+use weft_domain::{
+    BucketError, BucketPlace, CronError, EnvName, EnvTarget, ProjectSlug, ServerId, Timestamp,
+};
 use weft_ports::MarketplaceStoreError;
 
 use super::marketplace_placing::{none_takes, not_on};
@@ -103,7 +105,7 @@ pub enum MarketplaceError {
 }
 
 /// Why no last backup can be taken of a service that is to be deleted, and what to do so that one can.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum NoLastBackup {
     #[error("Weft takes no backups of its app")]
     NotOfItsApp,
@@ -114,6 +116,11 @@ pub enum NoLastBackup {
          marketplace backup-config`"
     )]
     BucketChanged,
+    #[error(
+        "its server {server} is offline, and nothing was heard of it since {}. Wait until it calls again",
+        since.to_the_minute()
+    )]
+    Offline { server: ServerId, since: Timestamp },
     #[error("it is being backed up. Wait until that ends")]
     BackingUp,
     #[error("it is being restored. Wait until that ends")]

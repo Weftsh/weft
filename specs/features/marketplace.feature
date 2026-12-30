@@ -55,3 +55,38 @@ Feature: Marketplace catalog, Self-Hosted Neon, and BYO-S3 backup
     Then it prints "The team's bucket changed, so nothing is backed up"
     When I run `weft marketplace backup shop-db`
     Then it fails with "the team's bucket changed: the service's backups go to acme-weft/weft at https://s3.eu-central-1.amazonaws.com"
+
+  Scenario: A service is backed up one last time before it is deleted, and stays if that fails
+    Given the service "shop-db" runs on "srv_db", whose agent last called at "1970-01-01 00:01 UTC"
+    And a bucket "acme-weft" that the key "AKIAACME" opens with the secret "s3cr3t-acme"
+    And I ran `weft storage connect --endpoint https://s3.eu-central-1.amazonaws.com --region eu-central-1 --bucket acme-weft --access-key-id AKIAACME` with the secret "s3cr3t-acme"
+    And I ran `weft marketplace backup-config shop-db --own-bucket`
+    When I run `weft marketplace delete shop-db --dry-run`
+    Then it prints "Would back up shop-db to acme-weft first."
+    And it prints "Nothing was changed."
+    When I run `weft marketplace delete shop-db`
+    Then it prints "Backing up shop-db to acme-weft first (bak_"
+    And it prints "It is deleted once that is complete, and stays if it fails."
+    When I run `weft marketplace show shop-db`
+    Then it prints "deleted once this last backup is complete"
+    Given the backup of the service "shop-db" failed, as "the bucket is full"
+    When I run `weft marketplace show shop-db`
+    Then it prints "not deleted, as its last backup failed: the bucket is full"
+    When I run `weft marketplace delete shop-db`
+    Then it prints "Backing up shop-db to acme-weft first (bak_"
+    Given the service "shop-db" is done with its backup
+    When I run `weft marketplace show shop-db`
+    Then it fails with "the team has no marketplace service named shop-db"
+    When I run `weft activity`
+    Then it prints "deleted the marketplace service shop-db"
+
+  Scenario: A service whose server is offline is deleted only without a last backup
+    Given the service "shop-db" runs on "srv_db", whose agent last called at "1970-01-01 00:01 UTC"
+    And a bucket "acme-weft" that the key "AKIAACME" opens with the secret "s3cr3t-acme"
+    And I ran `weft storage connect --endpoint https://s3.eu-central-1.amazonaws.com --region eu-central-1 --bucket acme-weft --access-key-id AKIAACME` with the secret "s3cr3t-acme"
+    And I ran `weft marketplace backup-config shop-db --own-bucket`
+    When 5 minutes pass
+    And I run `weft marketplace delete shop-db`
+    Then it fails with "its server srv_db is offline, and nothing was heard of it since 1970-01-01 00:01 UTC"
+    When I run `weft marketplace delete shop-db --without-backup`
+    Then it prints "Deleted marketplace service shop-db."

@@ -154,7 +154,7 @@ pub const ANSWERS: &[Answer] = &[
     },
     Answer {
         id: "marketplace.delete",
-        statuses: &[200],
+        statuses: &[200, 202],
         body: one::<MarketplaceServiceDeleted>(),
         dry_run: None,
     },

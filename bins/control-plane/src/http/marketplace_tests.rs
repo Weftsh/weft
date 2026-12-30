@@ -38,19 +38,25 @@ pub(super) async fn keep_service(state: &State, name: &str) {
     state.marketplace.create(service).await.unwrap();
 }
 
-/// `shop`, its production built from `main` and a preview of `cart`, and the services `shop-db` and `other-db`.
-async fn shop() -> (State, Router) {
-    let state = state();
-    let app = router(state.clone());
-    authed(&app, Method::POST, "/v1/projects", Some(json!({"name": "shop", "repo": "acme/shop"}))).await;
-    let project = state.projects().get(&TeamId::first(), "shop").await.unwrap();
+/// The project `name`, its production built from `main` and a preview of `cart`.
+pub(super) async fn built(state: &State, app: &Router, name: &str) {
+    let made = json!({"name": name, "repo": format!("acme/{name}")});
+    authed(app, Method::POST, "/v1/projects", Some(made)).await;
+    let project = state.projects().get(&TeamId::first(), name).await.unwrap();
     for branch in ["main", "cart"] {
         let body = Some(json!({"branch": branch, "commit": "c".repeat(40)}));
-        let (_, started) = authed(&app, Method::POST, "/v1/projects/shop/deployments", body).await;
+        let (_, started) = authed(app, Method::POST, &format!("/v1/projects/{name}/deployments"), body).await;
         let id = weft_domain::RevisionId::parse(started["id"].as_str().unwrap()).unwrap();
         let ready = weft_domain::BuildEnd::Ready;
         state.deployments().finish(&project.id, &id, ready, Vec::new(), None, None).await.unwrap();
     }
+}
+
+/// `shop`, its production built from `main` and a preview of `cart`, and the services `shop-db` and `other-db`.
+async fn shop() -> (State, Router) {
+    let state = state();
+    let app = router(state.clone());
+    built(&state, &app, "shop").await;
     for name in ["shop-db", "other-db"] {
         keep_service(&state, name).await;
     }
