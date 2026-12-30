@@ -259,3 +259,16 @@ fn says_that_a_server_without_an_image_builder_cannot_fetch_one() {
     let said = server.image.had(&service(POSTGRES, &[]), None, &server.floor, server.start).unwrap_err();
     assert_eq!(said, "a service's image is fetched with buildah, which this server lacks");
 }
+
+#[test]
+fn a_fetch_with_no_image_builder_is_a_try_that_failed() {
+    let mut server = Server::new();
+    let postgres = service(POSTGRES, &[]);
+    for second in 0..1_200 {
+        let now = server.start + Duration::from_secs(second);
+        server.image.had(&postgres, None, &server.floor, now).unwrap_err();
+        let tries = u32::try_from(second / 60 + 1).unwrap().min(10);
+        assert_eq!(server.image.failed[POSTGRES].times, tries, "at {second}");
+        assert!(!server.image.is_due(POSTGRES, now), "at {second}");
+    }
+}
