@@ -5,7 +5,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::sync::atomic::AtomicU32;
 
 use weft_domain::EnvTarget;
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, time_that_ran::Limit};
 
 use super::*;
 
@@ -78,9 +78,9 @@ pub(crate) fn build(fixture: &Fixture, revision: &str) -> PathBuf {
 
 /// Waits for `condition`, failing after ten seconds.
 pub(crate) fn eventually(mut condition: impl FnMut() -> bool) {
-    let started = Instant::now();
+    let limit = Limit::of(Duration::from_secs(10));
     while !condition() {
-        assert!(started.elapsed() < Duration::from_secs(10), "never happened");
+        assert!(!limit.is_over(), "never happened");
         std::thread::sleep(Duration::from_millis(50));
     }
 }
@@ -202,7 +202,7 @@ fn a_fork_bomb_stays_inside_its_app() {
     runtime.start(&ProcessSpec { limits, ..spec("prj_1.rev_1.web", bomb, &build) }).unwrap();
     let said = || runtime.read_output("prj_1.rev_1.web", 0).0;
     let processes = || cgroup(&fixture, "prj_1.rev_1.web", "pids", "pids.current", "pids.current");
-    let started = Instant::now();
+    let limit = Limit::of(Duration::from_secs(20));
     while !said().to_lowercase().contains("fork") {
         let report = || {
             let limit = cgroup(&fixture, "prj_1.rev_1.web", "pids", "pids.max", "pids.max");
@@ -213,11 +213,7 @@ fn a_fork_bomb_stays_inside_its_app() {
                 runtime.processes().unwrap()
             )
         };
-        assert!(
-            started.elapsed() < Duration::from_secs(20),
-            "the 65th process was never refused: {}",
-            report()
-        );
+        assert!(!limit.is_over(), "the 65th process was never refused: {}", report());
         std::thread::sleep(Duration::from_millis(50));
     }
     let held = processes().and_then(|count| count.parse::<u32>().ok());
@@ -260,13 +256,9 @@ fn passes_term_on_so_an_app_stops_at_once() {
     let command = "trap 'echo bye >said; exit 0' TERM; echo up; while true; do sleep 0.1; done";
     runtime.start(&spec("prj_1.rev_1.web", command, &build)).unwrap();
     eventually(|| runtime.read_output("prj_1.rev_1.web", 0).0 == "up\n");
-    let started = Instant::now();
+    let limit = Limit::of(Duration::from_secs(2));
     runtime.stop("prj_1.rev_1.web").unwrap();
-    assert!(
-        started.elapsed() < Duration::from_secs(2),
-        "it waited for the grace period: {:?}",
-        started.elapsed()
-    );
+    assert!(!limit.is_over(), "it waited for the grace period: {:?}", limit.ran());
     assert_eq!(std::fs::read_to_string(build.join("said")).unwrap(), "bye\n");
     assert_eq!(memory_limit(&fixture, "prj_1.rev_1.web"), None, "its cgroup went with it");
     assert!(super::kept::kept(&fixture).is_empty(), "and what it printed, and all else kept of it");

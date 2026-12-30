@@ -8,11 +8,12 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use weft_domain::{AppLimits, EnvTarget};
 use weft_ports::{ProcessStatus, Runtime};
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
 use crate::host::Host;
 use crate::runtime::memory_stops::{FILLS_WITHIN, output_once_filled};
@@ -200,10 +201,10 @@ fn holds_the_app_to_its_limits_and_raises_them_in_place() {
     runtime.limit("prj_1.rev_1.web", AppLimits::for_environment(EnvTarget::Production)).unwrap();
     assert_eq!(memory_limit(&fixture, "prj_1.rev_1.web"), Some(512 * 1024 * 1024));
     assert_eq!(runtime.processes().unwrap(), [("prj_1.rev_1.web".to_owned(), ProcessStatus::Running)]);
-    let waited = Instant::now();
+    let limit = Limit::of(Duration::from_secs(10));
     while runtime.read_output("prj_1.rev_1.web", 0).0 != "started\n" {
         let said = runtime.read_output("prj_1.rev_1.web", 0).0;
-        assert!(waited.elapsed() < Duration::from_secs(10), "it said {said:?} in 10 s");
+        assert!(!limit.is_over(), "it said {said:?} in 10 s");
         std::thread::sleep(Duration::from_millis(50));
     }
 }

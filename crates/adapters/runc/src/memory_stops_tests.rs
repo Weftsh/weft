@@ -1,9 +1,10 @@
 //! What a container's real cgroup says once something in it is stopped for memory, and that it says no such thing of
 //! one that ended any other way.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use weft_ports::MemoryStops;
+use weft_testkit::time_that_ran::Limit;
 
 use super::tests::{Fixture, build, eventually, fixture, spec};
 use super::*;
@@ -19,9 +20,9 @@ pub(crate) const FILLS_WITHIN: Duration = Duration::from_secs(240);
 
 /// Waits for what follows from memory taken past its limit, failing after [`FILLS_WITHIN`].
 fn once_filled(mut condition: impl FnMut() -> bool) {
-    let started = Instant::now();
+    let limit = Limit::of(FILLS_WITHIN);
     while !condition() {
-        assert!(started.elapsed() < FILLS_WITHIN, "never happened in {FILLS_WITHIN:?}");
+        assert!(!limit.is_over(), "never happened in {FILLS_WITHIN:?}");
         std::thread::sleep(Duration::from_millis(50));
     }
 }

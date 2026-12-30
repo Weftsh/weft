@@ -5,6 +5,7 @@ use std::io::BufReader;
 use std::os::unix::net::UnixListener;
 
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
 use super::*;
 
@@ -123,11 +124,9 @@ fn a_call_waits_for_the_service_to_answer_again_while_it_restarts() {
     service_from(&socket, Duration::from_millis(600), Answer::Done);
     let started = Instant::now();
     assert_eq!(runtime.stop("prj_a.rev_1.web").map_err(|e| e.to_string()), Ok(()));
-    assert!(
-        started.elapsed() >= Duration::from_millis(500),
-        "it waited for the service: {:?}",
-        started.elapsed()
-    );
+    // ast-grep-ignore: test-limit-counts-a-halt (a real time: the call waits by the clock, a halt or not)
+    let waited = started.elapsed() >= Duration::from_millis(500);
+    assert!(waited, "it waited for the service: {:?}", started.elapsed());
 }
 
 /// Its containers outlive it: an agent told nothing runs would take every app out of service and start them all again.
@@ -139,9 +138,9 @@ fn a_service_that_does_not_say_what_runs_is_never_one_that_runs_nothing() {
     let away = runtime.processes().unwrap_err().to_string();
     assert!(away.starts_with("could not tell what runs here") && away.contains("did not answer"), "{away}");
     service_from(&socket, Duration::ZERO, Answer::Failed("runc: cannot allocate memory".to_owned()));
-    let back = Instant::now();
+    let limit = Limit::of(Duration::from_secs(5));
     while runtime.processes().unwrap_err().to_string().contains("did not answer") {
-        assert!(back.elapsed() < Duration::from_secs(5), "never answered");
+        assert!(!limit.is_over(), "never answered");
         std::thread::sleep(Duration::from_millis(10));
     }
     let failed = runtime.processes().unwrap_err().to_string();
@@ -157,19 +156,21 @@ fn a_call_to_a_service_that_never_comes_back_fails_and_the_next_fails_at_once() 
     let started = Instant::now();
     let refused = runtime.stop("prj_a.rev_1.web").unwrap_err().to_string();
     assert!(refused.contains("did not answer"), "{refused}");
-    assert!(started.elapsed() >= Duration::from_millis(500), "{:?}", started.elapsed());
+    // ast-grep-ignore: test-limit-counts-a-halt (a real time: the call waits by the clock, a halt or not)
+    let waited = started.elapsed() >= Duration::from_millis(500);
+    assert!(waited, "{:?}", started.elapsed());
     assert!(runtime.down.load(Ordering::Relaxed));
     // One that would wait a minute: far less than that is no wait at all, however busy this machine is.
     let mut patient = ServiceRuntime::on(socket.clone(), Duration::from_secs(60));
     patient.down = AtomicBool::new(true);
-    let again = Instant::now();
+    let limit = Limit::of(Duration::from_secs(30));
     assert!(patient.stop("prj_a.rev_1.web").is_err());
-    assert!(again.elapsed() < Duration::from_secs(30), "failed at once: {:?}", again.elapsed());
+    assert!(!limit.is_over(), "failed at once: {:?}", limit.ran());
     // Back, it is waited for again.
     service_from(&socket, Duration::ZERO, Answer::Done);
-    let back = Instant::now();
+    let limit = Limit::of(Duration::from_secs(5));
     while runtime.stop("prj_a.rev_1.web").is_err() {
-        assert!(back.elapsed() < Duration::from_secs(5), "never answered once back");
+        assert!(!limit.is_over(), "never answered once back");
         std::thread::sleep(Duration::from_millis(50));
     }
     assert!(!runtime.down.load(Ordering::Relaxed));
