@@ -33,9 +33,6 @@ pub(crate) const MOST: usize = 500;
 /// How often each open connection is judged again: one whose link is gone ends within this.
 const JUDGED_EVERY: Duration = Duration::from_secs(1);
 
-/// How long a service has to take a connection. One that listens does at once, unless more wait than it has room for.
-const TAKEN_WITHIN: Duration = Duration::from_secs(2);
-
 const FULL: &str = "the app has as many open as one may";
 const NOT_LINKED: &str = "the app's project is not linked to it";
 const UNLINKED: &str = "the app's project is no longer linked to it";
@@ -149,7 +146,7 @@ impl Door {
     /// there: a service that went meanwhile may have left its port to something else, which is sent nothing.
     async fn open(&self, port: u16) -> Result<TcpStream, &'static str> {
         let connecting = connect(SocketAddr::from((Ipv4Addr::LOCALHOST, port)));
-        let Ok(Ok(stream)) = tokio::time::timeout(TAKEN_WITHIN, connecting).await else {
+        let Ok(Ok(stream)) = tokio::time::timeout(self.state.waits.service, connecting).await else {
             return Err(NOT_LISTENING);
         };
         if self.leads_to()? == LeadsTo::Here(port) { Ok(stream) } else { Err(NOT_LISTENING) }

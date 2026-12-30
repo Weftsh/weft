@@ -6,12 +6,16 @@ use axum::http::{Method, StatusCode};
 use axum::response::IntoResponse;
 use serde_json::{Value, json};
 use weft_adapter_fakes::ManualClock;
-use weft_application::marketplace::{CannotRun, MarketplaceError, password_context};
-use weft_domain::marketplace::{MarketplaceName, MarketplaceService, ServiceStatus, TemplateId};
+use weft_application::marketplace::{CannotRun, MarketplaceError, ShownService, password_context};
+use weft_domain::marketplace::{
+    Door, MarketplaceName, MarketplaceService, ServiceStatus, ServiceTemplate, TemplateId, catalog_entry,
+    service_host,
+};
 use weft_domain::{AgentReport, ServerId, ServiceId, TeamId, Timestamp};
 use weft_ports::{ActivityStore, MarketplaceStore, ServerStore};
 
 use super::failure::Failure;
+use super::marketplace::{catalog_item, view};
 use super::router;
 use super::tests::{State, authed, state};
 
@@ -162,6 +166,7 @@ async fn a_service_no_server_can_run_is_refused_with_a_code_a_program_can_act_on
     for (refusal, code) in [
         (MarketplaceError::NoServer("srv_9".to_owned()), StatusCode::NOT_FOUND),
         (MarketplaceError::NoServerYet, StatusCode::CONFLICT),
+        (MarketplaceError::NothingToLink, StatusCode::BAD_REQUEST),
         (MarketplaceError::CannotRunOn { server: on(), why: CannotRun::Offline }, StatusCode::CONFLICT),
         (MarketplaceError::NoneCanRunIt(vec![(on(), CannotRun::Draining)]), StatusCode::CONFLICT),
     ] {
@@ -281,6 +286,36 @@ async fn a_service_is_backed_up_to_the_teams_own_bucket_or_another_and_never_to_
             );
         }
     }
+}
+
+/// No template of the catalog says any of it yet, so one is made that does.
+#[tokio::test]
+async fn a_service_people_open_says_its_address_and_a_postgres_not_a_word_more() {
+    let state = state();
+    keep_service(&state, "shop-db").await;
+    let shown = state.marketplace().show(&TeamId::first(), "shop-db").await.unwrap();
+    let said = |shown: &ShownService| serde_json::to_value(view(shown, "weft.cx")).unwrap();
+    for word in ["address", "newer_image", "backup_holds"] {
+        assert_eq!(said(&shown).get(word), None);
+    }
+    let neon = catalog_entry(&shown.service.template).unwrap();
+    assert_eq!(serde_json::to_value(catalog_item(&neon.into())).unwrap().get("backup_holds"), None);
+
+    let made = ServiceTemplate {
+        door: Some(Door { sign_in_name: "opencode", query_parameter: Some("auth_token") }),
+        updates_in_place: true,
+        backup_holds: Some("A backup holds your provider keys."),
+        ..neon.clone()
+    };
+    let mut shown = shown.as_said_by(&made);
+    let host = service_host(&shown.service.name, &shown.service.id, "weft.cx");
+    assert_eq!(said(&shown)["address"], json!(format!("https://{host}")));
+    assert_eq!(said(&shown)["backup_holds"], json!("A backup holds your provider keys."));
+    assert_eq!(said(&shown).get("newer_image"), None, "it runs the template's");
+    shown.service.image = Some("opencode@sha256:0f".to_owned());
+    assert_eq!(said(&shown.as_said_by(&made))["newer_image"], json!(true));
+    let listed = serde_json::to_value(catalog_item(&(&made).into())).unwrap();
+    assert_eq!(listed["backup_holds"], json!("A backup holds your provider keys."));
 }
 
 #[tokio::test]

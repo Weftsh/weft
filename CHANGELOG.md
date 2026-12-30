@@ -5,6 +5,51 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 
 ## Unreleased
 
+## 0.1.41 (2026-12-30)
+
+### Command line
+
+- The `weft` command works behind a proxy that shows its own certificate, once `SSL_CERT_FILE` in your shell names that
+  proxy's authority (#2352).
+
+### Servers
+
+A file on a server that is there and cannot be read, as when its disk fails for a moment, no longer counts as one that
+was never written:
+
+- An agent that cannot read what it wrote down about its apps keeps them running as they are and says which file to
+  mend. Before, it started frozen apps, sent output twice or took running apps out of service (#2426).
+- A cron job is not called twice in the same minute (#2394).
+- A new release of the agent that will not start is taken back also when the note that it is on trial cannot be read
+  (#2394).
+- A request your app's routes send on no longer goes out without the variables they add. The visitor is asked to try
+  again, and the next request is answered in full (#2417).
+- A frozen app whose snapshot cannot be read says in its log why it started afresh (#2422).
+- Who came to an app stays in its log when a minute of it cannot be read at first (#2421).
+
+### Self-hosting
+
+- A control plane behind a proxy with a certificate of its own reaches the services it uses, once `SSL_CERT_FILE` names
+  the proxy's authority: it publishes names at Cloudflare, Route 53 or DigitalOcean, makes servers in teams' cloud
+  accounts, bills through Stripe, imports projects from Vercel, checks apps' addresses with Web Risk and sends analytics
+  and its log lines to PostHog. One that has the variable set already goes by that file for these too from now on
+  (#2423, #2444).
+
+### Marketplace
+
+No service can be installed yet. These are ready for when one can:
+
+- The dashboard installs a service: give it a name and a server, and its card says how far it is, or why it failed
+  (#2429).
+- `weft marketplace backup-config <service> --own-bucket`, or "Use the team's bucket" on the service's card, backs a
+  service up to the bucket your team has connected, with no key to give again. The service says when it is backed up,
+  and that nothing is backed up once your team's bucket has changed (#2384).
+
+### Known
+
+- While a minute of an app's access log cannot be read, the agent says so in the server's own journal about once a second,
+  not once. Nothing is lost by it: https://github.com/Weftsh/weft/issues/2442.
+
 ## 0.1.40 (2026-12-30)
 
 ### Servers

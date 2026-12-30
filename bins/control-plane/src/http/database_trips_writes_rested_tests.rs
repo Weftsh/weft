@@ -8,12 +8,13 @@ use std::time::Duration;
 use axum::Router;
 use axum::http::{HeaderName, Method, StatusCode, header};
 use serde_json::{Value, json};
-use tokio::time::{sleep, timeout};
+use tokio::time::sleep;
 use weft_adapter_fakes::{FakeBuckets, FakeGitHubApp, FakeStripe, PLAN_PRICE};
 use weft_adapter_postgres::{PgChangeFeed, PgStores, Shares};
 use weft_adapter_system::RandomIds;
 use weft_domain::{GitHubLogin, TeamId};
 use weft_ports::{ChangeFeed, ChangeFeedError, Heard, Listening};
+use weft_testkit::time_that_ran::Limit;
 
 use super::super::super::billing::tests::SECRET;
 use super::super::relay::{Counted, Relay, Trip, new_database, run};
@@ -62,7 +63,8 @@ async fn all_prepared(relay: &Relay, kept: u32) {
             have += relay.take().trips.iter().filter(last).count();
         }
     };
-    timeout(Duration::from_secs(30), prepared)
+    Limit::of(Duration::from_secs(30))
+        .wait_for(prepared)
         .await
         .expect("a connection waits for its calls to prepare their statements");
     relay.all_given_back(kept).await;

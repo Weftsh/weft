@@ -2,10 +2,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use tokio::sync::Semaphore;
-use tokio::time::Instant;
 use weft_adapter_fakes::FakePullRequests;
 use weft_application::NewProject;
 use weft_domain::{BuildEnd, ScreenshotToken, SmokeTest};
+use weft_testkit::time_that_ran::Limit;
 
 use super::*;
 use crate::http::tests::state;
@@ -85,10 +85,10 @@ const WRITTEN_WITHIN: Duration = Duration::from_secs(60);
 
 /// Waits until `holds` says that what `look` sees is what `awaited` tells of; the test fails when it never comes.
 async fn comes<T: std::fmt::Debug>(awaited: &str, look: impl Fn() -> T, holds: impl Fn(&T) -> bool) {
-    let deadline = Instant::now() + WRITTEN_WITHIN;
+    let limit = Limit::of(WRITTEN_WITHIN);
     loop {
         // Judged before the look, so that one is taken after the limit however long this thread was held up.
-        let last = Instant::now() >= deadline;
+        let last = limit.is_over();
         let seen = look();
         if holds(&seen) {
             return;

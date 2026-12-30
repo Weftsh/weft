@@ -27,6 +27,7 @@ pub(crate) fn project(name: &str) -> Project {
         production_branch: "main".to_owned(),
         branch_previews_enabled: true,
         auto_deploy: true,
+        deploy_paths: Default::default(),
         worker_only: false,
         uptime_alerts_enabled: true,
         uptime_recovery_alerts: true,

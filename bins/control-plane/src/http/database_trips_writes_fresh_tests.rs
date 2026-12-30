@@ -12,6 +12,7 @@ use weft_adapter_postgres::{PgStores, Shares};
 use weft_contracts::IDEMPOTENCY_KEY_HEADER;
 use weft_domain::{ServerId, TeamId};
 use weft_ports::{ChangeFeed, ChangeFeedError, Heard, Listening};
+use weft_testkit::time_that_ran::Limit;
 
 use super::super::relay::{Relay, Trip};
 use super::super::{teams, verdict_in};
@@ -92,7 +93,10 @@ async fn with_a_key_they_make_their_number_there_too_and_wait_for_no_other_contr
         let key = call.replace(' ', "-");
         let headers = [(header::COOKIE, world.keys[0].as_str()), (header::ORIGIN, teams::HERE), (KEY, &key)];
         let sent = send(&app, method.as_str().parse().unwrap(), &path, &headers, None);
-        let sent = timeout(Duration::from_secs(20), sent).await.expect("it waits until the others are told");
+        let sent = Limit::of(Duration::from_secs(20))
+            .wait_for(sent)
+            .await
+            .expect("it waits until the others are told");
         assert_eq!(sent.status, StatusCode::OK, "{call}: {}", String::from_utf8_lossy(&sent.body));
         let made = relay.take();
         let counted = ("trips to the database", made.trips.len(), number(call) + number(KEYED));
@@ -103,7 +107,9 @@ async fn with_a_key_they_make_their_number_there_too_and_wait_for_no_other_contr
             &made,
         ));
 
-        assert!(timeout(Duration::from_millis(50), changes.all_told()).await.is_err(), "told already");
+        // ast-grep-ignore: test-limit-counts-a-halt (a real time, in which none may be told)
+        let told = timeout(Duration::from_millis(50), changes.all_told()).await;
+        assert!(told.is_err(), "told already");
         lets.add_permits(1);
         changes.all_told().await;
         assert!(relay.take().trips.contains(&Trip::Ran(ANNOUNCED.to_owned())), "{call}: nobody was told");

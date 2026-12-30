@@ -17,6 +17,7 @@ use weft_testkit::image_optimizer::TINY_PNG;
 
 use super::*;
 use crate::image_work::ImageWork;
+use crate::waits::OUTLASTS_A_HALT;
 use crate::{RouterState, router};
 
 /// The app: middleware that lets nobody but a member under `/private`, and functions, counted.
@@ -209,7 +210,9 @@ impl ImageOptimizer for Counting {
 #[tokio::test]
 async fn makes_a_few_images_at_once_however_many_are_asked_for() {
     let (dir, counted) = (build("127.0.0.1:1", |_| ()), Arc::new(Counted::default()));
-    let app = router(Arc::new(RouterState::new(dir.path()).with_images(Counting(Arc::clone(&counted)))));
+    let mut state = RouterState::new(dir.path()).with_images(Counting(Arc::clone(&counted)));
+    state.images.wait = OUTLASTS_A_HALT;
+    let app = router(Arc::new(state));
     // One photo at sixteen qualities is sixteen images, to a browser that takes no WebP.
     let asked = (1..=16).map(|q| {
         let (app, url) = (app.clone(), format!("/photo.png&q={q}"));

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::sync::{Semaphore, SemaphorePermit};
-use tokio::time::{Instant, timeout};
+use tokio::time::Instant;
 use weft_adapter_fakes::{FakeBuckets, ManualClock};
 use weft_adapter_postgres::Shares;
 use weft_application::DeliveryPass;
@@ -14,6 +14,7 @@ use weft_domain::{
     TeamId, WEBHOOK_ID_HEADER, WEBHOOK_LEASE, WEBHOOK_POST_WITHIN, WebhookDeliveryStatus, WebhookEventType,
 };
 use weft_ports::{WebhookPostError, WebhookPoster};
+use weft_testkit::time_that_ran::Limit;
 
 use super::super::tests;
 use super::relay::{Relay, new_database, run};
@@ -163,7 +164,8 @@ async fn no_connection_is_out_while_every_endpoint_is_asked_and_none_has_answere
         endpoints.until_asked(PER_PASS).await;
         relay.all_given_back(0).await;
     };
-    timeout(Duration::from_secs(15), every_endpoint)
+    Limit::of(Duration::from_secs(15))
+        .wait_for(every_endpoint)
         .await
         .expect("an endpoint waits for a place, or a place for an endpoint");
     assert!(!sending.is_finished());

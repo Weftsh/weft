@@ -159,6 +159,7 @@ mod tests {
     use weft_adapter_fetch::HttpProbe;
     use weft_domain::TeamId;
     use weft_ports::{ChangeFeed, ChangeFeedError, Heard, Listening};
+    use weft_testkit::time_that_ran::Limit;
 
     use super::Loops;
     use crate::changes::Changes;
@@ -176,7 +177,7 @@ mod tests {
             panic!("failed printing to stderr: No space left on device (os error 28)")
         });
         loops.start("moves", steady());
-        let ended = tokio::time::timeout(Duration::from_secs(10), loops.first_ended()).await;
+        let ended = Limit::of(Duration::from_secs(10)).wait_for(loops.first_ended()).await;
         assert_eq!(
             ended.as_deref(),
             Ok("the offline loop panicked: failed printing to stderr: No space left on device (os error 28)")
@@ -188,7 +189,7 @@ mod tests {
         let mut loops = Loops::default();
         loops.start("uptime", steady());
         loops.start("edge", async {});
-        let ended = tokio::time::timeout(Duration::from_secs(10), loops.first_ended()).await;
+        let ended = Limit::of(Duration::from_secs(10)).wait_for(loops.first_ended()).await;
         assert_eq!(ended.as_deref(), Ok("the edge loop ended"));
     }
 
@@ -214,7 +215,7 @@ mod tests {
         loops
             .start("other control planes' changes", changes.hearing().expect("a shared feed has a listener"));
         assert!(changes.hearing().is_none(), "one loop runs it");
-        let ended = tokio::time::timeout(Duration::from_secs(10), loops.first_ended()).await;
+        let ended = Limit::of(Duration::from_secs(10)).wait_for(loops.first_ended()).await;
         assert_eq!(
             ended.as_deref(),
             Ok("the other control planes' changes loop panicked: failed printing to stderr")
@@ -245,7 +246,7 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(50)).await;
             done.send(()).unwrap();
         });
-        assert!(tokio::time::timeout(Duration::from_secs(10), loops.finish()).await.is_ok());
+        assert!(Limit::of(Duration::from_secs(10)).wait_for(loops.finish()).await.is_ok());
         assert_eq!(was_done.await, Ok(()));
     }
 

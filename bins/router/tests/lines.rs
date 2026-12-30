@@ -7,12 +7,13 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::os::unix::net::{UnixDatagram, UnixListener};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use weft_contracts::{AGENT_SOCKET, LINES_SOCKET, RouterLine};
 use weft_domain::log_line::{FieldValue, LeavingLine, LogLine};
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
 const SOON: Duration = Duration::from_secs(20);
 
@@ -40,7 +41,7 @@ impl Router {
             .spawn()
             .unwrap();
         let mut router = Self(router, "127.0.0.1:0".parse().unwrap());
-        let began = Instant::now();
+        let limit = Limit::of(SOON);
         loop {
             let said = std::fs::read_to_string(data.join("journal")).unwrap();
             let at = said.split("HTTP address=").nth(1).and_then(|rest| rest.split_once(' '));
@@ -48,7 +49,7 @@ impl Router {
                 router.1 = address.parse().unwrap();
                 return router;
             }
-            assert!(began.elapsed() < SOON, "the router never listened: {said}");
+            assert!(!limit.is_over(), "the router never listened: {said}");
             std::thread::sleep(Duration::from_millis(20));
         }
     }
@@ -183,13 +184,14 @@ fn an_agent_that_reads_nothing_or_is_gone_holds_up_no_answer() {
     builds(data);
     let router = Router::on(data);
     let hundred = |when: &str| {
-        let began = Instant::now();
+        // As long as its answers may take at most: what counts is how much of it ran.
+        let limit = Limit::of(SOON * 100);
         for _ in 0..100 {
             let answer = router.asked_for("gone.zhost.com");
             assert!(answer.starts_with("HTTP/1.1 502"), "{when}: {answer}");
         }
-        eprintln!("{when}: 100 answers in {:?}", began.elapsed());
-        began.elapsed()
+        eprintln!("{when}: 100 answers in {:?}", limit.ran());
+        limit.ran()
     };
     let off = hundred("with no agent");
     let agent = UnixDatagram::bind(data.join(LINES_SOCKET)).unwrap();

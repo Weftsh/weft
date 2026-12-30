@@ -6,8 +6,11 @@ use crate::ids::{ProjectId, TeamId};
 use crate::names::ProjectSlug;
 use crate::time::Timestamp;
 
+#[path = "deploy_paths.rs"]
+mod deploy_paths;
 #[path = "project_stop.rs"]
 mod project_stop;
+pub use deploy_paths::{DeployPaths, DeployPathsError, MOST_DEPLOY_PATHS};
 pub use project_stop::{PassedByStop, Stop, Stopping};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -152,6 +155,8 @@ pub struct Project {
     /// Whether GitHub pushes create deployments at all (decision 0203). When off, production and preview pushes
     /// are skipped; a deploy someone asks for (CLI, API, dashboard) still builds. Defaults to `true`.
     pub auto_deploy: bool,
+    /// The files and folders a push has to change to deploy it; none: every push does (decision 2505).
+    pub deploy_paths: DeployPaths,
     /// Whether a Dockerfile deploy's one process is a worker with no HTTP `PORT` (decision 0206). Defaults to
     /// `false` (one web process, as decision 0077). Applies from the next deploy.
     pub worker_only: bool,
@@ -230,6 +235,7 @@ mod tests {
             production_branch: "main".to_owned(),
             branch_previews_enabled: enabled,
             auto_deploy: true,
+            deploy_paths: Default::default(),
             worker_only: false,
             uptime_alerts_enabled: true,
             uptime_recovery_alerts: true,

@@ -14,8 +14,10 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use weft_domain::{BuildOutput, ConfigKind, DeploySpec, OutputRoute, RouteEntry, Service, ServiceKind};
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
 use crate::calls::Caller;
+use crate::waits::OUTLASTS_A_HALT;
 use crate::{RouterState, router};
 
 const HOST: &str = "shop.example.com";
@@ -101,8 +103,8 @@ async fn answered(who: Waits, output: Option<BuildOutput>, mut request: Request)
     built(&dir, "rev_1", output.clone());
     built(&dir, "rev_2", output);
     serves(&dir, who, "rev_1", &json!({"part": "arrived", "id": "mov_1"}));
-    let wait = Duration::from_secs(3);
-    let state = Arc::new(RouterState::new(dir.path()).with_wake_waits(wait, wait));
+    let state = RouterState::new(dir.path()).with_wake_waits(OUTLASTS_A_HALT, OUTLASTS_A_HALT);
+    let state = Arc::new(state);
     let waits = tokio::spawn(router(Arc::clone(&state)).oneshot(request));
     tokio::time::sleep(Duration::from_millis(300)).await;
     if waits.is_finished() {
@@ -115,7 +117,7 @@ async fn answered(who: Waits, output: Option<BuildOutput>, mut request: Request)
     let upstreams = json!({"upstreams": {"prj_1/rev_2": app().await}, "generation": 1}).to_string();
     crate::whole::write(&dir.path().join("upstreams.json"), upstreams.as_bytes()).unwrap();
     serves(&dir, who, "rev_2", &Value::Null);
-    let answer = waits.await.unwrap().unwrap();
+    let answer = Limit::of(Duration::from_secs(3)).wait_for(waits).await.expect("held on").unwrap().unwrap();
     let status = answer.status();
     let body = answer.into_body().collect().await.unwrap().to_bytes();
     (status, String::from_utf8_lossy(&body).into_owned())

@@ -4,9 +4,9 @@
 use axum::http::{Method, StatusCode, header};
 use serde_json::json;
 use tokio::task::{JoinSet, yield_now};
-use tokio::time::timeout;
 use weft_application::ServerKeys;
 use weft_domain::{ServerId, TeamId};
+use weft_testkit::time_that_ran::Limit;
 
 use super::super::session_tests::send;
 use super::claim_places::{SOON, fewest, idle_teams};
@@ -38,7 +38,7 @@ async fn until_in_line(state: &AppState<Postgres>, login: &str, count: usize) {
             yield_now().await;
         }
     };
-    timeout(SOON, all).await.unwrap_or_else(|_| panic!("not {count} of {login}'s wait"));
+    Limit::of(SOON).wait_for(all).await.unwrap_or_else(|_| panic!("not {count} of {login}'s wait"));
 }
 
 /// One of `hubot`'s is in line for the one place already as the change is made, and goes first.
@@ -59,7 +59,9 @@ async fn a_claim_whose_team_changes_while_it_waits_goes_before_those_of_a_team_w
         state.changes.announce(Some(&team("octocat"))).await;
         drop(taken);
         let mut answered = Vec::new();
-        while let Some(whose) = timeout(SOON, claims.join_next()).await.expect("a claim was not answered") {
+        while let Some(whose) =
+            Limit::of(SOON).wait_for(claims.join_next()).await.expect("a claim was not answered")
+        {
             answered.push(whose.unwrap());
         }
         assert_eq!(answered, ["hubot", "octocat", "hubot", "hubot", "hubot"], "{path}");
@@ -90,8 +92,9 @@ async fn a_team_that_changes_all_the_time_keeps_no_other_teams_claim_waiting() {
     let [work, deliveries] = CLAIMS.map(|path| claim(state.clone(), "hubot", 0, path));
     let others = async { tokio::join!(work, deliveries) };
     drop(taken);
+    let limit = Limit::of(SOON);
     tokio::select! {
         ended = busy.join_next() => panic!("a claim failed: {ended:?}"),
-        answered = timeout(SOON, others) => { answered.expect("the other team's claims wait still"); }
+        answered = limit.wait_for(others) => { answered.expect("the other team's claims wait still"); }
     }
 }

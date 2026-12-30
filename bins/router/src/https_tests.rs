@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncWriteExt, DuplexStream};
 use weft_adapter_fakes::{ManualClock, TestCa};
+use weft_testkit::time_that_ran::Limit;
 
 use super::*;
 use crate::serve::tls_tests::{site, state};
@@ -47,7 +48,8 @@ async fn shake(
     visitors: Arc<rustls::ServerConfig>,
 ) -> (bool, Duration) {
     let started = Instant::now();
-    let shaken = tokio::time::timeout(Duration::from_secs(5), shaken(state, server, visitors, false, WITHIN))
+    let shaken = Limit::of(Duration::from_secs(5))
+        .wait_for(shaken(state, server, visitors, false, WITHIN))
         .await
         .expect("the router gave the handshake up");
     (shaken.is_some(), started.elapsed())
@@ -76,7 +78,8 @@ async fn closes_a_connection_whose_handshake_never_ends() {
     assert!(took >= WITHIN, "{took:?}");
 }
 
-#[tokio::test]
+/// On a paused clock, by which the router's limit goes too: a halt moves neither.
+#[tokio::test(start_paused = true)]
 async fn takes_a_visitor_whose_handshake_ends_in_time() {
     let (_dir, state, visitors, root) = router().await;
     let (client, server) = tokio::io::duplex(64 * 1024);

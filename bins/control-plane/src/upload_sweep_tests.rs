@@ -4,6 +4,7 @@ use tokio::time::Instant;
 use weft_adapter_fakes::{FakeBuckets, HeldOnTo, ManualClock, MemoryStore};
 use weft_domain::{BucketPlace, ProjectId, Timestamp, UploadId};
 use weft_ports::{Clock, ObjectStore, UploadStore};
+use weft_testkit::time_that_ran::Limit;
 use weft_testkit::traced::traced_through;
 
 use super::*;
@@ -57,8 +58,8 @@ async fn a_team_with_many_stale_uploads_and_a_silent_bucket_holds_up_no_other_te
     silent.never_answers_a_delete();
     let ours = with_uploads(&state, &buckets, &globex, 2).await;
     let swept =
-        tokio::time::timeout(Duration::from_secs(10), sweep_within(&state, Duration::from_millis(200)));
-    assert_eq!(swept.await.expect("the pass waits on the silent bucket"), 2);
+        Limit::of(Duration::from_secs(10)).wait_for(sweep_within(&state, Duration::from_millis(200))).await;
+    assert_eq!(swept.expect("the pass waits on the silent bucket"), 2);
     assert_eq!((left(&state, &acme).await, left(&state, &globex).await), (600, 0));
     assert_eq!(ours.list("").await.unwrap(), []);
 }

@@ -12,10 +12,11 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::time::{Instant, timeout};
+use tokio::time::timeout;
 use tower::ServiceExt;
 use weft_contracts::{RouteEnvironment, SERVICE_PORTS_FILE, ServiceCallerPort};
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
 use super::{Door, LeadsTo, MOST, NOT_LINKED, accept};
 use crate::RouterState;
@@ -94,17 +95,24 @@ pub(crate) async fn door(state: &Arc<RouterState>, of: ServiceCallerPort) -> Soc
 pub(crate) async fn joined(at: SocketAddr) -> TcpStream {
     let mut stream = TcpStream::connect(at).await.unwrap();
     let mut said = [0; 3];
-    timeout(DONE_WITHIN, stream.read_exact(&mut said)).await.unwrap().unwrap();
+    Limit::of(DONE_WITHIN).wait_for(stream.read_exact(&mut said)).await.unwrap().unwrap();
     assert_eq!(&said, b"db ");
     stream
 }
 
-/// Waits for `stream` to be closed, having been sent nothing: how long that took.
+/// Waits for `stream` to be closed, having been sent nothing: how long that took, in time that ran.
 pub(crate) async fn closed(stream: &mut TcpStream) -> Duration {
-    let started = Instant::now();
-    let read = timeout(DONE_WITHIN, stream.read(&mut [0; 1])).await.expect("held open");
+    let limit = Limit::of(DONE_WITHIN);
+    let read = limit.wait_for(stream.read(&mut [0; 1])).await.expect("held open");
     assert!(matches!(read, Ok(0) | Err(_)), "{read:?}");
-    started.elapsed()
+    limit.ran()
+}
+
+/// Holds that nobody connects to `service` for a moment.
+pub(crate) async fn nothing_reaches(service: &TcpListener, why: &str) {
+    // ast-grep-ignore: test-limit-counts-a-halt -- a moment in which nothing may come.
+    let reached = timeout(Duration::from_millis(100), service.accept()).await;
+    assert!(reached.is_err(), "{why}");
 }
 
 /// Keeps what this thread, which runs all of a test, writes to the log.
@@ -188,8 +196,7 @@ async fn closes_what_the_table_does_not_link_and_what_leads_nowhere_and_says_why
     let door = door(&state, listed(1, "svc_db", "prj_web")).await;
     closed(&mut TcpStream::connect(door).await.unwrap()).await;
     assert!(log().lines().last().unwrap().contains(not_listening), "a service that ended: {}", log());
-    let reached = timeout(Duration::from_millis(100), db.accept()).await;
-    assert!(reached.is_err(), "none of them reached a service");
+    nothing_reaches(&db, "none of them reached a service").await;
     assert!(state.access.closed(u64::MAX).is_empty(), "no project's access log counts them");
 }
 
@@ -205,6 +212,7 @@ async fn ends_open_connections_within_five_seconds_of_an_unlink_or_a_delete_and_
     for change in [unlinked, deleted, json!({"routes": []})] {
         write(&dir, "routes.json", &table());
         let mut idle = joined(at).await;
+        // ast-grep-ignore: test-limit-counts-a-halt -- a time in which it must not be closed.
         let early = timeout(Duration::from_millis(2500), idle.read(&mut [0; 1])).await;
         assert!(early.is_err(), "an idle one is kept: {early:?}");
         write(&dir, "routes.json", &change);
@@ -302,6 +310,5 @@ async fn a_services_name_is_an_unknown_one_to_whoever_asks_the_router_for_it() {
             assert_eq!(asked(host, caller).await, unknown, "{host}, asked by {caller:?}");
         }
     }
-    let reached = timeout(Duration::from_millis(100), db.accept()).await;
-    assert!(reached.is_err(), "nothing of it reached the service");
+    nothing_reaches(&db, "nothing of it reached the service").await;
 }

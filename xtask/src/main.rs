@@ -5,6 +5,8 @@ mod affected;
 mod agent_reading;
 mod app_sdk;
 mod architecture;
+#[cfg(test)]
+mod asks_bash;
 mod astro_css;
 mod background;
 #[cfg(test)]
@@ -64,7 +66,7 @@ mod privacy_page;
 mod public_leaks;
 mod readme_status;
 mod rule_pack;
-mod rust_tests;
+mod rust_test_run;
 mod scan;
 mod scenario_steps;
 mod scenarios;
@@ -74,6 +76,7 @@ mod semgrep;
 mod shake;
 mod shake_loops;
 mod shell_commands;
+mod shipped_test_names;
 mod site;
 mod site_buttons;
 mod site_cli;
@@ -101,7 +104,7 @@ mod walk_changed;
 mod web_graph;
 mod web_lint;
 mod web_rules;
-mod web_tests;
+mod web_suites;
 mod workflows;
 
 use std::path::{Path, PathBuf};
