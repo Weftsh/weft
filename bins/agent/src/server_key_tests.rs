@@ -1,8 +1,9 @@
 use std::os::unix::fs::PermissionsExt;
 
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, traced};
 
 use super::*;
+use crate::kept_file::tests::{unreadable, warned_of};
 
 const OLD: &str = "wsa1.team_a.srv_1.00aa";
 const NEW: &str = "wsa1.team_a.srv_1.00bb";
@@ -193,4 +194,22 @@ fn keeps_a_key_handed_to_many_calls_at_once() {
         assert_eq!(std::fs::read_to_string(dir.path().join(FILE)).unwrap(), NEW, "round {round}");
         assert_eq!(key.bearer(), format!("Bearer {NEW}"));
     }
+}
+
+#[test]
+fn starts_with_the_installs_key_and_says_why_when_the_kept_one_cannot_be_read() {
+    let dir = TempDir::new("server-key-unread");
+    let file = dir.path().join(FILE);
+    unreadable(&file);
+    let (key, events) = traced(|| ServerKey::at_start(dir.path(), OLD));
+    assert_eq!(key.bearer(), format!("Bearer {OLD}"));
+    assert_eq!((warned_of(&events, &file), events.len()), (1, 1), "{events:?}");
+    assert!(!format!("{events:?}").contains(OLD), "no key is in the log");
+
+    // One that is no text is read as none, as before, and nothing of it is said.
+    std::fs::remove_file(&file).unwrap();
+    std::fs::write(&file, [NEW.as_bytes(), &[0xff]].concat()).unwrap();
+    let (key, events) = traced(|| ServerKey::at_start(dir.path(), OLD));
+    assert_eq!(key.bearer(), format!("Bearer {OLD}"));
+    assert!(events.is_empty(), "{events:?}");
 }

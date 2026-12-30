@@ -12,6 +12,7 @@ use weft_adapter_crypto::HmacSha256;
 use weft_adapter_fakes::{FakeStripe, PLAN_PRICE};
 use weft_domain::TeamId;
 use weft_ports::MessageAuth;
+use weft_reach::Trust;
 
 use super::super::router;
 use super::super::tests::{State, TOKEN, authed, call, state};
@@ -266,7 +267,7 @@ async fn over_the_adapter(subscriptions: Vec<Value>) -> State {
     let base = format!("http://{}", listener.local_addr().unwrap());
     let api = Router::new().route("/v1/subscriptions/{id}", get(read));
     tokio::spawn(async move { axum::serve(listener, api).await });
-    let stripe = weft_adapter_stripe::Stripe::at(&base, "sk_test_stand_in", PLAN_PRICE);
+    let stripe = weft_adapter_stripe::Stripe::at(&base, "sk_test_stand_in", PLAN_PRICE, &Trust::default());
     state().with_stripe(Arc::new(stripe), SECRET, PLAN_PRICE)
 }
 

@@ -69,6 +69,9 @@ pub struct ServerView {
     /// sets aside (decision 0097): absent when its memory is not known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub room: Option<crate::RoomView>,
+    /// Whether its agent runs marketplace services, as it last said (decision 0214). Absent where it runs none.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub runs_services: bool,
     /// A live multi-step timeline while the server is being made or installed (decision 0224).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeline: Option<crate::TimelineView>,

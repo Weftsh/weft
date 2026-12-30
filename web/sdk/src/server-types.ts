@@ -39,6 +39,8 @@ export interface Server {
   readonly forwards?: readonly Domain[];
   /** How many of its apps are in each state, as it said in the last three minutes (decision 0097). */
   readonly states?: States;
+  /** Whether its agent runs marketplace services; left out where it does not, or has not called. */
+  readonly runs_services?: boolean;
   /** What its apps leave free and how many more fit there, for an active server of known size. */
   readonly room?: RoomLeft;
   /** A live multi-step timeline while the server is being made or installed (decision 0224). */

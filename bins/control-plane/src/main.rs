@@ -1,11 +1,14 @@
 //! `weft-control-plane`: serve the API until interrupted.
 
+use std::path::Path;
+
 use weft_adapter_crypto::{HmacSha256, XChaChaSealer};
 use weft_adapter_fakes::{
     MemoryAccounts, MemoryActivity, MemoryBypass, MemoryDeployments, MemoryDomains, MemoryEnv,
     MemoryInstallations, MemoryJobs, MemoryLogs, MemoryMarketplace, MemoryProjects, MemoryServers,
 };
 use weft_adapter_github::{GitHubAppClient, GitHubOAuth};
+use weft_adapter_posthog::PostHog;
 use weft_adapter_system::{RandomIds, SystemClock};
 use weft_adapter_vercel::VercelApi;
 use weft_adapter_webrisk::WebRisk;
@@ -39,11 +42,12 @@ async fn main() -> anyhow::Result<()> {
         .map_err(anyhow::Error::msg)?;
     let logs = sent_from.and_then(|level| Some((level, logs.on(level)?)));
     eprintln!("{}", posthog_log_settings::said(config.posthog.as_ref(), sent_from));
+    let roots = trust::named(|key| std::env::var(key).ok());
     // Panics go to error tracking too, where a PostHog key is set.
     if let Some(posthog) = &config.posthog {
-        weft_control_plane::errors::report_panics(&posthog.host, &posthog.key);
+        weft_control_plane::errors::report_panics(&posthog.host, &posthog.key, roots.clone());
     }
-    let trust = trusting();
+    let trust = trusting(roots.as_deref());
     // Every key the control plane derives from WEFT_SECRET_KEY, and the key beside it while it changes (decision 0176);
     // without one, keys that live as long as this process.
     let keys = SecretKeys::from_env(config.secret_key.as_deref(), |key| std::env::var(key).ok())?;
@@ -62,12 +66,12 @@ async fn main() -> anyhow::Result<()> {
             // Every control plane on this database knows a team by the same id in product analytics (decision 0028).
             let analytics_key =
                 AnalyticsKey::read(config.posthog.is_some(), installations.analytics_key()).await?;
-            let state = AppState::<Postgres>::new(stores, RandomIds, SystemClock, sealer, &config)
+            let state = AppState::<Postgres>::new(stores, RandomIds, SystemClock, sealer, &config, &trust)
                 .with_changes(changes)
                 .with_database(&installations)
                 .with_analytics_key(analytics_key);
             let state = with_weft_app(keyed(state, keys), &config, &trust, installations)?;
-            serve(with_github(state, &config, &trust), &config, telemetry, logs).await
+            serve(with_github(state, &config, &trust), &config, &trust, telemetry, logs).await
         }
         None => {
             eprintln!(
@@ -110,21 +114,19 @@ async fn main() -> anyhow::Result<()> {
                 weft_adapter_fakes::MemoryHygiene::default(),
                 weft_adapter_fakes::MemoryWebhooks::default(),
             );
-            let state =
-                keyed(AppState::<InMemory>::new(stores, RandomIds, SystemClock, sealer, &config), keys);
-            let state = with_weft_app(state, &config, &trust, MemoryInstallations::default())?;
-            serve(with_github(state, &config, &trust), &config, telemetry, logs).await
+            let state = AppState::<InMemory>::new(stores, RandomIds, SystemClock, sealer, &config, &trust);
+            let state = with_weft_app(keyed(state, keys), &config, &trust, MemoryInstallations::default())?;
+            serve(with_github(state, &config, &trust), &config, &trust, telemetry, logs).await
         }
     }
 }
 
 /// Whose word every vendor's client takes for a certificate (decision 2228).
-fn trusting() -> Trust {
-    let named = trust::named(|key| std::env::var(key).ok());
-    if let Some(file) = &named {
+fn trusting(roots: Option<&Path>) -> Trust {
+    if let Some(file) = roots {
         eprintln!("{}", trust::said(file));
     }
-    trust::of(named.as_deref())
+    trust::of(roots)
 }
 
 /// Seals, signs and checks under the keys the secret key derives, when the control plane was given one.
@@ -164,15 +166,15 @@ fn with_weft_app<S: Stores>(
 /// GitHub's webhook, sign-in and pull request comments, each when it is configured.
 fn with_github<S: Stores>(state: AppState<S>, config: &Config, trust: &Trust) -> AppState<S> {
     // Importing needs nothing set up: each import brings its own Vercel token.
-    let state =
-        state.with_importer(config.vercel_api.as_deref().map_or_else(VercelApi::default, VercelApi::at));
+    let vercel = config.vercel_api.as_deref().unwrap_or(weft_adapter_vercel::API);
+    let state = state.with_importer(VercelApi::at(vercel, trust));
     let state = match &config.posthog {
         Some(posthog) => {
             eprintln!(
                 "product analytics go to PostHog at {}",
                 weft_control_plane::egress::posthog_at(posthog)
             );
-            state.with_analytics(weft_adapter_posthog::PostHog::new(&posthog.host, &posthog.key))
+            state.with_analytics(PostHog::new(&posthog.host, &posthog.key, trust))
         }
         None => state,
     };
@@ -217,12 +219,12 @@ fn with_github<S: Stores>(state: AppState<S>, config: &Config, trust: &Trust) ->
 /// Hosted billing (decision 0087), when the operator gave Stripe's settings: refuses to start when the price is not
 /// the plan, so what people are shown is what Stripe charges; starts when Stripe cannot be reached, and a checkout
 /// checks again.
-async fn bill<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result<AppState<S>> {
+async fn bill<S: Stores>(state: AppState<S>, config: &Config, trust: &Trust) -> anyhow::Result<AppState<S>> {
     let Some(stripe) = &config.stripe else {
         eprintln!("billing is off: nothing is charged, asked for or refused (set WEFT_STRIPE_* to bill)");
         return Ok(state);
     };
-    let client = weft_adapter_stripe::Stripe::at(&stripe.api, &stripe.secret_key, &stripe.price);
+    let client = weft_adapter_stripe::Stripe::at(&stripe.api, &stripe.secret_key, &stripe.price, trust);
     let client = std::sync::Arc::new(client);
     let state = state.with_stripe(client, &stripe.webhook_secret, &stripe.price);
     let checked = match state.plan() {
@@ -251,7 +253,7 @@ async fn bill<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result<
 }
 
 /// Google's Web Risk asked about each production's address when the operator gave its key (decision 0089).
-fn check_reputation<S: Stores>(state: AppState<S>, config: &Config) -> AppState<S> {
+fn check_reputation<S: Stores>(state: AppState<S>, config: &Config, trust: &Trust) -> AppState<S> {
     let Some(web_risk) = &config.web_risk else {
         eprintln!("apps' addresses are not checked against Web Risk (set WEFT_WEB_RISK_KEY to check them)");
         return state;
@@ -261,7 +263,7 @@ fn check_reputation<S: Stores>(state: AppState<S>, config: &Config) -> AppState<
         "each production's address is checked with Web Risk at {}",
         api.unwrap_or("webrisk.googleapis.com")
     );
-    let client = api.map_or_else(|| WebRisk::new(&web_risk.key), |api| WebRisk::at(api, &web_risk.key));
+    let client = WebRisk::at(api.unwrap_or(weft_adapter_webrisk::API), &web_risk.key, trust);
     state.with_reputation(std::sync::Arc::new(client))
 }
 
@@ -303,10 +305,12 @@ fn mail<S: Stores>(state: AppState<S>) -> anyhow::Result<(AppState<S>, Option<St
 async fn serve<S: Stores>(
     state: AppState<S>,
     config: &Config,
+    trust: &Trust,
     telemetry: Events,
     logs: Option<(tracing::Level, Kept)>,
 ) -> anyhow::Result<()> {
-    let (state, relay) = mail(check_domains(check_reputation(bill(state, config).await?, config))?)?;
+    let (state, relay) =
+        mail(check_domains(check_reputation(bill(state, config, trust).await?, config, trust))?)?;
     let env = |key: &str| std::env::var(key).ok();
     let proxies = weft_control_plane::visitors::trusted_proxies(env).map_err(anyhow::Error::msg)?;
     eprintln!("{}", weft_control_plane::visitors::said(&proxies));
@@ -338,7 +342,7 @@ async fn serve<S: Stores>(
     weft_control_plane::telemetry::start(&state, telemetry, &mut loops);
     if let Some(posthog) = &config.posthog {
         for (name, kept) in logs {
-            let posthog = weft_adapter_posthog::PostHog::new(&posthog.host, &posthog.key);
+            let posthog = PostHog::new(&posthog.host, &posthog.key, trust);
             loops.start(name, weft_control_plane::posthog_logs::send_on(kept, posthog));
         }
     }

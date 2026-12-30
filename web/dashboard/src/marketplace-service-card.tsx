@@ -6,52 +6,27 @@
 // a browser agent leaves it to a person; restoring and deleting ask for the service's name first.
 
 import { call, type Inputs, type MarketplaceBackup, type MarketplaceService } from "@weft/sdk";
-import { Button, Confirm, cx, Notice, SelectField, TextField } from "@weft/ui";
+import { Button, Confirm, cx, SelectField, TextField } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
-import { asApiError } from "./api-error.ts";
 import { startsFrom } from "./current.tsx";
 import { projectHref } from "./links.ts";
 import {
   afterRewiring,
+  answers,
   backedUpTo,
   backedUpWhen,
   deleting,
+  neverRan,
   restoring,
   standing,
   unlinking,
 } from "./marketplace-words.ts";
 import { NotRead } from "./old-answer.tsx";
 import { Setting } from "./setting.tsx";
+import { useChange } from "./use-change.tsx";
 import { useOperation } from "./use-operation.ts";
 import { ago, at } from "./when.ts";
-
-/** Runs a change, then has the page read the services again: what it did, in the words `work` gives, or why not. */
-function useChange(onChanged: () => void) {
-  const [error, setError] = useState<string>();
-  const [done, setDone] = useState<string>();
-  const [pending, setPending] = useState(false);
-  async function change(work: () => Promise<string | undefined>) {
-    setError(undefined);
-    setDone(undefined);
-    setPending(true);
-    try {
-      setDone(await work());
-      onChanged();
-    } catch (thrown) {
-      setError(asApiError(thrown).message);
-    } finally {
-      setPending(false);
-    }
-  }
-  const said = (
-    <>
-      {error ? <Notice tone="error">{error}</Notice> : null}
-      {done ? <Notice>{done}</Notice> : null}
-    </>
-  );
-  return { said, pending, change };
-}
 
 function Links({
   service,
@@ -110,7 +85,7 @@ function Links({
       {said}
     </div>
   );
-  if (left.length === 0) return <Setting label="Projects" state={state} />;
+  if (left.length === 0 || !answers(service)) return <Setting label="Projects" state={state} />;
   return (
     <Setting
       label="Projects"
@@ -365,16 +340,25 @@ export function MarketplaceServiceCard({
   return (
     <section aria-label={service.name} className="rounded-lg border border-border bg-card">
       <ul className="divide-y divide-border">
-        <li className="flex items-start justify-between gap-3 px-4 py-3">
-          <div className="grid min-w-0 gap-1">
-            <h3 className="truncate font-mono text-sm font-semibold">{service.name}</h3>
-            <p className="text-sm text-muted-foreground">
-              {service.template} ·{" "}
-              <span className={service.status === "failed" ? "font-medium text-danger" : undefined}>
-                {standing(service)}
-              </span>
-            </p>
-          </div>
+        <li className="grid min-w-0 gap-1 px-4 py-3">
+          <h3 className="truncate font-mono text-sm font-semibold">{service.name}</h3>
+          <p className="text-sm text-muted-foreground">
+            {service.template} ·{" "}
+            <span className={service.status === "failed" ? "font-medium text-danger" : undefined}>
+              {standing(service)}
+            </span>
+          </p>
+        </li>
+        {neverRan(service) ? null : (
+          <>
+            <Links service={service} team={team} onChanged={onChanged} />
+            <BackupBucket service={service} onChanged={onChanged} />
+            <Backups service={service} onChanged={onChanged} />
+          </>
+        )}
+        {/* Last, so that the first thing to do with one that runs is to link a project. */}
+        <li className="flex items-center justify-between gap-3 px-4 py-3">
+          <p className="min-w-0 text-sm text-muted-foreground">Deleting it takes everything it holds with it.</p>
           <Confirm
             verb="Delete"
             subject={service.name}
@@ -386,9 +370,6 @@ export function MarketplaceServiceCard({
             }}
           />
         </li>
-        <Links service={service} team={team} onChanged={onChanged} />
-        <BackupBucket service={service} onChanged={onChanged} />
-        <Backups service={service} onChanged={onChanged} />
       </ul>
     </section>
   );

@@ -15,6 +15,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use weft_domain::RECORD_TTL_SECONDS;
 use weft_ports::{Allowance, Dns, DnsError, DnsListing, MOST_PAGES};
+use weft_reach::Trust;
 
 use api::{Api, Call, IDENTICAL_RECORD, NO_SUCH_RECORD, blocking};
 use challenges::Challenge;
@@ -58,16 +59,16 @@ struct Record {
 
 impl Cloudflare {
     /// Publishes names under `domains` with `token`, at Cloudflare's own API.
-    pub fn new(token: &str, domains: &[&str]) -> Self {
-        Self::at(API, token, domains)
+    pub fn new(token: &str, domains: &[&str], trust: &Trust) -> Self {
+        Self::at(API, token, domains, trust)
     }
 
     /// The same, at the API at `base` (a proxy, or a stand-in).
-    pub fn at(base: &str, token: &str, domains: &[&str]) -> Self {
+    pub fn at(base: &str, token: &str, domains: &[&str], trust: &Trust) -> Self {
         let mut domains: Vec<String> = domains.iter().map(|d| lowercase(d)).collect();
         domains.sort_by_key(|d| std::cmp::Reverse(d.len()));
         domains.dedup();
-        let inner = Inner { api: Api::at(base, token), domains, zones: Mutex::default() };
+        let inner = Inner { api: Api::at(base, token, trust), domains, zones: Mutex::default() };
         Self { inner: Arc::new(inner) }
     }
 }
@@ -257,6 +258,9 @@ mod stand_in;
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "trust_tests.rs"]
+mod trust_tests;
 #[cfg(test)]
 #[cfg(feature = "cloudflare")]
 #[path = "zone_tests.rs"]

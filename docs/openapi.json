@@ -2556,6 +2556,15 @@
           "id": {
             "type": "string"
           },
+          "memory_mb": {
+            "description": "The memory a service of it takes on its server. Absent for an app that has no template yet.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "name": {
             "type": "string"
           },
@@ -4566,6 +4575,10 @@
               "string",
               "null"
             ]
+          },
+          "runs_services": {
+            "description": "Whether its agent runs marketplace services, as it last said (decision 0214). Absent where it runs none.",
+            "type": "boolean"
           },
           "ssh_key": {
             "description": "For a server connected over SSH: `held` while Weft holds a key for it, `revoked` once `servers.revoke_key`\nmade it hold none. Absent for a server Weft made in a cloud.",

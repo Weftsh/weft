@@ -7,12 +7,24 @@ use std::thread::JoinHandle;
 use weft_adapter_git::GitSource;
 use weft_contracts::LINES_SOCKET;
 use weft_contracts::weft_lines::LinesOf;
-use weft_ports::ImageBuilder;
+use weft_ports::{CommandRunner, ImageBuilder, Runtime, Source};
 
+use crate::apps::left::Left;
 use crate::lasting::lasting;
 use crate::{Agent, Config, LinesLeaving, router_lines, runtimes, shelf};
 
 impl Agent {
+    /// An agent that takes over from the one before it; an error, with nothing changed, while what that one left cannot
+    /// be read (decision 2406).
+    pub fn new(
+        config: Config,
+        source: Box<dyn Source + Send + Sync>,
+        runner: Box<dyn CommandRunner + Send + Sync>,
+        runtime: Box<dyn Runtime + Send + Sync>,
+    ) -> std::io::Result<Self> {
+        Ok(Self::taking_over(Left::read(config.data_dir.clone())?, config, source, runner, runtime))
+    }
+
     /// The same agent, building Dockerfiles with `images` (buildah on a server, a fake in tests).
     #[must_use]
     pub fn with_images(mut self, images: impl ImageBuilder + 'static) -> Self {
@@ -72,6 +84,9 @@ impl Agent {
     /// and the npm registry, and Hugo or Zola from GitHub's releases, unless `WEFT_NODE_DIST` is set empty (decisions
     /// 0090, 0157).
     pub fn standard(config: Config) -> std::io::Result<Self> {
+        // Before anything is written, started or stopped: while it cannot be read, this agent does not start, and
+        // systemd tries again (decision 2406).
+        let left = Left::read(config.data_dir.clone())?;
         // Before Host::probe / buildah: raise soft NOFILE so an upgraded agent (unit still without LimitNOFILE)
         // can pass `--ulimit` and inherit a ceiling above 1,024 (decision 0204). As root, also write the
         // LimitNOFILE drop-in so already-provisioned units pick up the hard limit on the next start.
@@ -95,7 +110,7 @@ impl Agent {
             })
             .transpose()
             .map_err(std::io::Error::other)?;
-        let mut agent = Self::new(config, source, runner, runtime);
+        let mut agent = Self::taking_over(left, config, source, runner, runtime);
         // Before the slower checks below: the agent before this one may have remembered apps that went with it,
         // whose requests the router would send where nothing listens (decision 0034).
         if let Err(reason) = agent.apps.publish_what_runs() {

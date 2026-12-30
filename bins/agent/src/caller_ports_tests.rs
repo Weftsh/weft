@@ -21,7 +21,7 @@ fn listed(data: &Path) -> BTreeMap<String, u16> {
 #[test]
 fn gives_a_revision_its_calls_once_the_router_listens_for_them() {
     let data = TempDir::new("agent-callers");
-    let mut callers = Callers::load(data.path());
+    let mut callers = Callers::load(data.path()).unwrap();
     let (path, looks) = (data.path().to_path_buf(), AtomicUsize::new(0));
     callers.with_router(Duration::MAX, move || {
         // Not by the agent's first look: it waits for the router.
@@ -46,7 +46,7 @@ fn gives_a_revision_its_calls_once_the_router_listens_for_them() {
 #[test]
 fn never_gives_a_port_the_router_listens_on_for_another_revision() {
     let data = TempDir::new("agent-callers-other");
-    let mut callers = Callers::load(data.path());
+    let mut callers = Callers::load(data.path()).unwrap();
     callers.with_router(Duration::from_millis(200), || {});
     let port = callers.give("rev_1", &BTreeSet::new()).unwrap();
     let held = CallerPorts {
@@ -83,7 +83,7 @@ fn router_binds(data: &Path, held: &mut BTreeMap<(String, u16), TcpListener>) {
 #[test]
 fn gives_another_port_when_something_else_takes_the_one_given_before_the_router_listens() {
     let data = TempDir::new("agent-callers-taken-meanwhile");
-    let mut callers = Callers::load(data.path());
+    let mut callers = Callers::load(data.path()).unwrap();
     let first = callers.give("rev_1", &BTreeSet::new()).unwrap();
     let other = TcpListener::bind((Ipv4Addr::LOCALHOST, first)).unwrap();
     let (path, held) = (data.path().to_path_buf(), Mutex::default());
@@ -99,7 +99,7 @@ fn gives_another_port_when_something_else_takes_the_one_given_before_the_router_
 #[test]
 fn keeps_a_port_something_else_has_while_a_process_calls_through_it() {
     let data = TempDir::new("agent-callers-taken-running");
-    let mut callers = Callers::load(data.path());
+    let mut callers = Callers::load(data.path()).unwrap();
     callers.with_router(Duration::from_millis(100), || {});
     let first = callers.give("rev_1", &BTreeSet::new()).unwrap();
     let _other = TcpListener::bind((Ipv4Addr::LOCALHOST, first));
@@ -117,7 +117,7 @@ fn keeps_the_port_when_the_router_is_only_not_listening() {
     // free for the path this case holds (CI run 50903660740: error named a different port than `first`).
     for attempt in 0..20 {
         let data = TempDir::new(&format!("agent-callers-no-router-{attempt}"));
-        let mut callers = Callers::load(data.path());
+        let mut callers = Callers::load(data.path()).unwrap();
         callers.with_router(Duration::from_millis(100), || {});
         let first = callers.give("rev_1", &BTreeSet::new()).unwrap();
         if !crate::app_ports::free(first) {
@@ -136,7 +136,7 @@ fn keeps_the_port_when_the_router_is_only_not_listening() {
 #[test]
 fn never_gives_a_port_an_app_has_or_anything_listens_on() {
     let data = TempDir::new("agent-callers-taken");
-    let callers = Callers::load(data.path());
+    let callers = Callers::load(data.path()).unwrap();
     let busy: Vec<TcpListener> = (0..50)
         .filter_map(|_| crate::app_ports::pick(&BTreeSet::new()).ok())
         .filter_map(|port| TcpListener::bind((Ipv4Addr::LOCALHOST, port)).ok())
@@ -153,8 +153,8 @@ fn never_gives_a_port_an_app_has_or_anything_listens_on() {
 #[test]
 fn keeps_the_ports_it_gave_for_the_agent_after_it() {
     let data = TempDir::new("agent-callers-kept");
-    let port = Callers::load(data.path()).give("rev_1", &BTreeSet::new()).unwrap();
-    let next = Callers::load(data.path());
+    let port = Callers::load(data.path()).unwrap().give("rev_1", &BTreeSet::new()).unwrap();
+    let next = Callers::load(data.path()).unwrap();
     assert_eq!(
         next.give("rev_1", &BTreeSet::new()).unwrap(),
         port,
@@ -165,7 +165,7 @@ fn keeps_the_ports_it_gave_for_the_agent_after_it() {
 #[test]
 fn names_each_of_the_teams_projects_in_a_file_it_rewrites_in_place() {
     let data = TempDir::new("agent-callers-hosts");
-    let callers = Callers::load(data.path());
+    let callers = Callers::load(data.path()).unwrap();
     let path = callers.name(["api", "web"], []).unwrap();
     let said = std::fs::read_to_string(&path).unwrap();
     assert!(said.ends_with("127.0.0.1 api.internal\n127.0.0.1 web.internal\n"), "{said}");
@@ -198,7 +198,7 @@ fn writes_its_own_file_never_one_a_link_leads_to() {
     let elsewhere = data.path().join("elsewhere");
     std::fs::write(&elsewhere, "kept\n").unwrap();
     std::os::unix::fs::symlink(&elsewhere, data.path().join(CALLS_HOSTS)).unwrap();
-    let path = Callers::load(data.path()).name(["api"], []).unwrap();
+    let path = Callers::load(data.path()).unwrap().name(["api"], []).unwrap();
     assert_eq!(std::fs::read_to_string(&elsewhere).unwrap(), "kept\n");
     assert!(std::fs::symlink_metadata(&path).unwrap().is_file());
 }

@@ -35,7 +35,7 @@ impl Agent {
     pub(crate) fn move_agent(&self, update: &Update) -> bool {
         let replaced = match update {
             Update::Take { version, .. } if self.releases.updates_itself() => {
-                Some(self.note_what_answers(version))
+                self.note_what_answers(version).ok()
             }
             _ => None,
         };
@@ -45,7 +45,7 @@ impl Agent {
                 true
             }
             Ok(Moved::WentBack) => {
-                self.answers.replace(None);
+                self.answers.forget();
                 tracing::info!(
                     "went back to the release before, as the control plane said: stopping for it to start"
                 );
@@ -54,7 +54,7 @@ impl Agent {
             Err(why) => {
                 // The release running goes on being judged by its own note.
                 if let Some(replaced) = replaced {
-                    self.answers.replace(replaced.as_ref());
+                    let _ = self.answers.replace(replaced.as_ref());
                 }
                 self.did_not_move(update, &why);
                 false
@@ -81,7 +81,7 @@ impl Agent {
         let why = UNANSWERED;
         match self.releases.go_back(Some((&version, why))) {
             Ok(()) => {
-                self.answers.replace(None);
+                self.answers.forget();
                 tracing::warn!(version, error = why, "went back from a release");
                 true
             }

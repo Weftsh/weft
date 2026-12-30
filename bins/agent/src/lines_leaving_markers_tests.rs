@@ -93,6 +93,7 @@ fn nothing_a_customers_things_say_is_in_a_line_that_is_sent() {
     // For the threads beside a job and those of crons too: each test is a process of its own.
     tracing::subscriber::set_global_default(subscriber(lines.clone())).unwrap();
     let agent = Agent::new(config.unwrap(), Box::new(source), Box::new(ShellRunner), Box::new(runtime))
+        .unwrap()
         .with_clock(Arc::clone(&clock))
         .with_disk(|_| None);
     agent.lines.set(lines.clone()).unwrap();

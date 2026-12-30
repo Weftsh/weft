@@ -11,6 +11,7 @@ use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
+use weft_reach::Trust;
 
 use crate::xml::{self, escape};
 use crate::{Credentials, Route53};
@@ -278,5 +279,5 @@ pub(crate) fn account(zones: &[(&str, &str, bool)]) -> Shared {
 
 pub(crate) async fn make() -> (Route53, Shared) {
     let account = account(&[("ZWEFT", "weft.test.", false), ("ZOTHER", "other.test.", false)]);
-    (Route53::at(&serve(Arc::clone(&account)).await, key(KEY_ID), &["weft.test"]), account)
+    (Route53::at(&serve(Arc::clone(&account)).await, key(KEY_ID), &["weft.test"], &Trust::default()), account)
 }

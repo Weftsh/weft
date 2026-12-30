@@ -46,6 +46,7 @@ tools/e2e/server.sh stop b                     # its agent, router and apps, and
   machine (`WEFT_CPUS`), and it takes repositories from the GitHub stand-in (`WEFT_GIT_BASE`): each as the caller sets it.
 - With `WEFT_RUNTIME=containers` two servers can run one deployment at once where the machine has cgroup v1: each has
   cgroups of its own there. On cgroup v2 they cannot, and the second one's app ends in `container's cgroup is not empty`.
+  `tools/e2e/server.sh runc b exec <container> <command>` runs a command in a container of srv_b, where plain `runc` fails.
 - `WEFT_E2E_HTTPS=1` has its router on :8443 too. A router sends a request on to the port it listens on itself, so every
   server of a stack has the same one; `WEFT_E2E_ROUTER_PORT=80` is for a stack without srv_a (`WEFT_E2E_SRV_A=0`).
 - Its programs get no `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY`, through which an agent may not reach the control plane.

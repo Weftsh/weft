@@ -380,7 +380,7 @@ pub(super) async fn serve(account: Shared) -> String {
 pub(super) async fn make() -> (Hosted, ()) {
     let account = Shared::default();
     let base = serve(Arc::clone(&account)).await;
-    (Hosted { stripe: Stripe::at(&base, KEY, PLAN), account }, ())
+    (Hosted { stripe: Stripe::at(&base, KEY, PLAN, &Trust::default()), account }, ())
 }
 
 pub(super) fn run<F: std::future::Future>(future: F) -> F::Output {

@@ -29,7 +29,7 @@ struct State {
     named: BTreeSet<String>,
     /// Those of them an earlier agent named, and nothing was said of since.
     found: BTreeSet<String>,
-    /// What the router's file says; `None` when it cannot be read, and is to be written afresh.
+    /// What the router's file says; `None` when it does not parse, and is to be written afresh.
     told: Option<BTreeMap<String, u16>>,
 }
 
@@ -42,15 +42,15 @@ impl State {
 
 impl Ports {
     /// The ports as the agent before this one left them.
-    pub(crate) fn load(data_dir: &Path) -> Self {
-        let told = read(data_dir, SERVICE_PORTS_FILE);
+    pub(crate) fn load(data_dir: &Path) -> std::io::Result<Self> {
+        let told = read(data_dir, SERVICE_PORTS_FILE)?;
         let named = of_services(told.clone().unwrap_or_default());
         let found: BTreeSet<String> = named.keys().cloned().collect();
         // One that listens has its port, whatever became of the file that says so.
         let mut given = named;
-        given.extend(of_services(read(data_dir, GIVEN_FILE).unwrap_or_default()));
+        given.extend(of_services(read(data_dir, GIVEN_FILE)?.unwrap_or_default()));
         let state = State { given, named: found.clone(), found, told };
-        Self { data_dir: data_dir.to_path_buf(), state: Mutex::new(state) }
+        Ok(Self { data_dir: data_dir.to_path_buf(), state: Mutex::new(state) })
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -153,15 +153,14 @@ fn of_services(mut ports: BTreeMap<String, u16>) -> BTreeMap<String, u16> {
     ports
 }
 
-/// The ports in `file`: none where there is no such file, and `None` where it cannot be read.
-fn read(data_dir: &Path, file: &str) -> Option<BTreeMap<String, u16>> {
-    let read = match std::fs::read(data_dir.join(file)) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(BTreeMap::new()),
-        read => read.and_then(|json| Ok(serde_json::from_slice::<ServicePorts>(&json)?)),
+/// The ports in `file`: none where there is no such file, and `None` where it does not parse.
+fn read(data_dir: &Path, file: &str) -> std::io::Result<Option<BTreeMap<String, u16>>> {
+    let Some(json) = crate::apps::left::bytes(&data_dir.join(file))? else {
+        return Ok(Some(BTreeMap::new()));
     };
-    read.inspect_err(|reason| tracing::warn!(%reason, file, "the services' ports cannot be read"))
-        .ok()
-        .map(|read| read.ports)
+    let read = serde_json::from_slice::<ServicePorts>(&json)
+        .inspect_err(|reason| tracing::warn!(%reason, file, "the services' ports do not parse"));
+    Ok(read.ok().map(|read| read.ports))
 }
 
 /// Writes `ports` to `file` whole, so nobody reads half of it.

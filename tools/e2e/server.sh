@@ -5,6 +5,8 @@
 #   tools/e2e/server.sh start 1   # the server with number 1 in the Hetzner stand-in, at 127.0.1.1:8080, with the id and the
 #                                 # token `weft servers create hetzner` made it with
 #   tools/e2e/server.sh stop b    # its agent, its router and its apps, and no other server's; down.sh stops them all
+#   tools/e2e/server.sh runc b exec <container> <command>   # in a container of srv_b, whether its agent runs or not. All
+#                                 # after the server's name goes to runc: `runc b list` names them. srv_a is a here
 #
 # It comes back once `weft servers list` says the server is online, and ends in 1 when that takes over 30 seconds. `start` on
 # one that runs starts its agent and its router again, and leaves its apps running. Its data is in $WEFT_E2E/data-b, what it
@@ -35,16 +37,23 @@ WAIT=30
 usage() { sed -n '2,/^set -u/s/^# \{0,1\}//p' "$0"; exit 2; }
 refuse() { echo "Not started: $1" >&2; exit 1; }
 
-[ $# = 2 ] || usage
+if [ "${1:-}" = runc ]; then [ $# -gt 2 ] || usage; else [ $# = 2 ] || usage; fi
 NAME=$2
 case $NAME in
-  a) echo "srv_a is the server up.sh starts, and tools/e2e/router.sh its router; this script starts the others" >&2; exit 2 ;;
+  a) [ "$1" = runc ] || { echo "srv_a is the server up.sh starts, and tools/e2e/router.sh its router; this script starts the others" >&2; exit 2; } ;;
   [b-z]) ID=srv_$NAME ADDRESS=127.0.0.$(($(printf %d "'$NAME") - 96)) ;;
   [1-9] | [1-9][0-9] | 1[0-9][0-9] | 2[0-4][0-9]) ID="" ADDRESS=127.0.1.$NAME ;;
   *) usage ;;
 esac
 DATA=$E/data-$NAME GIVEN=$E/user-data-$NAME
 
+if [ "$1" = runc ]; then
+  shift 2
+  [ -n "$(ls -A "$DATA/containers/state" 2>/dev/null)" ] ||
+    { echo "Server $NAME has no containers: there is none in $DATA/containers/state" >&2; exit 1; }
+  weft_e2e_runc "$DATA" "$@"
+  exit
+fi
 if [ "$1" = stop ]; then
   weft_e2e_stop_server "$DATA"
   signal=TERM
@@ -134,7 +143,7 @@ own_cgroups() {
       cat "$at/cpuset.cpus" >"$own/cpuset.cpus" && cat "$at/cpuset.mems" >"$own/cpuset.mems" || return 1
     fi
   done
-  [ ! -s "$E/cgroups-$NAME" ] || VIEW=(unshare --mount --propagation private sh -c "$WEFT_E2E_VIEW" "$E/cgroups-$NAME")
+  weft_e2e_view "$DATA"
 }
 run() { # <agent|router>
   (umask 077 && : >>"$E/$1-$NAME.log")
@@ -210,4 +219,6 @@ sys.exit(not any(c["provider"] == "hetzner" and c["scaling"] == "on" for c in js
   echo "Its account scales by itself, which removes a server that stays idle. To keep it: \`\$W clouds scaling hetzner off\`"
 fi
 https=""; [ "${WEFT_E2E_HTTPS:-0}" = 1 ] || [ "${WEFT_E2E_ACME:-0}" = 1 ] && https=" and :$TLS"
-echo "up: $ID, its router at $ADDRESS:$PORT$https. Its logs: $E/agent-$NAME.log and router-$NAME.log. To stop it: $0 stop $NAME"
+inside=""; [ "${WEFT_RUNTIME:-processes}" != containers ] ||
+  inside=". In a container of its apps: $0 runc $NAME exec <container> <command>, and $0 runc $NAME list names them"
+echo "up: $ID, its router at $ADDRESS:$PORT$https. Its logs: $E/agent-$NAME.log and router-$NAME.log. To stop it: $0 stop $NAME$inside"

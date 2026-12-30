@@ -29,7 +29,7 @@ fn agent(data: &TempDir, control_plane: &str, cert_file: Option<PathBuf>) -> Age
     let source = weft_adapter_fakes::FixtureSource::new("acme/shop", &[]);
     let runner = weft_adapter_fakes::ScriptedRunner::default();
     let runtime = weft_adapter_fakes::MemoryRuntime::default();
-    Agent::new(config, Box::new(source), Box::new(runner), Box::new(runtime))
+    Agent::new(config, Box::new(source), Box::new(runner), Box::new(runtime)).unwrap()
 }
 
 /// The bucket at `endpoint`, as `agent` opens it for a job.

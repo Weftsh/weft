@@ -8,6 +8,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import { api, area, ask, check, done, E, equal, includes, quietly, repo, run, step, TREE, until, visit, write } from "../lib.mjs";
+import { behindItsOwnCertificate, handsOnTo } from "../own-certificate.mjs";
 import { beside, ownControl, PROGRAM } from "../own-control.mjs";
 import { Person } from "../team.mjs";
 
@@ -260,5 +261,31 @@ await step("a webhook Stripe did not sign changes nothing", async () => {
   equal(forged.status, 400, "a forged webhook");
 });
 await stop();
+await step("a control plane whose Stripe, Vercel and PostHog are behind a certificate that only its SSL_CERT_FILE knows checks its price, imports a project and sends its events, and without that line none of them hears from it", async () => {
+  const heard = [];
+  const hands = Object.fromEntries(Object.entries({ Stripe: 4706, Vercel: 4703, PostHog: 4712 }).map(([whose, port]) => [whose, handsOnTo(port, () => heard.push(whose), "127.0.0.1")]));
+  const proxy = await behindItsOwnCertificate(4805, (asked, answer) => {
+    const whose = /^\/(batch|i)\//.test(asked.url) ? "PostHog" : /^\/v(9|10)\//.test(asked.url) ? "Vercel" : "Stripe";
+    hands[whose](asked, answer);
+  }, "127.0.0.1");
+  const env = {
+    WEFT_STRIPE_SECRET_KEY: "sk_test_stand_in", WEFT_STRIPE_WEBHOOK_SECRET: "whsec_walk", WEFT_STRIPE_PRICE: "price_weft_plan", WEFT_STRIPE_API: proxy,
+    WEFT_VERCEL_API_URL: proxy, WEFT_POSTHOG_HOST: proxy, WEFT_POSTHOG_KEY: "phc_e2e",
+  };
+  const imports = (code) => op("import vercel storefront", { env: { VERCEL_TOKEN: "good-token" }, code });
+  const log = (name) => fs.readFileSync(`${E}/walk/cp-${name}.log`, "utf8");
+  stop = await control("vendors-proxied", { ...env, SSL_CERT_FILE: `${E}/ca/ca.pem` });
+  includes(log("vendors-proxied"), "teams are billed through Stripe at price_weft_plan", "what it says of the price");
+  await imports(0);
+  await until("PostHog to be told", async () => heard.includes("PostHog"), { timeout: 20_000, every: 100 });
+  equal([...new Set(heard)].sort(), ["PostHog", "Stripe", "Vercel"], "who was asked through the proxy");
+  await stop();
+  heard.length = 0;
+  stop = await control("vendors-unproxied", { ...env, SSL_CERT_FILE: undefined });
+  includes(log("vendors-unproxied"), /Stripe could not be reached.*UnknownIssuer/, "what it says of the price");
+  includes((await imports(7)).all, "UnknownIssuer", "what the refusal says");
+  equal(heard, [], "who was asked");
+  await stop();
+}, { timeout: 60_000 });
 
 done();

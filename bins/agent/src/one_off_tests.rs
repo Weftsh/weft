@@ -65,6 +65,7 @@ fn built_with_limit(data: &TempDir, spec: &DeploySpec, limit: Duration) -> Agent
         Box::new(weft_adapter_process::ShellRunner),
         Box::new(Arc::new(MemoryRuntime::default())),
     )
+    .unwrap()
     .with_disk(|_| None)
 }
 

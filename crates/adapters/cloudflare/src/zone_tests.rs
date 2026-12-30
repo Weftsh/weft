@@ -11,6 +11,7 @@
 //! system's randomness and given to the adapter as Weft's only domain, so the case lists and changes nothing else
 //! in the zone; its guard removes what it published there, however it ended, and names in the log what it could not.
 
+use weft_reach::Trust;
 use weft_testkit::dns::{Domain, Leftovers};
 use weft_testkit::real::{random_hex, setting};
 
@@ -18,8 +19,10 @@ use super::Cloudflare;
 
 async fn zone() -> (Domain<Cloudflare>, Leftovers<Cloudflare>) {
     let name = format!("c{}.{}", random_hex(8), setting("WEFT_CLOUDFLARE_DOMAIN").trim_matches('.'));
-    let domain =
-        Domain::new(Cloudflare::new(&setting("WEFT_CLOUDFLARE_TOKEN"), &[&name]), &name.to_lowercase());
+    let domain = Domain::new(
+        Cloudflare::new(&setting("WEFT_CLOUDFLARE_TOKEN"), &[&name], &Trust::default()),
+        &name.to_lowercase(),
+    );
     let guard = Leftovers::new(&domain, run);
     (domain, guard)
 }

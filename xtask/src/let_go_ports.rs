@@ -82,7 +82,9 @@ fn asked_for_its_address(mut rest: &str) -> bool {
 
 /// Whether all of `file` is test code: a test's own file, or one of the crates only tests use.
 fn a_tests_file(file: &str) -> bool {
-    file.ends_with("_tests.rs")
+    let name = file.rsplit('/').next().unwrap_or(file);
+    name.ends_with("_tests.rs")
+        || name.starts_with("tests_")
         || file.ends_with("/tests.rs")
         || file.contains("/tests/")
         || file.starts_with("crates/testkit/src/")

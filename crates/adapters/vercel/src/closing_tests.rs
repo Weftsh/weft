@@ -11,8 +11,9 @@ const PROJECT: &str = r#"{"id":"prj_7","name":"shop","envs":[],"domains":[]}"#;
 #[test]
 fn an_import_asks_on_no_connection_vercel_may_be_closing() {
     let vercel = Closing::after(1, PROJECT);
-    let project =
-        VercelApi::at(&vercel.url).read_blocking("the-teams-token", None, "shop").expect("the project");
+    let project = VercelApi::at(&vercel.url, &Trust::default())
+        .read_blocking("the-teams-token", None, "shop")
+        .expect("the project");
     assert_eq!(project.name, "shop");
     assert_eq!(vercel.arrived().len(), 3, "each call arrived once: {:?}", vercel.arrived());
 }

@@ -31,6 +31,9 @@ mod redirect;
 #[path = "tests_closing.rs"]
 mod closing;
 
+#[path = "tests_trust.rs"]
+mod trust;
+
 #[path = "tests_servers.rs"]
 mod servers;
 use servers::{digitalocean, droplet, hetzner, instance, server, vultr};
@@ -123,6 +126,7 @@ mod on_digitalocean {
                         .merge(addresses::digitalocean(Arc::clone(&servers))),
                 )
                 .await,
+                &Trust::default(),
             ),
             servers,
         )
@@ -217,7 +221,13 @@ mod on_hetzner {
     async fn make() -> (Hetzner, Servers) {
         let servers = Servers::default();
         let stand_in = hetzner(Arc::clone(&servers)).merge(prices::hetzner());
-        (Hetzner::at(&serve(stand_in.merge(addresses::hetzner(Arc::clone(&servers)))).await), servers)
+        (
+            Hetzner::at(
+                &serve(stand_in.merge(addresses::hetzner(Arc::clone(&servers)))).await,
+                &Trust::default(),
+            ),
+            servers,
+        )
     }
 
     weft_testkit::compute_provider_contract!(async stand_in(make()), run);
@@ -244,7 +254,13 @@ mod on_vultr {
     async fn make() -> (Vultr, Servers) {
         let servers = Servers::default();
         let stand_in = vultr(Arc::clone(&servers)).merge(prices::vultr());
-        (Vultr::at(&serve(stand_in.merge(addresses::vultr(Arc::clone(&servers)))).await), servers)
+        (
+            Vultr::at(
+                &serve(stand_in.merge(addresses::vultr(Arc::clone(&servers)))).await,
+                &Trust::default(),
+            ),
+            servers,
+        )
     }
 
     weft_testkit::compute_provider_contract!(async stand_in(make()), run);
@@ -296,11 +312,12 @@ fn every_provider_but_digitalocean_says_what_an_address_was_named() {
     run(async {
         let name = Some("weft-edge-1".to_owned());
         let servers = Servers::default;
-        let hetzner = Hetzner::at(&serve(addresses::hetzner(servers())).await);
+        let hetzner = Hetzner::at(&serve(addresses::hetzner(servers())).await, &Trust::default());
         assert_eq!(named(hetzner).await, (name.clone(), name.clone()));
-        let vultr = Vultr::at(&serve(addresses::vultr(servers())).await);
+        let vultr = Vultr::at(&serve(addresses::vultr(servers())).await, &Trust::default());
         assert_eq!(named(vultr).await, (name.clone(), name));
-        let digitalocean = DigitalOcean::at(&serve(addresses::digitalocean(servers())).await);
+        let digitalocean =
+            DigitalOcean::at(&serve(addresses::digitalocean(servers())).await, &Trust::default());
         assert_eq!(named(digitalocean).await, (None, None));
         let naming = weft_domain::CloudKind::ALL.iter().filter(|kind| kind.names_addresses()).count();
         assert_eq!(naming, 2);

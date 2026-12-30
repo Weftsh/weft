@@ -12,7 +12,9 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::json;
 use weft_application::AccountError;
-use weft_domain::oauth::{self, ClientRefused, IssuedCode, McpClient, TokenAsk, TokenRefused};
+use weft_domain::oauth::{
+    self, ClientRefused, IssuedCode, McpClient, PersonsYes, TokenAsk, TokenRefused, Whom,
+};
 use weft_domain::{FULL_SCOPE, GitHubAccount, GitHubLogin, READ_SCOPE, TeamId};
 
 use super::codes;
@@ -248,12 +250,17 @@ async fn token<S: Stores>(State(state): State<AppState<S>>, body: String) -> Res
     if let Err(why) = oauth::exchange(&issued, &ask, &challenge, state.clock.now()) {
         return refused(&why);
     }
-    exchange_once(&state, &issued).await
+    match &issued.whom {
+        Whom::Person(person) => exchange_once(&state, &issued, person).await,
+        Whom::Demo => {
+            refused(&TokenRefused::InvalidGrant("this control plane has no demo to let a client in to"))
+        }
+    }
 }
 
-/// The token for `issued`, if its code has not been exchanged before: a second exchange, even a replay of the first
+/// The token of `person` for `issued`, if its code has not been exchanged before: a second exchange, even a replay of the first
 /// answer, is refused, so a code seen by anyone else is worth nothing once its client has used it.
-async fn exchange_once<S: Stores>(state: &AppState<S>, issued: &IssuedCode) -> Response {
+async fn exchange_once<S: Stores>(state: &AppState<S>, issued: &IssuedCode, person: &PersonsYes) -> Response {
     match codes::MCP.take(state, &issued.nonce).await {
         Ok(true) => {}
         Ok(false) => {
@@ -262,7 +269,7 @@ async fn exchange_once<S: Stores>(state: &AppState<S>, issued: &IssuedCode) -> R
         Err(error) => return unavailable(&error),
     }
     let (Ok(team), Ok(login), Ok(client)) =
-        (TeamId::parse(&issued.team), GitHubLogin::parse(&issued.login), McpClient::from_id(&issued.client))
+        (TeamId::parse(&person.team), GitHubLogin::parse(&person.login), McpClient::from_id(&issued.client))
     else {
         return refused(&TokenRefused::InvalidGrant("the code names no member"));
     };
@@ -270,8 +277,8 @@ async fn exchange_once<S: Stores>(state: &AppState<S>, issued: &IssuedCode) -> R
         return refused(&TokenRefused::InvalidGrant("the code does not say what the client was let do"));
     };
     let let_in = LetIn { client: &client, redirect: &redirect, access: &access };
-    let person = GitHubAccount::new(issued.github_id, login);
-    let (status, answer) = match personal_tokens::for_a_client(state, &team, &person, let_in).await {
+    let account = GitHubAccount::new(person.github_id, login);
+    let (status, answer) = match personal_tokens::for_a_client(state, &team, &account, let_in).await {
         Ok(issued_token) => {
             let seconds =
                 issued_token.expires_at.as_millis().saturating_sub(state.clock.now().as_millis()) / 1000;
@@ -294,6 +301,9 @@ async fn exchange_once<S: Stores>(state: &AppState<S>, issued: &IssuedCode) -> R
     answer
 }
 
+#[cfg(test)]
+#[path = "oauth_demo_tests.rs"]
+mod demo_tests;
 #[cfg(test)]
 #[path = "oauth_tests.rs"]
 pub(super) mod tests;

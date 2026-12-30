@@ -13,14 +13,11 @@ pub(crate) struct AppSet {
 }
 
 impl AppSet {
-    /// What an earlier agent left in `<data>/<file_name>`; nothing if it is not there or not readable.
-    pub(crate) fn load(data_dir: &Path, file_name: &str) -> Self {
+    /// What an earlier agent left in `<data>/<file_name>`; nothing if it is not there or does not parse.
+    pub(crate) fn load(data_dir: &Path, file_name: &str) -> std::io::Result<Self> {
         let path = data_dir.join(file_name);
-        let apps = std::fs::read(&path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
-        Self { path, apps: Mutex::new(apps) }
+        let apps = super::left::parsed(&path)?;
+        Ok(Self { path, apps: Mutex::new(apps) })
     }
 
     pub(crate) fn list(&self) -> Vec<String> {

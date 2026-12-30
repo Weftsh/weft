@@ -37,24 +37,6 @@ const LISTED: &[Listed] = &[
         &["crates/adapters/s3/src/lib.rs"],
     ),
     ("not moved yet: #2230", &["bins/agent/src/client_roots.rs", "bins/agent/src/release_check.rs"]),
-    (
-        "not moved yet: #2232",
-        &[
-            "crates/adapters/cloud/src/lib.rs",
-            "crates/adapters/cloudflare/src/api.rs",
-            "crates/adapters/digitalocean-dns/src/api.rs",
-            "crates/adapters/route53/src/api.rs",
-        ],
-    ),
-    (
-        "not moved yet: #2233",
-        &[
-            "crates/adapters/posthog/src/lib.rs",
-            "crates/adapters/stripe/src/api.rs",
-            "crates/adapters/vercel/src/lib.rs",
-            "crates/adapters/webrisk/src/lib.rs",
-        ],
-    ),
 ];
 
 /// The functions of `ureq` itself that make a client, or make one for the one call.

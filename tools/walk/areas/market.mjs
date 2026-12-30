@@ -4,7 +4,7 @@
 // Covers: bins/control-plane/src/marketplace_reads
 // Covers: bins/control-plane/src/http/{marketplace,secret_key,drain} crates/adapters/postgres/src/marketplace
 // Covers: bins/cli/src/{marketplace,args_marketplace,secret_key}
-// Covers: web/dashboard/src/{marketplace-catalog,marketplace-page,marketplace-service-card,marketplace-words}
+// Covers: web/dashboard/src/{marketplace-catalog,marketplace-install,marketplace-page,marketplace-service-card,marketplace-words,use-change}
 // Covers: web/sdk/src/{marketplace-operations,marketplace-types} web/dashboard/app/marketplace
 // Covers: bins/control-plane/src/secret_keys crates/application/src/server_removal
 import { api, area, ask, check, done, equal, includes, lacks, quietly, repo, step, until, write } from "../lib.mjs";

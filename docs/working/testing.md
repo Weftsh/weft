@@ -70,9 +70,9 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
   nothing else runs (`client_tests.rs` of `weft-adapter-nameserver`). With one, a test that waits for the limit to run out
   waits for ever. The rule pack refuses a limit of a second or less on the real clock (`test-holds-code-to-a-second`), and
   its note says what to hold instead. It reads two shapes:
-  - a wait, `timeout(..)` or `recv_timeout(..)`, with `.expect(..)` or `.unwrap()` on the wait itself (after `.await` too),
-    or with `.is_ok()` on it inside an `assert!`. One judged any other way it does not see, such as `assert_eq!` on the
-    wait, or its result looked at on a later line;
+  - a wait, `timeout(..)`, `recv_timeout(..)` or one of `Limit::of(..)`, with `.expect(..)` or `.unwrap()` on the wait
+    itself (after `.await` too), or with `.is_ok()` on it inside an `assert!`. One judged any other way it does not see,
+    such as `assert_eq!` on the wait, or its result looked at on a later line;
   - a measured time, only inside `assert!` and under the names `elapsed`, `took` and `waited`.
 
   A limit that has a name, or is given to the code under test, it cannot see: `cargo xtask shake` does, where it is 0.7
@@ -81,6 +81,10 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
   that counts on a program so it does not see.
   In a script that asks `date` (not `SECONDS`, which nothing in `PATH` moves), a `date` and a `sleep` put first in its `PATH`
   (`tools/lib/try-release_test.sh`).
+- **A limit that only means "this never comes" counts the time that ran**: a machine can stand still for a minute while its
+  clock goes on. `Limit` of `weft_testkit::time_that_ran`: `is_over()` in a loop, `wait_for(future)` for `timeout`,
+  `recv(&receiver)` for `recv_timeout`. The rule pack refuses the clock itself (`test-limit-counts-a-halt`); its note says
+  how a line about a real time keeps it.
 - **A step you change is tried in scenarios that use it**: `cargo xtask scenarios` names them after those the change adds
   or edits, at most 12 of `weft-features` and 4 of the dashboard. A step is its words, its function and the comments
   right above it; those come first. A change elsewhere in its file, such as in a helper, counts for every step there.
