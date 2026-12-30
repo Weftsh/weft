@@ -12,7 +12,8 @@ leaves out any of what it should name; the server is silent and comes back. The 
 `bins/agent/src/services/running_tests.rs`: a start, with the agent stopped after each step of it; and by
 `restarting_tests.rs` beside it: a start again, with the service ending and the agent stopped at each step, and giving a
 service up; and by `stopping_tests.rs`: stopping one that is not named, and removing one that is named as deleted, with the
-agent stopped after each step and a start that comes late. Backups and restores are `ServiceOps`
+agent stopped after each step and a start that comes late. Backups and restores are `ServiceOps`; how a service that runs is
+started again on a new password or image is `ServiceTurns`
 
 ## What was checked
 
