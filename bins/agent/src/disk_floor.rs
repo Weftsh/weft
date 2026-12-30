@@ -215,13 +215,17 @@ impl Agent {
                     error = %refusal,
                     "stopped an app, which was writing files or output"
                 ),
-                Err(reason) => tracing::error!(
-                    project,
-                    revision,
-                    error = %refusal,
-                    %reason,
-                    "could not stop an app, which was writing files or output"
-                ),
+                Err(reason) => {
+                    if self.apps.is_to_say(&["app not stopped", app, refusal, &reason]) {
+                        tracing::error!(
+                            project,
+                            revision,
+                            error = %refusal,
+                            %reason,
+                            "could not stop an app, which was writing files or output"
+                        );
+                    }
+                }
             }
         } else if let Some(service) = grew_most(&before.services, &now.services, what) {
             let_go();
@@ -242,7 +246,9 @@ impl Agent {
             .filter_map(|(key, outputs)| {
                 let (project, revision) = key.split_once('/')?;
                 let folder = written(&builds.join(project), revision).inspect_err(|error| {
-                    tracing::warn!(project, revision, %error, "cannot tell what an app wrote in its folder");
+                    if self.apps.is_to_say(&["app not measured", &key, &error.to_string()]) {
+                        tracing::warn!(project, revision, %error, "cannot tell what an app wrote in its folder");
+                    }
                 });
                 let written = match (folder, outputs) {
                     (Ok(folder), Some(outputs)) => {

@@ -33,6 +33,10 @@ impl Failing {
         Self { data, runtime, clock, agent }
     }
 
+    fn on_a_full_disk(self) -> Self {
+        Self { agent: self.agent.with_disk(nearly_full), ..self }
+    }
+
     /// `turn` says each of `messages` `lines` times at first, none of them again within the minute, and all of them
     /// after it.
     #[track_caller]
@@ -130,9 +134,7 @@ fn builds_that_cannot_be_removed_to_free_the_disk() {
         let folder = std::fs::File::open(settings(revision)).unwrap();
         folder.set_modified(SystemTime::now() - Duration::from_secs(2 * 60 * 60)).unwrap();
     }
-    let Failing { data, runtime, clock, agent } = failing;
-    let agent = agent.with_disk(nearly_full);
-    let failing = Failing { data, runtime, clock, agent };
+    let failing = failing.on_a_full_disk();
     let message = "could not remove a build to free the disk";
     failing.says_once_a_minute(&[message], 2, |on| on.agent.look_at_disk());
 }
@@ -146,6 +148,43 @@ fn a_service_whose_disk_use_cannot_be_told() {
     failing.says_once_a_minute(&[message], 1, |on| {
         assert_eq!(on.agent.services_written(&BTreeMap::new()), Some(BTreeMap::new()));
     });
+}
+
+#[test]
+fn an_app_whose_disk_use_cannot_be_told() {
+    let failing = Failing::on("said-app").on_a_full_disk();
+    let folder = failing.data.path().join("builds/prj_1/rev_1");
+    std::fs::remove_dir_all(&folder).unwrap();
+    std::fs::write(&folder, "no folder").unwrap();
+    failing.runtime.cannot_size_output(Some(WORKER));
+    let messages = [
+        "cannot tell what an app wrote in its folder",
+        "cannot tell what the output of an app takes of the disk",
+    ];
+    failing.says_once_a_minute(&messages, 1, |on| on.agent.look_at_disk());
+}
+
+#[test]
+fn an_app_that_fills_the_disk_and_cannot_be_stopped() {
+    let failing = Failing::on("said-app-stays").on_a_full_disk();
+    // Where it is written down as stopped is a folder, which no file takes the place of.
+    std::fs::create_dir(failing.data.path().join("filled-disk.json")).unwrap();
+    failing.agent.look_at_disk();
+    let message = "could not stop an app, which was writing files or output";
+    failing.says_once_a_minute(&[message], 1, |on| {
+        on.runtime.print(WORKER, "one more line\n");
+        on.agent.look_at_disk();
+    });
+    assert!(!failing.agent.apps.is_stopped("prj_1", "rev_1"), "it is still to be stopped");
+}
+
+#[test]
+fn a_service_that_fills_the_disk_and_cannot_be_stopped() {
+    let failing = Failing::on("said-service-stays");
+    let message = "could not stop a service, which was writing";
+    // It has no folder to be written down as stopped in.
+    failing
+        .says_once_a_minute(&[message], 1, |on| on.agent.stop_service_for_disk("svc_1", "the disk is full"));
 }
 
 fn nearly_full(_: &Path) -> Option<FreeDisk> {

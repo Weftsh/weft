@@ -143,7 +143,9 @@ impl Agent {
                 self.stop_filled(id);
             }
             Err(reason) => {
-                tracing::error!(service = id, error = %refusal, %reason, "could not stop a service, which was writing");
+                if self.apps.is_to_say(&["service not stopped", id, refusal, &reason]) {
+                    tracing::error!(service = id, error = %refusal, %reason, "could not stop a service, which was writing");
+                }
             }
         }
     }
