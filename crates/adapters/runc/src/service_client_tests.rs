@@ -9,14 +9,13 @@ use weft_testkit::time_that_ran::Limit;
 
 use super::*;
 
-/// Answers every request on `socket` with `answer`, from `after` on, for as long as the test runs.
-fn service_from(socket: &Path, after: Duration, answer: Answer) {
-    let socket = socket.to_path_buf();
+/// Answers every request on `socket` with `answer`, for as long as the test runs. It listens once this returns, so no
+/// call waits for it.
+fn service_on(socket: &Path, answer: Answer) {
+    // As the service does when it starts: the socket it left, which nothing listened on, goes first.
+    drop(std::fs::remove_file(socket));
+    let listener = UnixListener::bind(socket).unwrap();
     std::thread::spawn(move || {
-        std::thread::sleep(after);
-        // As the service does when it starts: the socket it left, which nothing listened on, goes first.
-        drop(std::fs::remove_file(&socket));
-        let listener = UnixListener::bind(&socket).unwrap();
         for stream in listener.incoming() {
             let stream = stream.unwrap();
             let _: Request = service_wire::receive(BufReader::new(&stream)).unwrap();
@@ -88,7 +87,7 @@ fn a_service_that_cannot_run_services_says_why_in_its_own_words() {
     let socket = dir.path().join("socket");
     let runtime = ServiceRuntime::on(socket.clone(), Duration::from_secs(10));
     let why = "unknown variant `x`, which the image said";
-    service_from(&socket, Duration::ZERO, Answer::Failed(why.to_owned()));
+    service_on(&socket, Answer::Failed(why.to_owned()));
     assert_eq!(runtime.runs_services(), Err(why.to_owned()));
 }
 
@@ -120,10 +119,16 @@ fn a_call_waits_for_the_service_to_answer_again_while_it_restarts() {
     let socket = dir.path().join("socket");
     // A socket nothing listens on, as the service leaves it when it exits.
     drop(UnixListener::bind(&socket).unwrap());
-    let runtime = ServiceRuntime::on(socket.clone(), Duration::from_secs(10));
-    service_from(&socket, Duration::from_millis(600), Answer::Done);
+    // The call never gives up by itself, as it would by the clock, a halt or not: the limit is the test's.
+    let runtime = ServiceRuntime::on(socket.clone(), Duration::MAX);
     let started = Instant::now();
-    assert_eq!(runtime.stop("prj_a.rev_1.web").map_err(|e| e.to_string()), Ok(()));
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(600));
+        service_on(&socket, Answer::Done);
+    });
+    let (tell, told) = std::sync::mpsc::channel();
+    std::thread::spawn(move || tell.send(runtime.stop("prj_a.rev_1.web").map_err(|e| e.to_string())));
+    assert_eq!(Limit::of(Duration::from_secs(10)).recv(&told), Ok(Ok(())));
     // ast-grep-ignore: test-limit-counts-a-halt (a real time: the call waits by the clock, a halt or not)
     let waited = started.elapsed() >= Duration::from_millis(500);
     assert!(waited, "it waited for the service: {:?}", started.elapsed());
@@ -137,7 +142,7 @@ fn a_service_that_does_not_say_what_runs_is_never_one_that_runs_nothing() {
     let runtime = ServiceRuntime::on(socket.clone(), Duration::ZERO);
     let away = runtime.processes().unwrap_err().to_string();
     assert!(away.starts_with("could not tell what runs here") && away.contains("did not answer"), "{away}");
-    service_from(&socket, Duration::ZERO, Answer::Failed("runc: cannot allocate memory".to_owned()));
+    service_on(&socket, Answer::Failed("runc: cannot allocate memory".to_owned()));
     let limit = Limit::of(Duration::from_secs(5));
     while runtime.processes().unwrap_err().to_string().contains("did not answer") {
         assert!(!limit.is_over(), "never answered");
@@ -167,7 +172,7 @@ fn a_call_to_a_service_that_never_comes_back_fails_and_the_next_fails_at_once() 
     assert!(patient.stop("prj_a.rev_1.web").is_err());
     assert!(!limit.is_over(), "failed at once: {:?}", limit.ran());
     // Back, it is waited for again.
-    service_from(&socket, Duration::ZERO, Answer::Done);
+    service_on(&socket, Answer::Done);
     let limit = Limit::of(Duration::from_secs(5));
     while runtime.stop("prj_a.rev_1.web").is_err() {
         assert!(!limit.is_over(), "never answered once back");
@@ -184,7 +189,7 @@ fn a_service_of_an_earlier_release_says_nothing_of_stops_for_memory() {
     let socket = dir.path().join("socket");
     let runtime = ServiceRuntime::on(socket.clone(), Duration::from_secs(10));
     let refusal = "cannot read the request: unknown variant `memory_stops`";
-    service_from(&socket, Duration::ZERO, Answer::Failed(refusal.to_owned()));
+    service_on(&socket, Answer::Failed(refusal.to_owned()));
     assert_eq!(runtime.memory_stops("prj_a.rev_1.web"), None, "never that there were none");
 }
 
@@ -239,7 +244,7 @@ fn reads_what_a_process_is_held_to_as_the_service_says_it() {
     let socket = dir.path().join("socket");
     let limits = AppLimits { memory_mb: 512, cpu_millis: 1000, pids: 1024 };
     let held = HeldTo { limits, used_mb: 240 };
-    service_from(&socket, Duration::ZERO, service_wire::held_to(Some(held)));
+    service_on(&socket, service_wire::held_to(Some(held)));
     let runtime = ServiceRuntime::on(socket, Duration::from_secs(10));
     assert_eq!(runtime.held_to("prj_a.rev_1.web"), Some(held));
 }
