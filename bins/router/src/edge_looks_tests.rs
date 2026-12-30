@@ -14,11 +14,13 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use weft_adapter_fakes::TestCa;
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
 use super::tests::{HOST, app, from, get, passes_shop, server, shop, visit};
 use crate::challenges::{First, first};
 use crate::crossing::tests::{HERE, THERE, key as kept, router_at, serve_there};
 use crate::state::tests::{once_another_has_read, waited_for, while_another_reads};
+use crate::waits::OUTLASTS_A_HALT;
 use crate::{Certificates, Forwarder, RouterState, proxy_v2, router, signed_pass};
 
 const VISITOR: [u8; 4] = [198, 51, 100, 7];
@@ -31,8 +33,7 @@ fn write(dir: &TempDir, table: &Value) {
 fn edge(table: &Value, port: u16) -> (Arc<RouterState>, TempDir) {
     let dir = server(table, None);
     let certificates = Certificates::load(dir.path().join("certs"), TestCa::new().unwrap());
-    let wait = Duration::from_secs(10);
-    let state = RouterState::new(dir.path()).with_wake_waits(wait, wait);
+    let state = RouterState::new(dir.path()).with_wake_waits(OUTLASTS_A_HALT, OUTLASTS_A_HALT);
     (Arc::new(state.with_tls(Arc::new(certificates)).with_forwarder(Forwarder::plain(port))), dir)
 }
 
@@ -82,7 +83,7 @@ async fn passes_on_a_request_it_holds_as_the_move_of_its_app_ends() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(!held.is_finished());
     write(&dir, &json!({"routes": [], "edge": passes_shop()}));
-    let (status, body) = held.await.unwrap();
+    let (status, body) = Limit::of(Duration::from_secs(10)).wait_for(held).await.expect("held on").unwrap();
     assert_eq!((status, body.as_str()), (StatusCode::OK, "srv_2 | /cart | 198.51.100.7"));
 }
 

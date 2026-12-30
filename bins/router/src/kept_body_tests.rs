@@ -206,7 +206,7 @@ async fn channel_to(
     let pinned = ed25519_spki(&there_public).unwrap();
     let sender = router_at(&dir, port, Some(&caller.0))
         .forwarder
-        .connect_hop(THERE, pinned, &crate::waits::Waits::REAL)
+        .connect_hop(THERE, pinned, &crate::waits::Waits::GIVEN)
         .await
         .unwrap();
     (there, sender)

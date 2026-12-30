@@ -78,7 +78,8 @@ async fn closes_a_connection_whose_handshake_never_ends() {
     assert!(took >= WITHIN, "{took:?}");
 }
 
-#[tokio::test]
+/// On a paused clock, by which the router's limit goes too: a halt moves neither.
+#[tokio::test(start_paused = true)]
 async fn takes_a_visitor_whose_handshake_ends_in_time() {
     let (_dir, state, visitors, root) = router().await;
     let (client, server) = tokio::io::duplex(64 * 1024);

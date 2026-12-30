@@ -18,6 +18,9 @@ pub(crate) struct Watched<T> {
     held: RwLock<Held<T>>,
     /// Held by the one caller reading a change.
     reading: Mutex<()>,
+    /// How many callers have come to wait for it.
+    #[cfg(test)]
+    waited: std::sync::atomic::AtomicUsize,
 }
 
 /// How a file looked when we last read it: its mtime, length, and inode. The agent puts
@@ -75,6 +78,8 @@ impl<T: DeserializeOwned> Watched<T> {
             Ok(reading) => reading,
             Err(TryLockError::Poisoned(reading)) => reading.into_inner(),
             Err(TryLockError::WouldBlock) if wait => {
+                #[cfg(test)]
+                self.waited.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 self.reading.lock().unwrap_or_else(PoisonError::into_inner)
             }
             Err(TryLockError::WouldBlock) => return held,
@@ -100,6 +105,12 @@ impl<T: DeserializeOwned> Watched<T> {
     #[cfg(test)]
     pub(crate) fn hold_reading(&self) -> std::sync::MutexGuard<'_, ()> {
         self.reading.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// How many callers have waited, or are about to, for one reading a change.
+    #[cfg(test)]
+    pub(crate) fn waited(&self) -> usize {
+        self.waited.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// The contents as last read, without looking at the file.

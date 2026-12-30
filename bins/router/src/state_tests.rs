@@ -27,13 +27,16 @@ pub(crate) fn while_another_reads<R: Send>(
 /// What `look`, begun while another caller reads the change last written to `state`'s table, finds in the end.
 pub(crate) fn once_another_has_read<R: Send>(state: &RouterState, look: impl FnOnce() -> R + Send) -> R {
     let reading = state.routes.hold_reading();
+    let (before, within) = (state.routes.waited(), Limit::of(Duration::from_secs(5)));
     let (sent, found) = mpsc::channel();
     std::thread::scope(|scope| {
-        scope.spawn(move || sent.send(look()));
-        // ast-grep-ignore: test-limit-counts-a-halt -- a moment in which it must not come yet.
-        let early = found.recv_timeout(Duration::from_millis(200));
+        let looking = scope.spawn(move || sent.send(look()));
+        // Let go of before the look waits for it, the reading would be the look's own: it would find the change at once.
+        while state.routes.waited() == before && !looking.is_finished() && !within.is_over() {
+            std::thread::sleep(Duration::from_millis(1));
+        }
         drop(reading);
-        early.unwrap_or_else(|_| found.recv().unwrap())
+        found.recv().unwrap()
     })
 }
 

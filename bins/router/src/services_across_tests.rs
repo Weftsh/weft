@@ -326,7 +326,7 @@ async fn one_app_has_500_open_at_once_across_servers_too() {
 /// What a request with `also`, asking for shop-db as a router does, is answered on the channel from here to there.
 async fn asked_on_the_channel(two: &Two, also: &[(&str, &str)]) -> StatusCode {
     let spki = weft_adapter_crypto::ed25519_spki(&key(&two.there_dir).1).unwrap();
-    let mut sender = two.here.forwarder.connect_hop(THERE, spki, &Waits::REAL).await.unwrap();
+    let mut sender = two.here.forwarder.connect_hop(THERE, spki, &Waits::GIVEN).await.unwrap();
     let mut request = asking(&web()).unwrap();
     for (name, value) in also {
         request.headers_mut().insert(name.parse::<axum::http::HeaderName>().unwrap(), value.parse().unwrap());
