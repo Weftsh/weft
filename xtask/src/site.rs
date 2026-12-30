@@ -11,7 +11,7 @@ use std::process::Command;
 use crate::Result;
 use crate::gates::{self, Mode, has_tool, missing};
 use crate::metadata::cargo;
-use crate::web_tests::Suite;
+use crate::web_suites::Suite;
 
 const CHROME: &str = "/usr/bin/google-chrome";
 
