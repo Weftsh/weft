@@ -58,6 +58,7 @@ pub mod metrics;
 pub mod moves;
 pub mod networks;
 pub mod object_store;
+pub mod passwords;
 pub mod projects;
 pub mod published_names;
 pub mod pull_requests;
@@ -158,6 +159,7 @@ pub use metrics::{
 pub use moves::MoveStore;
 pub use networks::{NetworkStore, NetworkStoreError};
 pub use object_store::{MOST_HELD, ObjectStore, StoreError, StoreOperation};
+pub use passwords::{NoDigest, NotADigest, PasswordDigest, Passwords};
 pub use projects::{FirewallChanged, ProjectStore, ProjectStoreError, Settings};
 pub use published_names::{PublishedName, PublishedNameStore};
 pub use pull_requests::{PullRequestError, PullRequests};

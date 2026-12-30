@@ -83,7 +83,8 @@ pub(super) async fn require_agent<S: Stores>(
     next: Next,
 ) -> Response {
     let Some(token) = bearer(request.headers()).map(str::to_owned) else { return refused() };
-    let operators = state.agent_token.as_deref().is_some_and(|ours| same(token.as_bytes(), ours.as_bytes()));
+    let operators =
+        state.also_let_in.agent_token.as_deref().is_some_and(|ours| same(token.as_bytes(), ours.as_bytes()));
     let (mut request, caller, called) = if operators {
         goes_first_with_news(&state, request.uri().path(), &TeamId::first());
         (request, AgentCaller { team: TeamId::first(), server: None }, None)

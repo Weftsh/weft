@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use weft_adapter_crypto::{HmacSha256, XChaChaSealer};
+use weft_adapter_crypto::{Argon2id, HmacSha256, XChaChaSealer};
 use weft_adapter_fakes::{
     MemoryAccounts, MemoryActivity, MemoryBypass, MemoryDeployments, MemoryDomains, MemoryEnv,
     MemoryInstallations, MemoryJobs, MemoryLogs, MemoryMarketplace, MemoryProjects, MemoryServers,
@@ -28,8 +28,16 @@ use weft_reach::Trust;
 #[global_allocator]
 static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
+fn main() -> anyhow::Result<()> {
+    let mut words = std::env::args_os().skip(1);
+    if words.next().is_some_and(|word| word == "digest-password") {
+        return digest_password(words.next().is_some());
+    }
+    run()
+}
+
 #[tokio::main]
-async fn main() -> anyhow::Result<()> {
+async fn run() -> anyhow::Result<()> {
     // Before anything can stop it, so that a start that fails says which build it was.
     eprintln!("weft control plane {} is starting", weft_contracts::release());
     // Each job's lines in its span, and its telemetry event, as product analytics too where a PostHog key is set.
@@ -119,6 +127,18 @@ async fn main() -> anyhow::Result<()> {
             serve(with_github(state, &config, &trust), &config, &trust, telemetry, logs).await
         }
     }
+}
+
+/// `digest-password`: the digest of a password for `WEFT_DEMO_REVIEWER_DIGEST` (decision 2432), and nothing started.
+fn digest_password(given_more: bool) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        !given_more,
+        "digest-password reads the password from standard input and takes nothing else: other programs can read what a \
+         command is given, so if that was the password, choose another"
+    );
+    let digest = weft_control_plane::reviewer::digest_password(std::io::stdin().lock(), &Argon2id)?;
+    println!("{}", digest.as_str());
+    Ok(())
 }
 
 /// Whose word every vendor's client takes for a certificate (decision 2228).
