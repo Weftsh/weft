@@ -67,8 +67,10 @@ pub(crate) fn execute(
             MarketplaceDone::Unlinked(client.delete(&url)?)
         }
         MarketplaceCommand::BackupConfig(args) => {
-            let secret = if args.secret_stdin || env(BACKUP_SECRET_VARIABLE).is_some() {
-                crate::secret::password(env, BACKUP_SECRET_VARIABLE, input, "S3 secret")?
+            let secret = if args.own_bucket {
+                None
+            } else if args.secret_stdin || env(BACKUP_SECRET_VARIABLE).is_some() {
+                Some(crate::secret::password(env, BACKUP_SECRET_VARIABLE, input, "S3 secret")?)
             } else {
                 return Err(ApiError::new(
                     weft_contracts::ErrorCode::InvalidInput,
@@ -81,6 +83,7 @@ pub(crate) fn execute(
             MarketplaceDone::BackupConfigured(client.put(
                 &path(&args.service, "/backup"),
                 &MarketplaceBackupConfigBody {
+                    own_bucket: args.own_bucket,
                     endpoint: args.endpoint,
                     region: args.region,
                     bucket: args.bucket,
@@ -147,7 +150,7 @@ pub(crate) fn text(done: &MarketplaceDone) -> String {
             view.status,
             on(view),
             projects_of(view),
-            if view.has_backup_config { "configured" } else { "not configured" },
+            if view.has_backup_config { format!("configured{}", to_bucket(view)) } else { "not configured".to_owned() },
             view.detail.as_deref().map(|why| format!("\n{why}")).unwrap_or_default()
         ),
         MarketplaceDone::Linked(did) => rewired(did, ["Linked", "Would link"], "set in"),
@@ -176,7 +179,7 @@ pub(crate) fn text(done: &MarketplaceDone) -> String {
             format!("The team has no marketplace service named {}.", gone.service)
         }
         MarketplaceDone::BackupConfigured(view) => {
-            format!("Configured BYO-S3 backup for {}.", view.name)
+            format!("Configured BYO-S3 backup for {}{}.", view.name, to_bucket(view))
         }
         MarketplaceDone::BackupStarted(view) => {
             format!("Started backup {} ({}).", view.id, view.status)
@@ -232,6 +235,12 @@ fn on(view: &MarketplaceServiceView) -> String {
     format!(" on {server}{}", silent.unwrap_or_default())
 }
 
+/// `, to dumps`, or `, to the team's own bucket, dumps`.
+fn to_bucket(view: &MarketplaceServiceView) -> String {
+    let whose = if view.own_bucket { "the team's own bucket, " } else { "" };
+    view.backup_bucket.as_deref().map(|bucket| format!(", to {whose}{bucket}")).unwrap_or_default()
+}
+
 fn projects_of(view: &MarketplaceServiceView) -> String {
     if view.projects.is_empty() { "none".to_owned() } else { view.projects.join(", ") }
 }
@@ -253,6 +262,8 @@ mod tests {
                 port: Some(5432),
                 projects: vec!["shop".to_owned()],
                 has_backup_config: false,
+                backup_bucket: None,
+                own_bucket: false,
                 detail: detail.map(str::to_owned),
             }))
         };

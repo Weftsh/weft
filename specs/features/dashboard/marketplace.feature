@@ -38,6 +38,27 @@ Feature: The dashboard: marketplace catalog while Neon is Coming soon
     When I press "Change bucket for shop-db"
     Then the form for where "shop-db" is backed up is open
 
+  Scenario: A service is backed up to the bucket the team has connected, with no key typed again
+    Given the team has the service "shop-db" with no backup yet
+    And the team has connected the bucket "acme-weft"
+    When I open the marketplace signed in as "octocat"
+    Then "shop-db" is backed up to "dumps, a bucket you chose"
+    When I press "Change bucket for shop-db"
+    Then the team's bucket "acme-weft" is offered for "shop-db" before the form for another
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+    When I have "shop-db" backed up to the team's bucket at "0 4 * * *"
+    Then the control plane is asked for the team's own bucket at "0 4 * * *", and is sent no key
+    And "shop-db" is backed up to "The team's bucket, acme-weft"
+
+  Scenario: A team with no bucket is offered only the form for another
+    Given the team has the service "shop-db" with no backup yet
+    And the team has connected no bucket
+    When I open the marketplace signed in as "octocat"
+    And I press "Change bucket for shop-db"
+    Then the form for where "shop-db" is backed up is open
+    And the team's bucket is not offered for "shop-db"
+
   Scenario: A service leads to each project linked to it, however short the project's name
     Given the team has the service "shop-db" linked to "ui"
     When I open the marketplace signed in as "octocat"

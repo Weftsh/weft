@@ -1,11 +1,11 @@
 //! Backup config and records for `MarketplaceStore` on Postgres (decision 0214).
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 use sqlx::{Postgres, Transaction};
 use weft_domain::marketplace::{
-    BackupRecord, BackupState, Dump, MAX_BACKUPS_KEPT, MAX_BACKUPS_OF_DELETED, MAX_FAILURES_KEPT,
-    MarketplaceBackupConfig, MarketplaceName, RecordEnd, Sha256Hex, TemplateId, to_forget,
+    BackupKey, BackupRecord, BackupState, BackupsTo, Dump, MAX_BACKUPS_KEPT, MAX_BACKUPS_OF_DELETED,
+    MAX_FAILURES_KEPT, MarketplaceBackupConfig, MarketplaceName, RecordEnd, Sha256Hex, TemplateId, to_forget,
 };
 use weft_domain::{BackupId, BucketPlace, CronSchedule, ServiceId, TeamId, Timestamp};
 use weft_ports::MarketplaceStoreError;
@@ -53,8 +53,12 @@ fn read_backup_config(row: BackupConfigRow) -> Result<MarketplaceBackupConfig, M
         service: ServiceId::parse(&service).map_err(|e| bad(&e))?,
         team: TeamId::parse(&team).map_err(|e| bad(&e))?,
         place: BucketPlace::parse(&endpoint, &region, &bucket, Some(&prefix)).map_err(|e| bad(&e))?,
-        access_key,
-        sealed_secret,
+        // What `own_bucket` is computed from.
+        key: if access_key.is_empty() {
+            BackupKey::Teams
+        } else {
+            BackupKey::Own { access_key, sealed_secret }
+        },
         schedule: schedule.as_deref().map(CronSchedule::parse).transpose().map_err(|e| bad(&e))?,
         connected_at: from_millis(connected_at)?,
     })
@@ -92,6 +96,10 @@ pub(super) async fn set_backup_config(
     config: MarketplaceBackupConfig,
 ) -> Result<(), MarketplaceStoreError> {
     let place = &config.place;
+    let (access_key, sealed_secret): (&str, &[u8]) = match &config.key {
+        BackupKey::Own { access_key, sealed_secret } => (access_key, sealed_secret),
+        BackupKey::Teams => ("", &[]),
+    };
     // A schedule that is given again as it was keeps its turn, so that nothing due is lost with a new key.
     sqlx::query(
         "INSERT INTO marketplace_backup_config \
@@ -109,8 +117,8 @@ pub(super) async fn set_backup_config(
     .bind(&place.region)
     .bind(&place.bucket)
     .bind(&place.prefix)
-    .bind(&config.access_key)
-    .bind(&config.sealed_secret)
+    .bind(access_key)
+    .bind(sealed_secret)
     .bind(config.schedule.as_ref().map(ToString::to_string))
     .bind(millis(config.connected_at)?)
     .bind(first_due(config.schedule.as_ref(), config.connected_at)?)
@@ -287,12 +295,12 @@ pub(super) async fn backups_of_deleted(
     Ok(crate::readable(rows, read_backup))
 }
 
-pub(super) async fn backup_configured_ids(
+pub(super) async fn backups_to(
     stores: &PgStores,
     team: &TeamId,
-) -> Result<BTreeSet<ServiceId>, MarketplaceStoreError> {
-    let rows: Vec<(String,)> =
-        sqlx::query_as("SELECT service FROM marketplace_backup_config WHERE team = $1")
+) -> Result<BTreeMap<ServiceId, BackupsTo>, MarketplaceStoreError> {
+    let rows: Vec<(String, String, bool)> =
+        sqlx::query_as("SELECT service, bucket, own_bucket FROM marketplace_backup_config WHERE team = $1")
             .bind(team.as_str())
             .fetch_all(&stores.pool)
             .await
@@ -300,9 +308,12 @@ pub(super) async fn backup_configured_ids(
     Ok(configured(rows))
 }
 
-/// The services these rows of `marketplace_backup_config` are of.
-pub(super) fn configured(rows: Vec<(String,)>) -> BTreeSet<ServiceId> {
-    crate::readable(rows, |(id,)| ServiceId::parse(&id)).into_iter().collect()
+/// The services these rows of `marketplace_backup_config` are of, and where their backups go.
+pub(super) fn configured(rows: Vec<(String, String, bool)>) -> BTreeMap<ServiceId, BackupsTo> {
+    let read = |(id, bucket, own_bucket): (String, String, bool)| {
+        ServiceId::parse(&id).map(|id| (id, BackupsTo { bucket, own_bucket }))
+    };
+    crate::readable(rows, read).into_iter().collect()
 }
 
 pub(super) async fn find_backup(

@@ -37,6 +37,12 @@ pub struct MarketplaceServiceView {
     pub port: Option<u16>,
     pub projects: Vec<String>,
     pub has_backup_config: bool,
+    /// The bucket its backups go to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup_bucket: Option<String>,
+    /// Whether that is the team's own bucket, opened with the key the team has for it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own_bucket: bool,
     pub detail: Option<String>,
 }
 
@@ -125,24 +131,34 @@ pub struct MarketplaceLetGo {
     pub environments: Vec<String>,
 }
 
-/// BYO-S3 backup credentials. Debug omits `access_key` and `secret`.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+/// Where a service is backed up to: the team's own bucket, or another with its key. Debug omits `access_key` and `secret`.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MarketplaceBackupConfigBody {
-    pub endpoint: String,
-    pub region: String,
-    pub bucket: String,
-    pub access_key: String,
-    pub secret: String,
-    #[serde(default)]
+    /// The bucket the team has connected, with the key it has there, in place of an endpoint, a region, a bucket and keys,
+    /// which are all needed without it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own_bucket: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bucket: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prefix: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schedule: Option<String>,
 }
 
 impl fmt::Debug for MarketplaceBackupConfigBody {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("MarketplaceBackupConfigBody")
+            .field("own_bucket", &self.own_bucket)
             .field("endpoint", &self.endpoint)
             .field("region", &self.region)
             .field("bucket", &self.bucket)

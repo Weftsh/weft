@@ -5,14 +5,16 @@
 // restored from, and deleting it. What reaches an app's variables or the service's data carries `data-agent-confirm`, so
 // a browser agent leaves it to a person; restoring and deleting ask for the service's name first.
 
-import { call, type MarketplaceBackup, type MarketplaceService } from "@weft/sdk";
-import { Button, Confirm, Notice, SelectField, TextField } from "@weft/ui";
+import { call, type Inputs, type MarketplaceBackup, type MarketplaceService } from "@weft/sdk";
+import { Button, Confirm, cx, Notice, SelectField, TextField } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
 import { asApiError } from "./api-error.ts";
 import { projectHref } from "./links.ts";
 import { afterRewiring, deleting, restoring, standing, unlinking } from "./marketplace-words.ts";
+import { NotRead } from "./old-answer.tsx";
 import { Setting } from "./setting.tsx";
+import { useOperation } from "./use-operation.ts";
 import { ago, at } from "./when.ts";
 
 /** Runs a change, then has the page read the services again: what it did, in the words `work` gives, or why not. */
@@ -147,58 +149,119 @@ function Links({
   );
 }
 
-function BackupBucket({ service, onChanged }: { service: MarketplaceService; onChanged: () => void }) {
-  const { said, pending, change } = useChange(onChanged);
-  function save(event: FormEvent<HTMLFormElement>) {
+/** Where the backups go now, in words. */
+function backedUpTo({ has_backup_config: kept, backup_bucket: bucket, own_bucket: teams }: MarketplaceService): string {
+  if (!kept) return "None chosen, so nothing is backed up";
+  if (teams) return `The team's bucket, ${bucket}`;
+  return bucket ? `${bucket}, a bucket you chose` : "A bucket you chose";
+}
+
+const text = (form: FormData, name: string) => String(form.get(name) ?? "");
+
+function BackupForms({
+  service,
+  pending,
+  save,
+}: {
+  service: MarketplaceService;
+  pending: boolean;
+  save: (to: Omit<Inputs["marketplace.backup_config"], "service">) => void;
+}) {
+  const storage = useOperation("storage.show", {});
+  // Neither form before it is known whether there are two: the second would move down as the first came.
+  if (!storage.data && !storage.error) {
+    return (
+      <p aria-busy="true" className="text-sm text-muted-foreground">
+        Loading the team&apos;s bucket…
+      </p>
+    );
+  }
+  const teams = storage.data?.bucket?.bucket;
+  function submit(event: FormEvent<HTMLFormElement>, own: boolean) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const text = (name: string) => String(form.get(name) ?? "");
-    void change(async () => {
-      await call("marketplace.backup_config", {
-        service: service.name,
-        endpoint: text("endpoint"),
-        region: text("region"),
-        bucket: text("bucket"),
-        access_key: text("access_key"),
-        secret: text("secret"),
-        prefix: text("prefix") || undefined,
-        schedule: text("schedule") || undefined,
-      });
-      return `Backups of ${service.name} go to ${text("bucket")}.`;
+    const schedule = text(form, "schedule") || undefined;
+    if (own) return save({ own_bucket: true, schedule });
+    save({
+      endpoint: text(form, "endpoint"),
+      region: text(form, "region"),
+      bucket: text(form, "bucket"),
+      access_key: text(form, "access_key"),
+      secret: text(form, "secret"),
+      prefix: text(form, "prefix") || undefined,
+      schedule,
     });
   }
-  const kept = service.has_backup_config;
-  const words = kept ? "Change bucket" : "Choose a bucket";
+  const copied = `Everything ${service.name} holds is copied to this bucket with each backup.`;
+  const schedule = (label: string) => <TextField name="schedule" label={label} autoComplete="off" spellCheck={false} />;
   return (
-    <Setting
-      label="Backup bucket"
-      state={
-        <div className="grid gap-2">
-          {kept ? "A bucket you chose" : "None chosen, so nothing is backed up"}
-          {said}
-        </div>
-      }
-      change={{ words, name: `${words} for ${service.name}` }}
-    >
-      <form onSubmit={save} aria-label={`Where ${service.name} is backed up`} className="grid gap-3 sm:grid-cols-2">
+    <div className="grid gap-5">
+      {storage.error ? <NotRead read={storage} what="the team's bucket" /> : null}
+      {teams ? (
+        <form
+          onSubmit={(event) => submit(event, true)}
+          aria-label={`Back up ${service.name} to the team's bucket`}
+          className="grid gap-3 sm:grid-cols-2"
+        >
+          <p className="text-sm text-muted-foreground sm:col-span-2">
+            <span className="font-mono text-foreground">{teams}</span>, with the key the team has for it. Whoever can
+            read that bucket can read these backups.
+          </p>
+          {schedule("Schedule (cron)")}
+          <div className="flex items-end">
+            <Button type="submit" disabled={pending} focusableWhenDisabled data-agent-confirm={copied}>
+              Use the team&apos;s bucket
+            </Button>
+          </div>
+        </form>
+      ) : null}
+      <form
+        onSubmit={(event) => submit(event, false)}
+        aria-label={`Where ${service.name} is backed up`}
+        className={cx("grid gap-3 sm:grid-cols-2", teams && "border-t border-border pt-4")}
+      >
+        {teams ? <p className="text-sm font-medium sm:col-span-2">Or another bucket</p> : null}
         <TextField name="endpoint" label="S3 endpoint" required autoComplete="off" spellCheck={false} />
         <TextField name="region" label="Region" required autoComplete="off" spellCheck={false} />
         <TextField name="bucket" label="Bucket" required autoComplete="off" spellCheck={false} />
         <TextField name="prefix" label="Prefix" autoComplete="off" spellCheck={false} />
         <TextField name="access_key" label="Access key" required autoComplete="off" spellCheck={false} />
         <TextField name="secret" label="Secret" required secret spellCheck={false} />
-        <TextField name="schedule" label="Schedule (cron)" autoComplete="off" spellCheck={false} />
+        {schedule(teams ? "Its schedule (cron)" : "Schedule (cron)")}
         <div className="flex items-end">
-          <Button
-            type="submit"
-            disabled={pending}
-            focusableWhenDisabled
-            data-agent-confirm={`Everything ${service.name} holds is copied to this bucket with each backup.`}
-          >
+          <Button type="submit" disabled={pending} focusableWhenDisabled data-agent-confirm={copied}>
             Save
           </Button>
         </div>
       </form>
+    </div>
+  );
+}
+
+function BackupBucket({ service, onChanged }: { service: MarketplaceService; onChanged: () => void }) {
+  const { said, pending, change } = useChange(onChanged);
+  const words = service.has_backup_config ? "Change bucket" : "Choose a bucket";
+  return (
+    <Setting
+      label="Backup bucket"
+      state={
+        <div className="grid gap-2">
+          {backedUpTo(service)}
+          {said}
+        </div>
+      }
+      change={{ words, name: `${words} for ${service.name}` }}
+    >
+      <BackupForms
+        service={service}
+        pending={pending}
+        save={(to) =>
+          void change(async () => {
+            const kept = await call("marketplace.backup_config", { service: service.name, ...to });
+            return `Backups of ${service.name} go to ${kept.backup_bucket ?? "that bucket"}.`;
+          })
+        }
+      />
     </Setting>
   );
 }

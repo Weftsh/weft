@@ -1,7 +1,8 @@
 //! The kinds of sealed value kept with marketplace services, for the `SealedValues` contract (`crate::sealed_kinds`).
 
 use weft_domain::marketplace::{
-    MarketplaceBackupConfig, MarketplaceName, MarketplaceService, ServiceChange, ServiceStatus, TemplateId,
+    BackupKey, MarketplaceBackupConfig, MarketplaceName, MarketplaceService, ServiceChange, ServiceStatus,
+    TemplateId,
 };
 use weft_domain::{BucketPlace, ServerId, ServiceId, Timestamp};
 use weft_ports::{Deletes, MarketplaceStore, SealedKind, SealedValues};
@@ -86,7 +87,31 @@ impl<S: MarketplaceStore + SealedValues> Kind for BackupSecrets<'_, S> {
         self.0
     }
 
+    /// Beside a service backed up to its team's own bucket, which keeps no key here: it is on no page, and stops none.
     async fn put(&self, n: u8, sealed: &[u8]) {
+        let own = BackupKey::Own { access_key: format!("AKIA{n}"), sealed_secret: sealed.to_vec() };
+        for (n, key) in [(0, BackupKey::Teams), (n, own)] {
+            self.point(n, key).await;
+        }
+    }
+
+    async fn read(&self, n: u8) -> Option<(Vec<u8>, String)> {
+        let held = self.0.backup_config(&team(1), &service(n)).await.unwrap()?;
+        let shown = format!("{held:?}");
+        let BackupKey::Own { access_key, sealed_secret } = held.key else {
+            panic!("a key of its own: {shown}")
+        };
+        Some((sealed_secret, format!("{shown} {access_key}")))
+    }
+
+    async fn remove(&self, n: u8) {
+        self.0.clear_backup_config(&team(1), &service(n)).await.unwrap();
+    }
+}
+
+impl<S: MarketplaceStore> BackupSecrets<'_, S> {
+    /// Has service `n`, made if it is not there, backed up to a bucket that `key` opens.
+    async fn point(&self, n: u8, key: BackupKey) {
         if self.0.find(&team(1), &service_name(n)).await.unwrap().is_none() {
             keep_service(self.0, n, b"password").await;
         }
@@ -97,21 +122,10 @@ impl<S: MarketplaceStore + SealedValues> Kind for BackupSecrets<'_, S> {
             service: service(n),
             team: team(1),
             place,
-            access_key: format!("AKIA{n}"),
-            sealed_secret: sealed.to_vec(),
+            key,
             schedule: None,
             connected_at: Timestamp::from_millis(1_000),
         };
         self.0.set_backup_config(config).await.unwrap();
-    }
-
-    async fn read(&self, n: u8) -> Option<(Vec<u8>, String)> {
-        let mut held = self.0.backup_config(&team(1), &service(n)).await.unwrap()?;
-        let sealed = std::mem::take(&mut held.sealed_secret);
-        Some((sealed, format!("{held:?} {}", held.access_key)))
-    }
-
-    async fn remove(&self, n: u8) {
-        self.0.clear_backup_config(&team(1), &service(n)).await.unwrap();
     }
 }

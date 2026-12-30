@@ -170,7 +170,8 @@ async fn backup_secrets(
 ) -> Result<Vec<SealedValue>, SealedStoreError> {
     let rows: Vec<BackupRow> = sqlx::query_as(
         "SELECT service, team, endpoint, region, bucket, prefix, access_key, sealed_secret \
-         FROM marketplace_backup_config WHERE $1::text IS NULL OR service > $1 ORDER BY service LIMIT $2",
+         FROM marketplace_backup_config WHERE NOT own_bucket AND ($1::text IS NULL OR service > $1) \
+         ORDER BY service LIMIT $2",
     )
     .bind(after)
     .bind(limit(n))

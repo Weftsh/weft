@@ -29,6 +29,10 @@ export interface MarketplaceService {
   readonly port: number | null;
   readonly projects: readonly string[];
   readonly has_backup_config: boolean;
+  /** The bucket its backups go to. */
+  readonly backup_bucket?: string;
+  /** Whether that is the team's own bucket, opened with the key the team has for it. */
+  readonly own_bucket?: boolean;
   readonly detail: string | null;
 }
 

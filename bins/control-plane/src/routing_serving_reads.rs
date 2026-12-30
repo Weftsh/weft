@@ -2,6 +2,7 @@
 //! is in the one statement of `routing_reads.rs`.
 
 use weft_adapter_postgres::{RoutingPlaces, RoutingServices, RoutingServing};
+use weft_domain::marketplace::BackupKey;
 use weft_domain::{ProjectId, TeamId, Timestamp};
 use weft_ports::{AppStateStore, DeploymentStore, GoneServices, MarketplaceStore, PublishedNameStore};
 
@@ -50,7 +51,13 @@ async fn services(
         service.sealed_password.clear();
         if service.work.is_some() {
             let config = state.marketplace.backup_config(team, &service.id).await.map_err(said)?;
-            buckets.extend(config.map(|config| (service.id.clone(), config.connected_at)));
+            let Some(config) = config else { continue };
+            let teams = match config.key {
+                BackupKey::Teams => state.storage(team).connection().await.map_err(said)?,
+                BackupKey::Own { .. } => None,
+            };
+            let teams = teams.map(|connected| connected.connected_at);
+            buckets.push((service.id.clone(), config.connected_at, teams));
         }
     }
     buckets.sort();

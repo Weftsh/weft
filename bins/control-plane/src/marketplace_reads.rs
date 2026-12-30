@@ -47,7 +47,7 @@ impl ReadMarketplace for InMemory {
         Ok(MarketplaceList {
             services: services.into_iter().map(Into::into).collect(),
             projects: state.projects.list(team).await.map_err(said)?,
-            backed: state.marketplace.backup_configured_ids(team).await.map_err(said)?,
+            backed: state.marketplace.backups_to(team).await.map_err(said)?,
             called: servers.into_iter().map(|server| (server.id, server.last_seen)).collect(),
         })
     }

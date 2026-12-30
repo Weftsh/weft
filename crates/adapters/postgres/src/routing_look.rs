@@ -166,7 +166,8 @@ macro_rules! serving {
             ),
             ", ",
             gathered!(
-                "service, connected_at",
+                "service, connected_at, CASE WHEN own_bucket THEN (SELECT s.connected_at FROM storage_connections s \
+                 WHERE team = $1) END",
                 "marketplace_backup_config WHERE team = $1 AND service = ANY (ARRAY(\
                  SELECT id FROM marketplace_services WHERE team = $1 AND work IS NOT NULL))",
                 "service COLLATE \"C\""

@@ -183,6 +183,7 @@ fn unlinks_and_deletes_a_service_whose_password_does_not_open() {
         projects: &world.projects,
         env: &world.env,
         servers: &world.servers,
+        storage: &world.storage,
         sealer: &OpensNothing,
         clock: &world.clock,
         ids: &world.ids,

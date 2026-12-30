@@ -5,6 +5,7 @@ use weft_ports::{ActivityStore, MarketplaceStore};
 use weft_testkit::block_on;
 
 use super::super::ConfigureBackup;
+use super::backups::bucket;
 use super::{World, team};
 
 const NAMES: [&str; 2] = ["cache", "shop-db"];
@@ -15,15 +16,7 @@ fn world() -> World {
     world.buckets.make("backups", "AKIAEXAMPLE", "secret-key-value");
     for name in NAMES {
         world.seed_neon_service(name);
-        let hourly = ConfigureBackup {
-            endpoint: "https://s3.example.com".into(),
-            region: "auto".into(),
-            bucket: "backups".into(),
-            prefix: None,
-            access_key: "AKIAEXAMPLE".into(),
-            secret: "secret-key-value".into(),
-            schedule: Some("0 * * * *".into()),
-        };
+        let hourly = ConfigureBackup { schedule: Some("0 * * * *".into()), ..bucket("backups") };
         block_on(world.marketplace().configure_backup(&world.buckets, &team(), name, hourly)).unwrap();
     }
     world

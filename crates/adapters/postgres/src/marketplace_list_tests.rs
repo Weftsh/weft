@@ -65,7 +65,7 @@ async fn one_by_one(stores: &PgStores, team: &TeamId, now: Timestamp) -> Marketp
     MarketplaceList {
         services: stores.of_team(team).await.unwrap().into_iter().map(settled).collect(),
         projects: ProjectStore::list(stores, team).await.unwrap(),
-        backed: stores.backup_configured_ids(team).await.unwrap(),
+        backed: stores.backups_to(team).await.unwrap(),
         called: ServerStore::list(stores, team)
             .await
             .unwrap()
@@ -84,7 +84,7 @@ fn reads_what_each_table_s_own_read_does_for_one_team_alone() {
             let shown: Vec<_> = list
                 .services
                 .iter()
-                .map(|s| (s.name.as_str(), s.status.as_str(), s.links.len(), list.backed.contains(&s.id)))
+                .map(|s| (s.name.as_str(), s.status.as_str(), s.links.len(), list.backed.contains_key(&s.id)))
                 .collect();
             let expected = [
                 ("busy", "backing_up", 0, false),

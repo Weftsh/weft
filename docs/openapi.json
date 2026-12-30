@@ -2699,6 +2699,13 @@
       "MarketplaceServiceView": {
         "description": "A provisioned service as shown.",
         "properties": {
+          "backup_bucket": {
+            "description": "The bucket its backups go to.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "detail": {
             "type": [
               "string",
@@ -2713,6 +2720,10 @@
           },
           "name": {
             "type": "string"
+          },
+          "own_bucket": {
+            "description": "Whether that is the team's own bucket, opened with the key the team has for it.",
+            "type": "boolean"
           },
           "port": {
             "format": "int32",
@@ -8357,8 +8368,12 @@
                     "type": "string"
                   },
                   "endpoint": {
-                    "description": "S3 endpoint URL",
+                    "description": "S3 endpoint URL; needed without own_bucket, as are region, bucket, access_key and secret",
                     "type": "string"
+                  },
+                  "own_bucket": {
+                    "description": "Use the bucket the team has connected, with its key: whoever can read it can read the backups. Give no endpoint, region, bucket, prefix or key with it",
+                    "type": "boolean"
                   },
                   "prefix": {
                     "description": "Optional object prefix",
@@ -8377,18 +8392,12 @@
                     "type": "string"
                   }
                 },
-                "required": [
-                  "endpoint",
-                  "region",
-                  "bucket",
-                  "access_key",
-                  "secret"
-                ],
+                "required": [],
                 "type": "object"
               }
             }
           },
-          "required": true
+          "required": false
         },
         "responses": {
           "200": {
@@ -8412,7 +8421,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Configure BYO-S3 backup credentials for a stateful marketplace service (Coming soon: nothing can be provisioned yet)",
+        "summary": "Say where a stateful marketplace service is backed up to: the team's own bucket, or another with its key (Coming soon: nothing can be provisioned yet)",
         "tags": [
           "marketplace"
         ],

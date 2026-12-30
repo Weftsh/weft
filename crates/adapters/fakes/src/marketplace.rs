@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use weft_domain::marketplace::{
-    BackupRecord, MAX_BACKUPS_KEPT, MAX_FAILURES_KEPT, MAX_SERVICES, MarketplaceBackupConfig,
+    BackupRecord, BackupsTo, MAX_BACKUPS_KEPT, MAX_FAILURES_KEPT, MAX_SERVICES, MarketplaceBackupConfig,
     MarketplaceLink, MarketplaceName, MarketplaceService, NewWork, RecordEnd, ServiceChange, TemplateId,
     WorkEnd, next_due, to_forget,
 };
@@ -252,14 +252,14 @@ impl MarketplaceStore for MemoryMarketplace {
         Ok(lock(&self.backup_configs).get(service).filter(|config| config.team == *team).cloned())
     }
 
-    async fn backup_configured_ids(
+    async fn backups_to(
         &self,
         team: &TeamId,
-    ) -> Result<BTreeSet<ServiceId>, MarketplaceStoreError> {
+    ) -> Result<BTreeMap<ServiceId, BackupsTo>, MarketplaceStoreError> {
         Ok(lock(&self.backup_configs)
             .values()
             .filter(|c| &c.team == team)
-            .map(|c| c.service.clone())
+            .map(|c| (c.service.clone(), c.into()))
             .collect())
     }
 

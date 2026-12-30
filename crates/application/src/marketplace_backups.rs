@@ -4,17 +4,19 @@
 use std::fmt;
 
 use weft_domain::marketplace::{
-    BackupRecord, BackupState, Dump, MarketplaceBackupConfig, MarketplaceName, MarketplaceService, NewWork,
-    Pattern, RestoreBy, ServiceStatus, ServiceTemplate, ServiceWork, WorkEnd, catalog_entry,
+    BackupKey, BackupRecord, BackupState, Dump, MarketplaceBackupConfig, MarketplaceName, MarketplaceService,
+    NewWork, Pattern, RestoreBy, ServiceStatus, ServiceTemplate, ServiceWork, WorkEnd, catalog_entry,
+    same_bucket,
 };
 use weft_domain::{BackupId, BucketPlace, ServiceWorkId, TeamId, Timestamp};
 use weft_ports::{
     Clock, EnvStore, Finished, Ids, MarketplaceStore, MoveStore, ProjectStore, Sealer, ServerStore,
-    SpreadStore, Tokens,
+    SpreadStore, StorageStore, Tokens,
 };
 
 use super::marketplace_deleting::did_not_fail_to_start;
 use super::{Marketplace, MarketplaceError, backup_secret_context, not_now, unavailable};
+use crate::storage::secret_context;
 
 /// The backup or restore in hand, as the service's server is to run it: with its bucket's key opened.
 #[derive(Clone, PartialEq, Eq)]
@@ -44,12 +46,21 @@ impl fmt::Debug for WorkToRun {
     }
 }
 
-impl<M, P, E, S, X, C, I, T> Marketplace<'_, M, P, E, S, X, C, I, T>
+/// A service's bucket, and the key that opens it now, its secret sealed to `context`.
+pub(super) struct SealedBucket {
+    place: BucketPlace,
+    access_key: String,
+    sealed_secret: Vec<u8>,
+    context: String,
+}
+
+impl<M, P, E, S, B, X, C, I, T> Marketplace<'_, M, P, E, S, B, X, C, I, T>
 where
     M: MarketplaceStore,
     P: ProjectStore,
     E: EnvStore,
     S: ServerStore + MoveStore + SpreadStore,
+    B: StorageStore,
     X: Sealer + ?Sized,
     C: Clock + ?Sized,
     I: Ids + ?Sized,
@@ -58,9 +69,9 @@ where
     pub async fn backup(&self, team: &TeamId, name: &str) -> Result<BackupRecord, MarketplaceError> {
         let service = self.require(team, name).await?;
         did_not_fail_to_start(&service)?;
-        let config = self.backed_up(team, &service, |template| template.backup.byo_s3).await?;
+        let place = self.backed_up(team, &service, |template| template.backup.byo_s3).await?;
         let id = BackupId::parse(&self.ids.next("bak")).map_err(unavailable)?;
-        let record = service.new_backup(id, config.place, self.clock.now());
+        let record = service.new_backup(id, place, self.clock.now());
         self.begin(team, &service.name, NewWork::Backup(Box::new(record.clone()))).await?;
         Ok(record)
     }
@@ -75,7 +86,7 @@ where
     ) -> Result<BackupRecord, MarketplaceError> {
         let service = self.require(team, name).await?;
         did_not_fail_to_start(&service)?;
-        let config = self.backed_up(team, &service, |template| template.backup.restore).await?;
+        let place = self.backed_up(team, &service, |template| template.backup.restore).await?;
         let none = || MarketplaceError::NoBackupRecord(backup.to_owned());
         let id = BackupId::parse(backup).map_err(|_| none())?;
         let record = self.services.find_backup(team, &id).await?.ok_or_else(none)?;
@@ -84,7 +95,7 @@ where
             return Err(MarketplaceError::BackupOfAnother { backup, of });
         }
         record
-            .restores_into(&service.template, &config.place)
+            .restores_into(&service.template, &place)
             .map_err(|why| MarketplaceError::CannotRestore { backup: backup.to_owned(), why })?;
         self.begin(team, &service.name, NewWork::Restore(id)).await?;
         Ok(record)
@@ -121,31 +132,54 @@ where
         begun.ok_or_else(|| MarketplaceError::NoService(name.to_string()))
     }
 
-    /// Where the service's backups go, for a template that `can` and a service that was given a bucket.
+    /// Where the service's backups go, for a template that `can` and a service that was given a bucket it still has.
     async fn backed_up(
         &self,
         team: &TeamId,
         service: &MarketplaceService,
         can: impl Fn(&ServiceTemplate) -> bool,
-    ) -> Result<MarketplaceBackupConfig, MarketplaceError> {
+    ) -> Result<BucketPlace, MarketplaceError> {
         let template = catalog_entry(&service.template)
             .ok_or_else(|| MarketplaceError::UnknownTemplate(service.template.to_string()))?;
         if !can(template) {
             return Err(MarketplaceError::NoBackup(service.template.to_string()));
         }
         let config = self.services.backup_config(team, &service.id).await?;
-        config.ok_or_else(|| MarketplaceError::BackupNotConfigured(service.name.to_string()))
+        let config = config.ok_or_else(|| MarketplaceError::BackupNotConfigured(service.name.to_string()))?;
+        Ok(self.bucket_of(config).await?.place)
     }
 }
 
-impl<M, P, E, S, X, C, I, T> Marketplace<'_, M, P, E, S, X, C, I, T>
+impl<M, P, E, S, B, X, C, I, T> Marketplace<'_, M, P, E, S, B, X, C, I, T>
 where
     M: MarketplaceStore,
+    B: StorageStore,
     X: Sealer + ?Sized,
     C: Clock + ?Sized,
     I: ?Sized,
     T: ?Sized,
 {
+    /// The bucket `config` names with its key as it is now. The team's key is read where the team keeps it, so one it
+    /// changed is the one used next; and where the team has another bucket by now, or none, there is nothing to open:
+    /// what was to go to the one never goes to the other.
+    pub(super) async fn bucket_of(
+        &self,
+        config: MarketplaceBackupConfig,
+    ) -> Result<SealedBucket, MarketplaceError> {
+        let MarketplaceBackupConfig { service, team, place, key, .. } = config;
+        if let BackupKey::Own { access_key, sealed_secret } = key {
+            let context = backup_secret_context(&service, &team, &place, &access_key);
+            return Ok(SealedBucket { place, access_key, sealed_secret, context });
+        }
+        let its = self.storage.connection(&team).await.map_err(unavailable)?;
+        let Some(its) = its.filter(|its| same_bucket(&its.place, &place)) else {
+            return Err(MarketplaceError::BucketChanged(place));
+        };
+        let context = secret_context(&team, &its.place, &its.access_key);
+        let (access_key, sealed_secret) = (its.access_key, its.sealed_secret);
+        Ok(SealedBucket { place: its.place, access_key, sealed_secret, context })
+    }
+
     /// How a backup or a restore ended, with what that leaves; `None` when that one is over already, and this
     /// changes nothing.
     pub async fn work_ended(
@@ -173,8 +207,14 @@ where
             records.extend(self.services.backups_of_deleted(team, &service.template).await?);
         }
         let record = records.into_iter().find(|record| record.id == work.backup);
-        let config = self.services.backup_config(team, &service.id).await?;
-        match self.handed_out(service, work, record, config) {
+        let bucket = match self.services.backup_config(team, &service.id).await? {
+            Some(config) => match self.bucket_of(config).await {
+                Err(changed @ MarketplaceError::BucketChanged(_)) => Err(changed.to_string()),
+                bucket => Ok(bucket?),
+            },
+            None => Err("the service has no bucket for its backups any more".to_owned()),
+        };
+        match bucket.and_then(|bucket| self.handed_out(service, work, record, bucket)) {
             Ok(work) => Ok(Some(work)),
             Err(why) => {
                 self.work_ended(team, service.name.as_str(), &work.id, WorkEnd::Failed(why)).await?;
@@ -190,23 +230,21 @@ where
         service: &MarketplaceService,
         work: &ServiceWork,
         record: Option<BackupRecord>,
-        config: Option<MarketplaceBackupConfig>,
+        bucket: SealedBucket,
     ) -> Result<WorkToRun, String> {
         let (backup, restoring) = (&work.backup, service.status == ServiceStatus::Restoring);
         let command =
             command(service, restoring).ok_or("Weft's catalog does not say how this service does it")?;
-        let config = config.ok_or("the service has no bucket for its backups any more")?;
         let record = record.ok_or_else(|| {
             format!("the record of the backup {backup} is gone, or does not say its size and SHA-256")
         })?;
         if restoring {
-            let can = record.restores_into(&service.template, &config.place);
+            let can = record.restores_into(&service.template, &bucket.place);
             can.map_err(|why| format!("the backup {backup} cannot be restored: {why}"))?;
-        } else if !record.is_in(&config.place) {
+        } else if !record.is_in(&bucket.place) {
             return Err("the service's backups go to another bucket since it began".to_owned());
         }
-        let context = backup_secret_context(&service.id, &service.team, &config.place, &config.access_key);
-        let opened = self.sealer.open(&config.sealed_secret, &context);
+        let opened = self.sealer.open(&bucket.sealed_secret, &bucket.context);
         let secret = opened
             .map_err(|_| "the key of its bucket no longer opens: configure the service's backup again")?;
         Ok(WorkToRun {
@@ -218,8 +256,8 @@ where
             },
             command,
             object: record.object_key,
-            place: config.place,
-            access_key: config.access_key,
+            place: bucket.place,
+            access_key: bucket.access_key,
             secret,
         })
     }

@@ -85,14 +85,34 @@ pub fn to_forget(newest_first: &[BackupRecord], dumps: usize, failures: usize) -
         .collect()
 }
 
-/// BYO-S3 credentials for one service's backups: sealed at rest, never logged.
+/// What opens the bucket of a service's backups.
+#[derive(Clone, PartialEq, Eq)]
+pub enum BackupKey {
+    /// A key of its own, its secret sealed at rest and never logged.
+    Own { access_key: String, sealed_secret: Vec<u8> },
+    /// The one the team has for its own bucket. It is read there each time, and no copy is kept with the service.
+    Teams,
+}
+
+/// Whose it is, and nothing of it.
+impl fmt::Debug for BackupKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Own { .. } => "Own",
+            Self::Teams => "Teams",
+        })
+    }
+}
+
+/// Where one service's backups go, and what opens it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct MarketplaceBackupConfig {
     pub service: ServiceId,
     pub team: TeamId,
+    /// The team's bucket as it was when the service was pointed there, for one that goes by the team's key: the team may
+    /// have another since.
     pub place: BucketPlace,
-    pub access_key: String,
-    pub sealed_secret: Vec<u8>,
+    pub key: BackupKey,
     /// When it is backed up by itself; `None` means on demand only.
     pub schedule: Option<CronSchedule>,
     pub connected_at: Timestamp,
@@ -104,10 +124,30 @@ impl fmt::Debug for MarketplaceBackupConfig {
             .field("service", &self.service)
             .field("team", &self.team)
             .field("place", &self.place)
+            .field("key", &self.key)
             .field("schedule", &self.schedule)
             .field("connected_at", &self.connected_at)
             .finish_non_exhaustive()
     }
+}
+
+/// Where a service's backups go, as it is shown: with no key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BackupsTo {
+    pub bucket: String,
+    /// Whether that is the team's own bucket, opened with the team's key.
+    pub own_bucket: bool,
+}
+
+impl From<&MarketplaceBackupConfig> for BackupsTo {
+    fn from(config: &MarketplaceBackupConfig) -> Self {
+        Self { bucket: config.place.bucket.clone(), own_bucket: config.key == BackupKey::Teams }
+    }
+}
+
+/// Whether two places are one bucket, whatever region either of them says.
+pub fn same_bucket(one: &BucketPlace, other: &BucketPlace) -> bool {
+    (&one.endpoint, &one.bucket, &one.prefix) == (&other.endpoint, &other.bucket, &other.prefix)
 }
 
 /// One backup of a service: the object it is in the team's bucket, and what it was of. It outlives the service, whose dump
@@ -146,8 +186,7 @@ pub enum CannotRestore {
 impl BackupRecord {
     /// Whether `place` is the bucket it was made to, whatever region either of them says.
     pub fn is_in(&self, place: &BucketPlace) -> bool {
-        let of = |place: &BucketPlace| (place.endpoint.clone(), place.bucket.clone(), place.prefix.clone());
-        of(&self.place) == of(place)
+        same_bucket(&self.place, place)
     }
 
     /// Whether it can be restored into a service of `template` whose backups go to `place`, with the key for that bucket

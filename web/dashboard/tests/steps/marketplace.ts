@@ -88,6 +88,9 @@ Then("the marketplace page fits desktop and phone widths", async ({ page }) => {
 // The API's answers for one running service, as nothing in the catalog can be installed yet: what the page does with
 // them is what these steps hold.
 let backups: { id: string; status: string }[] = [];
+/** The team's bucket, and what the control plane was last asked to back a service up to. */
+let connected: string | undefined;
+let sent: unknown;
 
 async function runningService(page: Page, name: string, projects: readonly string[]) {
   backups = [];
@@ -100,8 +103,16 @@ async function runningService(page: Page, name: string, projects: readonly strin
     port: 5432,
     projects,
     has_backup_config: true,
+    backup_bucket: "dumps",
+    own_bucket: false,
     detail: null,
   };
+  sent = undefined;
+  await page.route(`**/v1/marketplace/services/${name}/backup`, (route) => {
+    sent = route.request().postDataJSON();
+    Object.assign(service, { backup_bucket: connected, own_bucket: true });
+    return route.fulfill({ json: service });
+  });
   const kept = (backup: { id: string; status: string }) => ({
     ...backup,
     service: service.id,
@@ -170,4 +181,59 @@ Then("{string} can be restored from its newest backup", async ({ page }, name: s
 
 Then("the form for where {string} is backed up is open", async ({ page }, name: string) => {
   await expect(page.getByRole("form", { name: `Where ${name} is backed up` })).toBeVisible();
+});
+
+async function teamsBucket(page: Page, bucket?: string) {
+  connected = bucket;
+  const at = {
+    endpoint: "https://s3.example.com",
+    region: "auto",
+    prefix: "weft",
+    access_key_id: "AKIA",
+    connected_at: 1,
+  };
+  await page.route("**/v1/storage", (route) =>
+    route.fulfill({ json: { bucket: bucket ? { ...at, bucket } : null, degraded: [] } }),
+  );
+}
+
+Given("the team has connected the bucket {string}", async ({ page }, bucket: string) => {
+  await teamsBucket(page, bucket);
+});
+
+Given("the team has connected no bucket", async ({ page }) => {
+  await teamsBucket(page);
+});
+
+const teamsForm = (page: Page, name: string) =>
+  page.getByRole("form", { name: `Back up ${name} to the team's bucket` });
+
+Then("{string} is backed up to {string}", async ({ page }, name: string, where: string) => {
+  const row = serviceCard(page, name).getByRole("listitem", { name: "Backup bucket" });
+  await expect(row).toContainText(where);
+});
+
+Then(
+  "the team's bucket {string} is offered for {string} before the form for another",
+  async ({ page }, bucket: string, name: string) => {
+    await expect(teamsForm(page, name)).toContainText(bucket);
+    await expect(teamsForm(page, name)).toContainText("Whoever can read that bucket can read these backups.");
+    const row = serviceCard(page, name).getByRole("listitem", { name: "Backup bucket" });
+    const forms = row.getByRole("form");
+    await expect(forms).toHaveCount(2);
+    await expect(forms.first()).toHaveAccessibleName(`Back up ${name} to the team's bucket`);
+  },
+);
+
+Then("the team's bucket is not offered for {string}", async ({ page }, name: string) => {
+  await expect(teamsForm(page, name)).toHaveCount(0);
+});
+
+When("I have {string} backed up to the team's bucket at {string}", async ({ page }, name: string, at: string) => {
+  await teamsForm(page, name).getByLabel("Schedule (cron)").fill(at);
+  await teamsForm(page, name).getByRole("button", { name: "Use the team's bucket" }).click();
+});
+
+Then("the control plane is asked for the team's own bucket at {string}, and is sent no key", ({}, at: string) => {
+  expect(sent).toEqual({ own_bucket: true, schedule: at });
 });

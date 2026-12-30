@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use weft_domain::marketplace::MarketplaceBackupConfig;
+use weft_domain::marketplace::{BackupKey, MarketplaceBackupConfig};
 use weft_domain::{BucketPlace, EnvTarget, TeamId, Timestamp};
 use weft_ports::{MarketplaceStore, NewLink};
 use weft_testkit::marketplace_store::service;
@@ -32,8 +32,10 @@ pub(super) async fn with_services(state: &AppState<Postgres>, size: usize) {
                 service: made.id,
                 team: team.clone(),
                 place: BucketPlace::parse("https://s3.example.com", "auto", "backups", None).unwrap(),
-                access_key: "AKIAEXAMPLE".to_owned(),
-                sealed_secret: b"sealed".to_vec(),
+                key: BackupKey::Own {
+                    access_key: "AKIAEXAMPLE".to_owned(),
+                    sealed_secret: b"sealed".to_vec(),
+                },
                 schedule: None,
                 connected_at: Timestamp::from_millis(1),
             };
@@ -42,7 +44,7 @@ pub(super) async fn with_services(state: &AppState<Postgres>, size: usize) {
         let made = services.of_team(&team).await.unwrap();
         let linked: BTreeSet<_> =
             made.iter().flat_map(|made| &made.links).map(|link| &link.project).collect();
-        let backed = services.backup_configured_ids(&team).await.unwrap();
+        let backed = services.backups_to(&team).await.unwrap();
         assert_eq!((made.len(), linked.len(), backed.len()), (size, size, size));
     }
 }

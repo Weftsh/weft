@@ -3,16 +3,16 @@
 use std::collections::BTreeMap;
 
 use weft_domain::marketplace::{
-    MarketplaceBackupConfig, MarketplaceName, MarketplaceService, ServiceChange, ServiceStatus,
+    BackupKey, MarketplaceBackupConfig, MarketplaceName, MarketplaceService, ServiceChange, ServiceStatus,
     ServiceTemplate, TemplateId, catalog_entries, catalog_entry,
 };
-use weft_domain::{BucketPlace, CronSchedule, ProjectSlug, ServerId, ServiceId, TeamId, check_bucket_keys};
+use weft_domain::{BucketPlace, CronSchedule, ProjectSlug, ServerId, ServiceId, TeamId};
 use weft_ports::{
     Buckets, Clock, EnvStore, Ids, MarketplaceStore, MarketplaceStoreError, MoveStore, ProjectStore, Sealer,
-    ServerStore, SpreadStore, Tokens,
+    ServerStore, SpreadStore, StorageStore, Tokens,
 };
 
-use crate::check_storage;
+use crate::{BucketAccess, Storage, check_storage};
 
 #[path = "marketplace_backups.rs"]
 mod marketplace_backups;
@@ -36,17 +36,19 @@ pub use marketplace_error::{MarketplaceError, NoLastBackup};
 pub use marketplace_placing::CannotRun;
 pub use marketplace_running::{HeardOfServices, SaidOfService, ServerServices, ServiceToRun, WordOnService};
 pub use marketplace_schedule::BackupTurn;
-pub use marketplace_types::{CatalogItem, ConfigureBackup, ShownService};
+pub use marketplace_types::{BackupBucket, CatalogItem, ConfigureBackup, GivenBucket, ShownService};
 pub use marketplace_wiring::Rewired;
 
 /// Ports the marketplace use cases need.
 #[derive(Debug)]
-pub struct Marketplace<'a, M, P, E, S, X: ?Sized, C: ?Sized, I: ?Sized, T: ?Sized> {
+pub struct Marketplace<'a, M, P, E, S, B, X: ?Sized, C: ?Sized, I: ?Sized, T: ?Sized> {
     pub services: &'a M,
     pub projects: &'a P,
     pub env: &'a E,
     /// The team's servers, and what is on them: a service goes where it has room, and is as current as its server's last call.
     pub servers: &'a S,
+    /// The team's own bucket, for the services that are backed up to it.
+    pub storage: &'a B,
     pub sealer: &'a X,
     pub clock: &'a C,
     pub ids: &'a I,
@@ -55,15 +57,16 @@ pub struct Marketplace<'a, M, P, E, S, X: ?Sized, C: ?Sized, I: ?Sized, T: ?Size
 }
 
 /// Marketplace wired with the platform's sealer, clock, ids and tokens (control plane and tests).
-pub type TeamMarketplace<'a, M, P, E, S> =
-    Marketplace<'a, M, P, E, S, dyn Sealer, dyn Clock, dyn Ids, dyn Tokens>;
+pub type TeamMarketplace<'a, M, P, E, S, B> =
+    Marketplace<'a, M, P, E, S, B, dyn Sealer, dyn Clock, dyn Ids, dyn Tokens>;
 
-impl<M, P, E, S, X, C, I, T> Marketplace<'_, M, P, E, S, X, C, I, T>
+impl<M, P, E, S, B, X, C, I, T> Marketplace<'_, M, P, E, S, B, X, C, I, T>
 where
     M: MarketplaceStore,
     P: ProjectStore,
     E: EnvStore,
     S: ServerStore + MoveStore + SpreadStore,
+    B: StorageStore,
     X: Sealer + ?Sized,
     C: Clock + ?Sized,
     I: Ids + ?Sized,
@@ -126,8 +129,9 @@ where
         })
     }
 
-    /// Checks the bucket with the key it was given, as a team's own is (decision 0046), and has the service's backups go
-    /// there. A check that fails keeps nothing, and says which permission the key lacks.
+    /// Checks the bucket with the key that opens it, as a team's own is (decision 0046), and has the service's backups go
+    /// there. A check that fails keeps nothing, and says which permission the key lacks. Of the team's own bucket only the
+    /// place is kept, never its key.
     pub async fn configure_backup(
         &self,
         buckets: &impl Buckets,
@@ -141,24 +145,31 @@ where
         if !entry.backup.byo_s3 {
             return Err(MarketplaceError::NoBackup(service.template.to_string()));
         }
-        check_bucket_keys(&input.access_key, &input.secret)?;
-        let place =
-            BucketPlace::parse(&input.endpoint, &input.region, &input.bucket, input.prefix.as_deref())?;
+        let teams = matches!(input.bucket, BackupBucket::Teams);
+        let BucketAccess { place, access_key, secret } = match input.bucket {
+            BackupBucket::Teams => {
+                let its = Storage { team, store: self.storage, sealer: self.sealer, clock: self.clock };
+                its.access().await?.ok_or(MarketplaceError::NoTeamBucket)?
+            }
+            BackupBucket::Given(given) => given.access()?,
+        };
         let schedule = input.schedule.as_deref().map(str::trim).filter(|schedule| !schedule.is_empty());
         let schedule = schedule.map(CronSchedule::parse).transpose()?;
-        let (access_key, secret) = (input.access_key.trim(), input.secret.trim());
         let bucket =
-            buckets.open(team, &place, access_key, secret).map_err(MarketplaceError::Unaddressable)?;
+            buckets.open(team, &place, &access_key, &secret).map_err(MarketplaceError::Unaddressable)?;
         check_storage(&bucket, self.clock).await?;
-        let context = backup_secret_context(&service.id, team, &place, access_key);
-        let sealed_secret = self.sealer.seal(secret, &context);
+        let key = if teams {
+            BackupKey::Teams
+        } else {
+            let context = backup_secret_context(&service.id, team, &place, &access_key);
+            BackupKey::Own { sealed_secret: self.sealer.seal(&secret, &context), access_key }
+        };
         self.services
             .set_backup_config(MarketplaceBackupConfig {
                 service: service.id.clone(),
                 team: team.clone(),
                 place,
-                access_key: access_key.to_owned(),
-                sealed_secret,
+                key,
                 schedule,
                 connected_at: self.clock.now(),
             })

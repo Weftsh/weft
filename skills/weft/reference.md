@@ -642,7 +642,7 @@ Unlink a project and remove the env vars this service injected.
 
 ## `weft marketplace backup-config`
 
-Configure BYO-S3 backup credentials for a stateful marketplace service (Coming soon: nothing can be provisioned yet).
+Say where a stateful marketplace service is backed up to: the team's own bucket, or another with its key (Coming soon: nothing can be provisioned yet).
 
 - HTTP: `PUT /v1/marketplace/services/{service}/backup`
 - MCP tool: `configure_marketplace_backup`
@@ -651,11 +651,12 @@ Configure BYO-S3 backup credentials for a stateful marketplace service (Coming s
 | Input | | What it is |
 | --- | --- | --- |
 | `service` | required | The marketplace service's name |
-| `endpoint` | required | S3 endpoint URL |
-| `region` | required | S3 region |
-| `bucket` | required | Bucket name |
-| `access_key` | required | Access key id |
-| `secret` | required | Secret access key |
+| `own_bucket` | flag | Use the bucket the team has connected, with its key: whoever can read it can read the backups. Give no endpoint, region, bucket, prefix or key with it |
+| `endpoint` | optional | S3 endpoint URL; needed without own_bucket, as are region, bucket, access_key and secret |
+| `region` | optional | S3 region |
+| `bucket` | optional | Bucket name |
+| `access_key` | optional | Access key id |
+| `secret` | optional | Secret access key |
 | `prefix` | optional | Optional object prefix |
 | `schedule` | optional | Optional cron for scheduled backups |
 

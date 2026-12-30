@@ -2,10 +2,10 @@
 //! `crate::gathered`): its services with their links, its projects, which services have their backups set up, and when
 //! each of its servers last called.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
-use weft_domain::marketplace::{ListedService, MarketplaceService};
+use weft_domain::marketplace::{BackupsTo, ListedService, MarketplaceService};
 use weft_domain::{Project, ServerId, ServiceId, TeamId, Timestamp};
 use weft_ports::MarketplaceStoreError;
 
@@ -22,8 +22,8 @@ pub struct MarketplaceList {
     /// By name.
     pub services: Vec<ListedService>,
     pub projects: Vec<Project>,
-    /// The services whose backups go to a bucket of the team's.
-    pub backed: BTreeSet<ServiceId>,
+    /// Where the backups go of each service that has a bucket for them.
+    pub backed: BTreeMap<ServiceId, BackupsTo>,
     /// When each of the team's servers last called.
     pub called: BTreeMap<ServerId, Timestamp>,
 }
@@ -73,7 +73,7 @@ pub(crate) const LIST: &str = concat!(
     gathered_by_name!(project_columns!(), "projects WHERE team = $1", "o.name"),
     ", ",
     gathered!(
-        "service",
+        "service, bucket, own_bucket",
         concat!("marketplace_backup_config WHERE team = $1 AND ", of_its_services!()),
         "service"
     ),

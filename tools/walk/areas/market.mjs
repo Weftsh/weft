@@ -7,7 +7,7 @@
 // Covers: web/dashboard/src/{marketplace-catalog,marketplace-page,marketplace-service-card,marketplace-words}
 // Covers: web/sdk/src/{marketplace-operations,marketplace-types} web/dashboard/app/marketplace
 // Covers: bins/control-plane/src/secret_keys crates/application/src/server_removal
-import { api, area, check, done, equal, includes, lacks, quietly, repo, step, until, write } from "../lib.mjs";
+import { api, area, ask, check, done, equal, includes, lacks, quietly, repo, step, until, write } from "../lib.mjs";
 import { close, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
 import { agentWith } from "../over-mcp.mjs";
 import { database, ownControl } from "../own-control.mjs";
@@ -153,6 +153,33 @@ await step("a service says which server it runs on, and since when nothing is kn
     await psql("INSERT INTO marketplace_services (id, team, name, template, status, server, port, detail, sealed_password, created_at) VALUES ('mks_full', 'team_default', 'full', 'neon', 'stopped', 'srv_silent', 5433, 'it was filling its disk. Its data is kept.', '\\x00', 1)");
     includes((await op("marketplace show full", { code: 0 })).out, "it was filling its disk. Its data is kept.", "why it is stopped");
     for (const words of ["list", "show silent"]) includes((await op(`marketplace ${words}`, { code: 0 })).out, said, `marketplace ${words}`);
+  } finally {
+    await stop();
+    await gone();
+  }
+}, { guarded: true });
+await step("a service is backed up to the bucket its team has connected with no key given again, and not once the team has another", async () => {
+  const S3 = "http://127.0.0.1:5056";
+  const { url, psql, gone } = await database("weft_walk_market_own");
+  const { start, op } = ownControl(4799);
+  const stop = await start("market-own", { WEFT_DATABASE_URL: url, WEFT_STORAGE_PRIVATE_ENDPOINTS: "1" });
+  const connect = async (bucket) => {
+    await ask(`${S3}/${bucket}`, { method: "PUT" });
+    await op(["storage", "connect", "--endpoint", S3, "--region", "us-east-1", "--bucket", bucket, "--access-key-id", "walk-key"], { stdin: "walk-secret\n", code: 0 });
+  };
+  try {
+    // None can be made yet, so this is a row as a server that runs one would leave it.
+    await psql("INSERT INTO marketplace_services (id, team, name, template, status, port, sealed_password, created_at) VALUES ('mks_own', 'team_default', 'own-db', 'neon', 'running', 5432, '\\x00', 1)");
+    includes((await op("marketplace backup-config own-db --own-bucket", { code: 6 })).all, "connect one with `weft storage connect`", "the refusal without a bucket");
+    await connect("walk-own");
+    const set = await op("marketplace backup-config own-db --own-bucket", { code: 0 });
+    includes(set.out, "to the team's own bucket, walk-own", "what it says");
+    lacks(set.all, "walk-key", "what it says");
+    equal(await psql("SELECT own_bucket, access_key = '', length(sealed_secret) FROM marketplace_backup_config"), "t|t|0", "what is kept of the key");
+    await connect("walk-another");
+    includes((await op("marketplace backup own-db", { code: 6 })).all, "the team's bucket changed: the service's backups go to walk-own/weft", "the refusal once the team has another");
+    await op("marketplace backup-config own-db --own-bucket", { code: 0 });
+    includes((await op("marketplace backup own-db", { code: 0 })).out, "Started backup", "a backup once it is pointed there");
   } finally {
     await stop();
     await gone();

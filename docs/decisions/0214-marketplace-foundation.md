@@ -155,3 +155,16 @@ Owed by the change that runs services, and to be reviewed with it, before any st
   between is looked at again, three times at most.
 - **A service's status stays what its server last said.** While that server is offline, the API gives the time of its last
   call (`server_silent_since`) beside it, and the CLI says that nothing is known since.
+
+## Changed 30 December 2026: a service may be backed up to the team's own bucket
+
+- **The key is never copied.** Such a configuration keeps the bucket's place and that it is the team's
+  (`BackupKey::Teams`). Each backup and restore opens it with the key the team has for it then, so one the team changed is
+  the one used next. When `WEFT_SECRET_KEY` changes there is nothing of it to seal again (0176).
+- **The place is kept, so that nothing goes where nobody sent it.** Once the team has another bucket or none, by its endpoint,
+  its name or its prefix, a backup or a restore is refused, one in hand has failed, and each says that the bucket changed.
+  A person points the service at a bucket again: everything it holds goes there.
+- **Whoever can read the team's bucket can read these dumps**, each of the team's servers among them, as each has its key.
+  A service that needs them apart is given a bucket of its own. The CLI and the dashboard say so where it is chosen.
+- **A row without an access key is one that goes by the team's.** Whether it is one is computed by the database
+  (`own_bucket`), so it is right whichever release wrote the row, and the release before finds a key that does not open.
