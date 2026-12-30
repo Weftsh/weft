@@ -361,7 +361,6 @@ const STANDS: Stands = (0, false, false);
 
 #[tokio::test]
 async fn where_what_is_due_cannot_be_told_every_team_takes_its_turn_and_the_log_says_so() {
-    weft_testkit::heard_on_every_thread();
     // `team_0` has a spread that serves, and `team_1` an empty server that drains.
     let mut servers = vec![STANDS; 6];
     servers[3].1 = true;

@@ -10,7 +10,7 @@ use weft_domain::{
     AgentReport, CloudKind, EnvTarget, Found, Placement, ProjectId, ServerId, Standing, TeamId, Timestamp,
 };
 use weft_ports::{Clock, CloudStore, EdgeStore, ProviderError, ServerStore, UptimeProbe};
-use weft_testkit::{heard_on_every_thread, traced_through};
+use weft_testkit::traced_through;
 
 use super::super::servers::release;
 use super::super::tests::{State, state};
@@ -178,7 +178,6 @@ async fn a_look_at_an_address_at_rest_ends_while_someone_else_holds_the_teams_ed
 
 #[tokio::test]
 async fn a_provider_that_is_unavailable_is_asked_once_a_pass_and_the_log_names_the_team() {
-    heard_on_every_thread();
     let plane = Plane::new();
     let (team, _) = plane.team("team_a", CloudKind::Hetzner).await;
     look_once(&plane.state).await;
@@ -283,7 +282,6 @@ async fn a_retired_holder_is_replaced_on_the_same_pass_and_the_log_says_that_it_
 /// asked all the same.
 #[tokio::test]
 async fn servers_that_cannot_be_read_are_no_teams_failure_and_the_provider_is_asked_all_the_same() {
-    heard_on_every_thread();
     let plane = Plane::new();
     let kind = CloudKind::Hetzner;
     let (team, [_, next]) = plane.team("team_a", kind).await;

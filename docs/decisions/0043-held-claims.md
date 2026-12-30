@@ -87,8 +87,8 @@ the control plane to hold the claim open; how should it, with control planes sha
   - One that a job is building is not routed until a table read after the job's report.
   - An app that is to leave this server is served here as before until whoever goes over the apps comes to it: the router
     would hold its visitors from the read on, and only that stops it, for the control plane to be told (decision 0071).
-  - Held by `specs/tla/HeldClaim.tla` (`must-fail-waits`), `specs/tla/HeldRevision.tla`, and `following_tests.rs` and
-    `not_yet_tests.rs` in `bins/agent/src`.
+  - Held by `specs/tla/HeldClaim.tla` (`must-fail-waits`), `specs/tla/HeldRevision.tla`, `specs/tla/TableTag.tla` (the
+    look before a claim, #2373), and `following_tests.rs` and `not_yet_tests.rs` in `bins/agent/src`.
 
 - **What a server says of its apps goes beside its claims** (Changed 28 December 2026, #1842). The agent sent its apps'
   minutes, what they wrote to disk and what they are doing one after another and claimed only then, so a deploy right after

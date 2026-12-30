@@ -210,7 +210,6 @@ async fn says_an_app_is_not_answering_when_nothing_listens_where_it_should() {
 
 #[tokio::test]
 async fn an_app_that_did_not_answer_is_a_warning_with_the_host_and_the_app_in_fields_alone() {
-    weft_testkit::traced::heard_on_every_thread();
     let closed = weft_testkit::closed_port();
     let at = closed.address().to_string();
     let dir = data(Some(&at), None);

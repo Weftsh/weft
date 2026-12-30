@@ -94,7 +94,6 @@ fn of_a_401_or_a_403_every_operation_says_whom_to_turn_to_and_nothing_of_what_st
 /// Every call the operations make, each made again on this thread, which is the one `traced` hears.
 #[test]
 fn the_log_says_the_status_and_the_call_of_a_401_or_a_403_and_nothing_else() {
-    weft_testkit::heard_on_every_thread();
     for status in [401, 403] {
         let (base, asked) = refusing(status, BODIES[0]);
         run(every_operation(&Stripe::at(&base, KEY, PLAN)));
@@ -145,7 +144,6 @@ fn the_log_says_the_status_and_the_call_of_a_401_or_a_403_and_nothing_else() {
 /// A person has to read what is wrong with what they typed, and that is for them, not for whoever runs the control plane.
 #[test]
 fn a_400_keeps_stripes_words_and_is_no_line_in_the_log() {
-    weft_testkit::heard_on_every_thread();
     let (base, _) = refusing(400, r#"{"error": {"message": "Promotion code not found or inactive"}}"#);
     let api = Api::at(&base, KEY, PLAN);
     let (said, events) = weft_testkit::traced(|| api.call(Call::Post(&[]), "/v1/checkout/sessions", "price"));

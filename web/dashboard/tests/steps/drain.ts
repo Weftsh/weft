@@ -4,7 +4,7 @@
 
 import { createHash } from "node:crypto";
 
-import { type APIRequestContext, expect } from "@playwright/test";
+import { type APIRequestContext, expect, type Locator, type Page } from "@playwright/test";
 import type { Outputs, ServerDrained } from "@weft/sdk";
 import { createBdd, type DataTable } from "playwright-bdd";
 
@@ -109,16 +109,21 @@ Given(
   },
 );
 
+/** `said`, as it is drawn at desktop and phone widths, is these `lines` and no other. */
+export async function drawnAsLines(page: Page, said: Locator, lines: readonly string[]): Promise<void> {
+  for (const size of [DESKTOP, PHONE]) {
+    await page.setViewportSize(size);
+    // `innerText` has a line break only where the page shows one.
+    await expect.poll(async () => (await said.innerText()).split("\n"), `at ${size.width}px`).toEqual(lines);
+  }
+}
+
 Then(
   "the page says these, each on a line of its own, at desktop and phone widths:",
   async ({ page }, table: DataTable) => {
     const lines = table.raw().map(([line]) => line ?? "");
     const note = page.getByRole("status").filter({ hasText: lines[0] ?? "" });
-    for (const size of [DESKTOP, PHONE]) {
-      await page.setViewportSize(size);
-      // As it is drawn: `innerText` has a line break only where the page shows one.
-      await expect.poll(async () => (await note.innerText()).split("\n"), `at ${size.width}px`).toEqual(lines);
-    }
+    await drawnAsLines(page, note, lines);
   },
 );
 

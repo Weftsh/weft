@@ -13,7 +13,7 @@ use weft_ports::{
 };
 use weft_testkit::deployment_store::revision;
 use weft_testkit::project_store::project;
-use weft_testkit::{TracedEvent, block_on, heard_on_every_thread, traced_through};
+use weft_testkit::{TracedEvent, block_on, traced_through};
 
 use super::*;
 use crate::fixtures::{bucket_of, keeps};
@@ -163,7 +163,6 @@ impl World {
 
     /// What a pass says it could not do, in the process's log: whose, and why.
     async fn errors_of_a_pass(&self) -> Vec<(String, String)> {
-        heard_on_every_thread();
         let ((), said) = traced_through(pass(&self.state)).await;
         let field = |line: &TracedEvent, name: &str| line.fields[name].clone();
         said.iter()

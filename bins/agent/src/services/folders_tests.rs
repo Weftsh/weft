@@ -87,3 +87,16 @@ fn an_id_that_is_no_services_id_names_no_folder() {
     }
     assert!(ServiceFolder::of(data.path(), &"a".repeat(65)).is_err());
 }
+
+#[test]
+fn a_given_up_that_cannot_be_read_is_known_only_of_one_that_has_listened() {
+    let data = TempDir::new("service-folders-unread");
+    let service = folder(&data, "svc_1");
+    assert_eq!((service.given_up(), service.known()), (Ok(None), Ok(ServiceKnown::NeverListened)));
+    std::fs::create_dir_all(service.path().join(GIVEN_UP)).unwrap();
+    let why = service.given_up().unwrap_err();
+    assert!(why.starts_with("cannot read whether the service was given up: "), "{why}");
+    assert_eq!(service.known(), Err(why));
+    service.note_listened().unwrap();
+    assert_eq!(service.known(), Ok(ServiceKnown::Listened));
+}

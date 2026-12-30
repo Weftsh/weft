@@ -5,7 +5,7 @@ use weft_adapter_fakes::{ManualClock, RecordingAnalytics};
 use weft_application::NewProject;
 use weft_domain::{AgentReport, Captured, ProductionAlias, RevisionStatus, ServerId, TeamId};
 use weft_ports::{Analytics, AnalyticsError, DeploymentStore, ServerStore};
-use weft_testkit::{deployment_store::revision, heard_on_every_thread, traced_through};
+use weft_testkit::{deployment_store::revision, traced_through};
 
 use super::*;
 use crate::http::tests::state;
@@ -121,7 +121,6 @@ async fn wrong_in_a_pass(state: &AppState<InMemory>) -> Vec<String> {
 
 #[tokio::test]
 async fn a_read_that_fails_is_logged_and_leaves_every_team_to_the_next_look() {
-    heard_on_every_thread();
     let (state, _) = control_plane().await;
     let heard = RecordingAnalytics::default();
     let state = state.with_analytics(heard.clone());
@@ -136,7 +135,6 @@ async fn a_read_that_fails_is_logged_and_leaves_every_team_to_the_next_look() {
 
 #[tokio::test]
 async fn a_team_whose_day_cannot_be_taken_keeps_no_other_waiting() {
-    heard_on_every_thread();
     let (state, clock) = control_plane().await;
     let heard = RecordingAnalytics::default();
     let state = state.with_analytics(heard.clone());

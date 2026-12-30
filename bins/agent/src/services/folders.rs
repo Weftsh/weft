@@ -85,20 +85,25 @@ impl ServiceFolder {
             .map_err(|e| format!("cannot write down that the service was given up: {e}"))
     }
 
-    /// Why it was given up, if it was.
-    pub(crate) fn given_up(&self) -> Option<String> {
-        let why = std::fs::read(self.0.join(GIVEN_UP)).ok()?;
-        Some(String::from_utf8_lossy(&why).into_owned())
+    /// Why it was given up, if it was, or why that cannot be read: it may have been.
+    pub(crate) fn given_up(&self) -> Result<Option<String>, String> {
+        match std::fs::read(self.0.join(GIVEN_UP)) {
+            Ok(why) => Ok(Some(String::from_utf8_lossy(&why).into_owned())),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(format!("cannot read whether the service was given up: {error}")),
+        }
     }
 
-    /// What the agents before this one wrote down. Where that cannot be read, the service may hold somebody's data: it
-    /// counts as one that has listened, which is never given up.
-    pub(crate) fn known(&self) -> ServiceKnown {
-        let is_new = matches!(self.0.join(LISTENED).try_exists(), Ok(false));
+    /// What the agents before this one wrote down. Where it cannot be read whether it has listened, the service may hold
+    /// somebody's data: it counts as one that has, which is never given up. One that surely has was not given up, whatever
+    /// else can be read. Of any other, an error says that it may have been.
+    pub(crate) fn known(&self) -> Result<ServiceKnown, String> {
+        let has_listened = self.0.join(LISTENED).try_exists();
         match self.given_up() {
-            Some(why) => ServiceKnown::GivenUp(why),
-            None if is_new => ServiceKnown::NeverListened,
-            None => ServiceKnown::Listened,
+            Ok(Some(why)) => Ok(ServiceKnown::GivenUp(why)),
+            Ok(None) if matches!(has_listened, Ok(false)) => Ok(ServiceKnown::NeverListened),
+            Err(why) if !matches!(has_listened, Ok(true)) => Err(why),
+            Ok(None) | Err(_) => Ok(ServiceKnown::Listened),
         }
     }
 

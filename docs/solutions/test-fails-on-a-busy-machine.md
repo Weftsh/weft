@@ -71,3 +71,25 @@ apart: a certificate that never comes has hundreds.
 **What fixed it.** The limit is for how long nothing goes on, and an order that gets its second goes on (`Waits` in
 `crates/features/src/steps/moves_https.rs`). Only that type has time pass for an order, so no step can do it under a
 limit for all of its looks. When it fails now it says how many orders were under way.
+
+## "nothing more in 60 s", and the machine had stood still
+
+**What you see.** A scenario fails in CI at a wait that took no time in any other run: "had no whole answer: nothing more in
+60 s; read so far: """ (#2354). Nothing about it is slow, and a small part of one core does not make it fail.
+
+**Why.** The whole machine stood still for a minute, and its clock went on. When it ran again the limit was over before the
+thing waited for had run at all.
+
+**How to see it.** Stop the process for longer than the limit, at a few moments one after another (9, 10, 11, 12 s), as only
+the wait that is under way then can fail:
+
+```sh
+cargo nextest run -p weft-features --no-run    # then find the program it built
+cd crates/features && WEFT_FEATURE=moves.feature <program> run::every_user_promise_in_specs_features_holds --exact --nocapture & p=$!
+sleep 10; kill -STOP $p; sleep 62; kill -CONT $p; wait $p
+```
+
+**What fixed it.** `Limit` in `crates/features/src/steps/time_that_ran.rs` counts the time that ran: a thread notes ten times a
+second that the process runs, and what is above a second between two notes is left out. The pack's rule
+`step-limit-counts-a-halt` refuses the clock itself in a step. The product's own limits still count a halt, and are right to:
+a router that says "This app is starting" after 30 s can still fail such a run.
