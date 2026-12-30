@@ -76,13 +76,16 @@ impl Saying {
         self.keep(&service.id, state, ended);
     }
 
-    /// Says that neither the container nor the data of the service `id` is here any more.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "what removes a service calls it, and is not built yet")
-    )]
+    /// Says that neither the container nor the data of the service `id` is here any more, also where that was heard
+    /// before: the control plane asks again.
     pub(crate) fn removed(&self, id: &str) {
+        self.forget(id);
         self.keep(id, ServiceState::Removed, None);
+    }
+
+    /// Says no more of the service `id`, which this server is not told of.
+    pub(super) fn forget(&self, id: &str) {
+        self.held().newest.remove(id);
     }
 
     fn keep(&self, id: &str, state: ServiceState, ended: Option<EndedServiceWork>) {

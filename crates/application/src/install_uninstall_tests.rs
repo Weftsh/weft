@@ -191,6 +191,26 @@ fn leaves_ssh_passwords_off_where_root_turned_them_off_and_says_so() {
     }
 }
 
+/// Their data is in the agent's folder, and their containers are the runtime service's as an app's are (decision 2051).
+#[test]
+fn takes_the_marketplace_services_and_their_data_and_says_how_many_there_were() {
+    let of = |id: &str| format!("/var/lib/weft/services/{id}/data/table");
+    let (one, other) = (of("svc_1"), of("svc_2"));
+    for control_plane in [false, true] {
+        // A file there is no service.
+        let files = [one.as_str(), other.as_str(), "/var/lib/weft/services/left"];
+        let run = uninstall_with(control_plane, "exit 1", &files);
+        let at = |call: &str| run.calls.iter().position(|made| made.starts_with(call)).unwrap();
+        assert!(
+            at("runc --root /var/lib/weft-runtime/containers/state delete") < at("rm -rf /var/lib/weft ")
+        );
+        let said = "Marketplace services taken off with it, and their data: 2.";
+        assert!(run.said.lines().last().unwrap().starts_with(said), "{}", run.said);
+        let none = uninstall_with(control_plane, "exit 1", &["/var/lib/weft/services/left"]);
+        assert!(!none.said.contains("Marketplace"), "{}", none.said);
+    }
+}
+
 /// One-command self-host (decision 0060) keeps its control plane's settings in `/etc/weft` beside the agent's:
 /// `control-plane.env` holds `WEFT_SECRET_KEY`, which every sealed secret in the database needs. Removing that
 /// server takes off only what the install made there, and leaves the folder to whatever else is in it.

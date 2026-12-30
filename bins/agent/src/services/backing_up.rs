@@ -57,9 +57,13 @@ impl Dump {
             .map_err(|e| format!("cannot hand the dump to the service: {e}"))
     }
 
+    /// Makes the folder it is sent from, and never the service's own: that one is gone once the service was deleted.
     fn readied(&self) -> std::io::Result<()> {
-        let folder = self.sending.parent();
-        folder.map_or(Ok(()), |folder| DirBuilder::new().recursive(true).mode(0o700).create(folder))
+        let Some(folder) = self.sending.parent() else { return Ok(()) };
+        match DirBuilder::new().mode(0o700).create(folder) {
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => Ok(()),
+            made => made,
+        }
     }
 
     /// Takes what the command wrote out of the container's reach, for the agent's user alone.

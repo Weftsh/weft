@@ -10,6 +10,16 @@ use crate::{MemoryRuntime, lock};
 /// How a command in a service ended, or why none was run.
 pub(crate) type Ended = Result<CommandOutcome, RuntimeError>;
 
+/// What a test does each time a process was started.
+pub(crate) struct AsStarted(pub(crate) Box<dyn Fn(&str) + Send + Sync>);
+
+impl std::fmt::Debug for AsStarted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AsStarted")
+    }
+}
+
+type AsStopped = Arc<dyn Fn(&str) + Send + Sync>;
 type Ends = Arc<dyn Fn(&str, &[String]) -> CommandOutcome + Send + Sync>;
 
 #[derive(Default)]
@@ -20,6 +30,10 @@ pub(crate) struct Services {
     ends: Mutex<Option<Ends>>,
     /// Each command run so far, with its limit.
     ran: Mutex<Vec<(Vec<String>, Duration)>>,
+    /// Why it cannot stop anything, when a test says it cannot.
+    unstopped: Mutex<Option<String>>,
+    /// What a test does each time a process was stopped.
+    as_stopped: Mutex<Option<AsStopped>>,
 }
 
 impl std::fmt::Debug for Services {
@@ -45,6 +59,17 @@ impl MemoryRuntime {
         *lock(&self.services.ends) = Some(Arc::new(ends));
     }
 
+    /// Makes every stop fail, for `why`, until a test says `None`: what runs runs on.
+    pub fn cannot_stop(&self, why: Option<&str>) {
+        *lock(&self.services.unstopped) = why.map(str::to_owned);
+    }
+
+    /// Does `this` with a process's id each time one was stopped, or was not there to stop, before whoever stopped it
+    /// goes on: as a start that waited for the stop.
+    pub fn as_stopped(&self, this: impl Fn(&str) + Send + Sync + 'static) {
+        *lock(&self.services.as_stopped) = Some(Arc::new(this));
+    }
+
     /// The words of each command run in a service so far, and how long it might take, in turn.
     pub fn commands_run(&self) -> Vec<(Vec<String>, Duration)> {
         lock(&self.services.ran).clone()
@@ -54,6 +79,18 @@ impl MemoryRuntime {
 impl Services {
     pub(crate) fn run(&self) -> Result<(), String> {
         lock(&self.unable).clone().map_or(Ok(()), Err)
+    }
+
+    pub(crate) fn may_stop(&self, id: &str) -> Result<(), RuntimeError> {
+        let why = lock(&self.unstopped).clone();
+        why.map_or(Ok(()), |reason| Err(RuntimeError::Stop { id: id.to_owned(), reason }))
+    }
+
+    pub(crate) fn stopped(&self, id: &str) {
+        let this = lock(&self.as_stopped).clone();
+        if let Some(this) = this {
+            this(id);
+        }
     }
 
     /// Whether it starts `spec`: a service only where it runs services.
