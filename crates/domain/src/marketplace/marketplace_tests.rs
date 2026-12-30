@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
 use super::*;
-use crate::ids::{ServerId, ServiceId, TeamId};
-use crate::{APP_PORTS, AppLimits, Timestamp};
+use crate::ids::{ProjectId, ServerId, ServiceId, TeamId};
+use crate::{APP_PORTS, AppLimits, EnvTarget, Timestamp};
 
 fn neon() -> &'static ServiceTemplate {
     catalog_entry(&TemplateId::parse("neon").unwrap()).unwrap()
@@ -76,13 +76,12 @@ fn service_names_match_network_style_rules() {
     assert!(MarketplaceName::parse("Bad").is_err());
 }
 
-#[test]
-fn a_change_moves_where_a_service_stands() {
-    let mut service = MarketplaceService {
-        id: ServiceId::parse("svc_1").unwrap(),
+fn a_service(id: &str, name: &str, template: &str) -> MarketplaceService {
+    MarketplaceService {
+        id: ServiceId::parse(id).unwrap(),
         team: TeamId::parse("team_a").unwrap(),
-        name: MarketplaceName::parse("shop-db").unwrap(),
-        template: TemplateId::parse("neon").unwrap(),
+        name: MarketplaceName::parse(name).unwrap(),
+        template: TemplateId::parse(template).unwrap(),
         status: ServiceStatus::Provisioning,
         server: None,
         image: None,
@@ -93,7 +92,38 @@ fn a_change_moves_where_a_service_stands() {
         links: Default::default(),
         created_at: Timestamp::from_millis(0),
         detail: None,
+    }
+}
+
+/// The port is the one in the app, never the one on the service's server.
+#[test]
+fn a_service_is_kept_out_only_by_another_on_its_port_where_it_is_to_be_linked() {
+    use EnvTarget::{Preview, Production};
+    let (shop, blog) = (ProjectId::parse("prj_shop").unwrap(), ProjectId::parse("prj_blog").unwrap());
+    let linked = |mut service: MarketplaceService, port| {
+        service.links.insert(MarketplaceLink { project: shop.clone(), target: Production });
+        MarketplaceService { port, ..service }
     };
+    let there = [
+        linked(a_service("svc_h", "hooks", "svix"), Some(5432)),
+        linked(a_service("svc_1", "shop-db", "neon"), Some(15_432)),
+    ];
+    let asks = |service: &MarketplaceService, project, targets: &[EnvTarget]| {
+        service.port_taken(project, &targets.iter().copied().collect(), &there)
+    };
+    let other = a_service("svc_2", "other-db", "neon");
+    let taken = PortTaken { port: 5432, target: Production, by: there[1].name.clone() };
+    assert_eq!(asks(&other, &shop, &[Production]), Some(taken.clone()));
+    assert_eq!(asks(&other, &shop, &[Production, Preview]), Some(taken));
+    assert_eq!(asks(&other, &shop, &[Preview]), None);
+    assert_eq!(asks(&other, &blog, &[Production]), None);
+    assert_eq!(asks(&there[1], &shop, &[Production]), None, "its own link");
+    assert_eq!(asks(&a_service("svc_3", "more-hooks", "svix"), &shop, &[Production]), None, "it has no port");
+}
+
+#[test]
+fn a_change_moves_where_a_service_stands() {
+    let mut service = a_service("svc_1", "shop-db", "neon");
     let (server, started) = (ServerId::parse("srv_1").unwrap(), ServiceChange::Started { port: 5432 });
     service.apply(&server, started.clone()).unwrap();
     assert_eq!((service.status, service.port), (ServiceStatus::Running, Some(5432)));

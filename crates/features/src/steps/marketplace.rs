@@ -24,12 +24,19 @@ async fn its_server_stopped_it(world: &mut Weft, on: String, name: String, why: 
     there_is(world, &name, &on, ServiceStatus::Stopped, Some(why)).await;
 }
 
-/// The service `name` on the server `on`, whose agent calls now.
-async fn there_is(world: &Weft, name: &str, on: &str, status: ServiceStatus, detail: Option<String>) {
+/// The agent of the server `on`, which runs services, calls now.
+pub(super) async fn calls(world: &Weft, on: &str) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     let (team, server, now) = (TeamId::first(), ServerId::parse(on).unwrap(), state.clock.now());
     let report = AgentReport { runs_services: true, ..AgentReport::new("0.1.0", None) };
     assert!(state.servers.seen(&server, &team, &report, now).await.unwrap());
+}
+
+/// The service `name` on the server `on`, whose agent calls now.
+async fn there_is(world: &Weft, name: &str, on: &str, status: ServiceStatus, detail: Option<String>) {
+    calls(world, on).await;
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let (team, server) = (TeamId::first(), ServerId::parse(on).unwrap());
     let made = service(team.as_str(), name, "svc_1");
     let made = MarketplaceService { status, server: Some(server), detail, ..made };
     state.marketplace.create(made).await.unwrap();

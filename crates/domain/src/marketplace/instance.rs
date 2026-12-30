@@ -9,10 +9,19 @@ use crate::ids::{ProjectId, ServerId, ServiceId, TeamId};
 use crate::names::service_scope;
 use crate::network::INTERNAL_SUFFIX;
 
+use super::catalog::catalog_entry;
 use super::name::MarketplaceName;
 use super::status::{ServiceEvent, ServiceStatus};
 use super::template::{ServiceTemplate, TemplateId, UnknownWord};
 use super::work::ServiceWork;
+
+/// The service `by`, which a project reaches on `port` in `target`: an app reaches one service on a port (decision 2051).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PortTaken {
+    pub port: u16,
+    pub target: EnvTarget,
+    pub by: MarketplaceName,
+}
 
 /// An environment variable value ready to inject into a linked project.
 #[derive(Clone, PartialEq, Eq)]
@@ -155,6 +164,29 @@ impl MarketplaceService {
             }
         };
         Ok(())
+    }
+
+    /// The port a linked app reaches it on, which alone decides what answers there (decision 2051): its template's, not
+    /// `port`, which is its server's. `None` for one whose template runs nothing.
+    pub fn port_in_app(&self) -> Option<u16> {
+        catalog_entry(&self.template)?.runtime.as_ref().map(|runtime| runtime.port)
+    }
+
+    /// What keeps this service from being linked to `project` in `targets`: the first of `services` that the project reaches
+    /// on the same port in one of them. The service itself never is.
+    pub fn port_taken<'a>(
+        &self,
+        project: &ProjectId,
+        targets: &BTreeSet<EnvTarget>,
+        services: impl IntoIterator<Item = &'a Self>,
+    ) -> Option<PortTaken> {
+        let port = self.port_in_app()?;
+        services.into_iter().find_map(|other| {
+            let on_it = other.id != self.id && other.port_in_app() == Some(port);
+            let mut links = other.links.iter().filter(|_| on_it);
+            let link = links.find(|link| link.project == *project && targets.contains(&link.target))?;
+            Some(PortTaken { port, target: link.target, by: other.name.clone() })
+        })
     }
 
     /// The name a linked app finds the service by, whichever server it runs on. Never an address: a server's loopback is out

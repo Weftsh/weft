@@ -140,6 +140,38 @@ fn refuses_to_take_the_place_of_another_services_variable_and_names_it() {
     assert_eq!(world.urls().len(), 1);
 }
 
+/// `weft env unset` took the first one's variable out, and its link stays: both names would lead to the first.
+#[test]
+fn refuses_a_second_service_on_a_port_the_project_reaches_and_says_what_to_do() {
+    let world = begin();
+    world.seed_neon_service("other-db");
+    let link = |service, environment, dry_run| {
+        block_on(world.marketplace().link(&team(), service, "shop", environment, dry_run))
+    };
+    link("shop-db", None, false).unwrap();
+    assert!(block_on(world.vars().unset(&world.shop().id, "DATABASE_URL")).unwrap());
+    for (environment, dry_run) in [(None, true), (None, false), (Some("both"), true), (Some("both"), false)] {
+        let refused = link("other-db", environment, dry_run).unwrap_err().to_string();
+        assert!(refused.starts_with("shop reaches shop-db on port 5432 in production already"), "{refused}");
+        assert!(refused.contains("`weft marketplace unlink shop-db shop`"), "{refused}");
+        assert_eq!(world.urls(), [], "{environment:?}");
+    }
+    assert!(block_on(world.marketplace().show(&team(), "other-db")).unwrap().projects.is_empty());
+
+    // A variable in the way is said first, dry run or not.
+    world.set_by_hand("preview", "postgres://theirs");
+    for dry_run in [true, false] {
+        let refused = link("other-db", Some("both"), dry_run).unwrap_err().to_string();
+        assert!(refused.contains("shop has a DATABASE_URL of its own in preview"), "{refused}");
+    }
+    assert!(block_on(world.vars().unset(&world.shop().id, "DATABASE_URL")).unwrap());
+
+    for dry_run in [true, false] {
+        assert_eq!(link("other-db", Some("preview"), dry_run).unwrap().changed, BTreeSet::from([Preview]));
+        assert_eq!(link("shop-db", None, dry_run).unwrap().changed, BTreeSet::from([Production]), "its own");
+    }
+}
+
 #[test]
 fn an_unlink_and_a_delete_leave_a_value_set_by_hand_since() {
     let world = begin();

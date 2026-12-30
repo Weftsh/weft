@@ -205,6 +205,7 @@ impl From<MarketplaceError> for Failure {
             | MarketplaceError::NoneCanRunIt(_)
             | MarketplaceError::VariableOfTheTeam { .. }
             | MarketplaceError::VariableOfAnother { .. }
+            | MarketplaceError::PortOfAnother { .. }
             | MarketplaceError::BackupOfAnother { .. }
             | MarketplaceError::NotNow { .. }
             | MarketplaceError::NeverRan(_)

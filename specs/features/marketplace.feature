@@ -38,6 +38,22 @@ Feature: Marketplace catalog, Self-Hosted Neon, and BYO-S3 backup
     Then it prints "shop-db (neon) is stopped on srv_db"
     And it prints "it was filling its server's disk. Its data is kept."
 
+  Scenario: A project is not linked to a second service on a port it already reaches another one by
+    Given the services "shop-db" and "other-db" run on "srv_db"
+    And I ran `weft marketplace link shop-db shop`
+    And I ran `weft env unset shop DATABASE_URL`
+    When I run `weft marketplace link other-db shop --dry-run`
+    Then it fails with "shop reaches shop-db on port 5432 in production already"
+    When I run `weft marketplace link other-db shop`
+    Then it fails with "unlink that one first with `weft marketplace unlink shop-db shop`"
+    When I run `weft env list shop`
+    Then it does not print "DATABASE_URL"
+    When I run `weft marketplace link other-db shop --environment preview`
+    Then it prints "Linked other-db and shop: its variables set in preview."
+    When I run `weft marketplace unlink shop-db shop`
+    And I run `weft marketplace link other-db shop`
+    Then it prints "Linked other-db and shop: its variables set in production."
+
   Scenario: A service is backed up to the bucket the team has connected, with no key given again
     Given the service "shop-db" runs on "srv_db", whose agent last called at "1970-01-01 00:01 UTC"
     When I run `weft marketplace backup-config shop-db --own-bucket`

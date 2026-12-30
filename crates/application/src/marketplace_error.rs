@@ -1,7 +1,7 @@
 //! Marketplace errors.
 
 use weft_domain::marketplace::{
-    CannotRestore, MarketplaceName, MarketplaceNameError, ServiceStatus, TemplateIdError,
+    CannotRestore, MarketplaceName, MarketplaceNameError, PortTaken, ServiceStatus, TemplateIdError,
 };
 use weft_domain::{
     BucketError, BucketPlace, CronError, EnvName, EnvTarget, ProjectSlug, ServerId, Timestamp,
@@ -64,6 +64,12 @@ pub enum MarketplaceError {
          marketplace unlink {service} {project}`"
     )]
     VariableOfAnother { project: ProjectSlug, name: EnvName, target: EnvTarget, service: MarketplaceName },
+    #[error(
+        "{project} reaches {} on port {} in {} already, and an app can reach only one service on a port: to link this \
+         one, unlink that one first with `weft marketplace unlink {} {project}`",
+        .taken.by, .taken.port, .taken.target, .taken.by
+    )]
+    PortOfAnother { project: ProjectSlug, taken: PortTaken },
     /// Its template exports no variable.
     #[error("there is nothing to link: people open it in a browser")]
     NothingToLink,
@@ -165,6 +171,7 @@ impl From<MarketplaceStoreError> for MarketplaceError {
             MarketplaceStoreError::TooMany => Self::TooMany,
             // Said by `link`, `not_now` and `provision_entry` of the project, the service and the server they are about.
             MarketplaceStoreError::VariableTaken { .. }
+            | MarketplaceStoreError::PortTaken(_)
             | MarketplaceStoreError::NoProject
             | MarketplaceStoreError::NoServer
             | MarketplaceStoreError::ServerStands(_)
