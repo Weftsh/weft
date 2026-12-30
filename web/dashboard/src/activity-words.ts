@@ -7,7 +7,7 @@
 // `ROUTES`, not `OPERATIONS`: the log needs each route, not each summary. And `OPERATOR_ROUTES` and `TOKEN_ROUTES`,
 // read only here: what the operator's token did, and what a token did that no session may, are logged too, though no
 // page ever sends either.
-import { decoded, OPERATOR_ROUTES, ROUTES, TOKEN_ROUTES, type OperationId } from "@weft/sdk";
+import { decoded, type OperationId, OPERATOR_ROUTES, type Route, ROUTES, TOKEN_ROUTES } from "@weft/sdk";
 
 type Named = Readonly<Record<string, string>>;
 
@@ -118,7 +118,7 @@ export function named(route: string, path: string): Named | undefined {
   return found;
 }
 
-const EVERY_ROUTE: { readonly [Id in OperationId]: readonly [string, string, ...string[]] } = {
+const EVERY_ROUTE: { readonly [Id in OperationId]: Route } = {
   ...ROUTES,
   ...OPERATOR_ROUTES,
   ...TOKEN_ROUTES,
@@ -141,7 +141,8 @@ export function said(what: string): string {
   const [id = "", path = ""] = what.split(" ");
   if (!isOperation(id)) return what;
   const say = SAYS[id];
-  const names = named(EVERY_ROUTE[id][1], path);
+  const [, route = ""] = EVERY_ROUTE[id].split(" ");
+  const names = named(route, path);
   return say && names ? say(names) : what;
 }
 
@@ -172,5 +173,5 @@ export function runs<T extends { by: string; what: string; why: string; done: bo
 
 /** The operations that change something, which the log records: each must have its words (a test holds it). */
 export function unsaid(): string[] {
-  return (Object.keys(EVERY_ROUTE) as OperationId[]).filter((id) => EVERY_ROUTE[id][0] !== "GET" && !SAYS[id]);
+  return (Object.keys(EVERY_ROUTE) as OperationId[]).filter((id) => !EVERY_ROUTE[id].startsWith("GET ") && !SAYS[id]);
 }

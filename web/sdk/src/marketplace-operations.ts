@@ -1,7 +1,7 @@
 // Generated from weft_contracts::OPERATIONS (marketplace.*): do not edit. After changing an operation, run
 // `WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript` (a test fails until you do).
 
-import type { Method, OperationSpec } from "./operations.ts";
+import type { OperationSpec, Route } from "./operations.ts";
 
 /** What each marketplace operation takes. */
 export interface MarketplaceInputs {
@@ -19,19 +19,19 @@ export interface MarketplaceInputs {
 }
 
 export const MARKETPLACE_ROUTES: {
-  readonly [Id in keyof MarketplaceInputs]: readonly [Method, string, ...string[]];
+  readonly [Id in keyof MarketplaceInputs]: Route;
 } = {
-  "marketplace.catalog": ["GET", "/v1/marketplace/catalog"],
-  "marketplace.list": ["GET", "/v1/marketplace/services"],
-  "marketplace.show": ["GET", "/v1/marketplace/services/{service}"],
-  "marketplace.provision": ["POST", "/v1/marketplace/services", "template", "name", "server?"],
-  "marketplace.delete": ["DELETE", "/v1/marketplace/services/{service}", "without_backup?", "dry_run?", "no_redeploy?"],
-  "marketplace.link": ["PUT", "/v1/marketplace/services/{service}/links/{project}", "environment?", "dry_run?", "no_redeploy?"],
-  "marketplace.unlink": ["DELETE", "/v1/marketplace/services/{service}/links/{project}", "environment?", "dry_run?", "no_redeploy?"],
-  "marketplace.backup_config": ["PUT", "/v1/marketplace/services/{service}/backup", "own_bucket?", "endpoint?", "region?", "bucket?", "access_key?", "secret?", "prefix?", "schedule?"],
-  "marketplace.backup": ["POST", "/v1/marketplace/services/{service}/backups"],
-  "marketplace.backups": ["GET", "/v1/marketplace/services/{service}/backups"],
-  "marketplace.restore": ["POST", "/v1/marketplace/services/{service}/restore", "backup"],
+  "marketplace.catalog": "GET /v1/marketplace/catalog",
+  "marketplace.list": "GET /v1/marketplace/services",
+  "marketplace.show": "GET /v1/marketplace/services/{service}",
+  "marketplace.provision": "POST /v1/marketplace/services template name server?",
+  "marketplace.delete": "DELETE /v1/marketplace/services/{service} without_backup? dry_run? no_redeploy?",
+  "marketplace.link": "PUT /v1/marketplace/services/{service}/links/{project} environment? dry_run? no_redeploy?",
+  "marketplace.unlink": "DELETE /v1/marketplace/services/{service}/links/{project} environment? dry_run? no_redeploy?",
+  "marketplace.backup_config": "PUT /v1/marketplace/services/{service}/backup own_bucket? endpoint? region? bucket? access_key? secret? prefix? schedule?",
+  "marketplace.backup": "POST /v1/marketplace/services/{service}/backups",
+  "marketplace.backups": "GET /v1/marketplace/services/{service}/backups",
+  "marketplace.restore": "POST /v1/marketplace/services/{service}/restore backup",
 };
 
 export const MARKETPLACE_OPERATIONS: { readonly [Id in keyof MarketplaceInputs]: OperationSpec } = {

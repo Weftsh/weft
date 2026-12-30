@@ -61,7 +61,8 @@ export function pagesNamed(words: string): readonly Opened[] {
 }
 
 /** The routes a page reads by, as patterns of a path. */
-const READS = (Object.entries(ROUTES) as [SessionOperationId, readonly string[]][])
+const READS = (Object.entries(ROUTES) as [SessionOperationId, string][])
+  .map(([id, route]) => [id, route.split(" ")] as const)
   .filter(([, [method]]) => method === "GET")
   .map(([id, [, path = ""]]) => ({
     id,
