@@ -3,10 +3,9 @@
 //! the install on the first miss; and it installs its packages once another apt run lets go of the lock, as one on a
 //! fresh server may hold it while Weft's install starts, rather than stop at once.
 
-use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, write_program};
 
 use super::tests::{at, script};
 use super::{InstallSettings, ServerId, install_script};
@@ -36,8 +35,7 @@ fn fetch_indexes(failures: usize) -> Fetched {
     ];
     for (name, body) in programs {
         let path = dir.path().join(name);
-        std::fs::write(&path, body).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_program(&path, body);
     }
     let path = format!("{}:{}", dir.path().display(), std::env::var("PATH").unwrap_or_default());
     let out = Command::new("bash")
@@ -116,8 +114,7 @@ fn install_with(locked: bool, refusals: usize) -> Packages {
     ];
     for (name, body) in programs {
         let path = dir.path().join(name);
-        std::fs::write(&path, body).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_program(&path, body);
     }
     let path = format!("{}:{}", dir.path().display(), std::env::var("PATH").unwrap_or_default());
     let out = Command::new("bash")
@@ -238,8 +235,7 @@ fn install_packages(system: (&str, &str), policy: &str) -> Installed {
     ];
     for (name, body) in programs {
         let path = dir.path().join(name);
-        std::fs::write(&path, body).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_program(&path, body);
     }
     let path = format!("{}:{}", dir.path().display(), std::env::var("PATH").unwrap_or_default());
     let out = Command::new("bash")
