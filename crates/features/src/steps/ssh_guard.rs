@@ -2,27 +2,28 @@
 //! a folder and stand-ins for its programs (decision 2042).
 
 use std::process::Command;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use cucumber::{given, then, when};
 use weft_agent::ssh_guard::Guard;
 use weft_agent::ssh_guard::command::SshGuardCommand;
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, traced};
 
 use super::comes_to::comes_to;
 use super::https::ANSWERED_WITHIN;
 use crate::world::{Outcome, Weft};
 
-/// Writes the programs the guard runs. The firewall has Weft's table while there is a file `table`. A shell writes them: a
-/// program this process has open to write cannot be run.
+/// Writes the programs the guard runs. sshd is set as the file `settings` says, and the firewall has Weft's table while
+/// there is a file `table`. A shell writes them: a program this process has open to write cannot be run.
 const PROGRAMS: &str = r#"cd "$1" && at=$PWD
 put() { { echo '#!/bin/sh'; echo "at='$at'"; cat; } > "$1.new" && chmod 755 "$1.new" && mv "$1.new" "$1"; }
 put sshd <<'END'
-echo 'listenaddress 0.0.0.0:22'
+cat "$at/settings"
 END
+echo 'listenaddress 0.0.0.0:22' > settings
 put setpriv <<'END'
 exec setpriv "$@"
 END
@@ -45,6 +46,8 @@ const STOPPED_SERVICE: Duration = Duration::from_millis(300);
 pub(crate) struct GuardedServer {
     dir: TempDir,
     stopped: Arc<AtomicBool>,
+    /// What its runtime service has logged so far, the oldest first.
+    log: Arc<Mutex<Vec<String>>>,
     service: Option<JoinHandle<()>>,
 }
 
@@ -53,16 +56,18 @@ impl GuardedServer {
         let dir = TempDir::new("guarded-server");
         let wrote = Command::new("sh").args(["-c", PROGRAMS, "sh"]).arg(dir.path()).status().unwrap();
         assert!(wrote.success(), "{wrote}");
-        Self { dir, stopped: Arc::default(), service: None }
+        Self { dir, stopped: Arc::default(), log: Arc::default(), service: None }
     }
 
     fn running() -> Self {
         let mut server = Self::stopped();
         let (root, stopped) = (server.dir.path().to_owned(), Arc::clone(&server.stopped));
+        let log = Arc::clone(&server.log);
         server.service = Some(std::thread::spawn(move || {
             let mut guard = Guard::under(&root, &root);
             while !stopped.load(Ordering::Relaxed) {
-                guard.look_now();
+                let ((), said) = traced(|| guard.look_now());
+                log.lock().unwrap().extend(said.iter().map(|event| event.message().to_owned()));
                 std::thread::sleep(Duration::from_millis(20));
             }
         }));
@@ -99,6 +104,15 @@ fn connected(world: &mut Weft, is: String) {
     world.ssh_guarded = Some(server);
 }
 
+/// `sshd -T` says a setting's name in small letters. The guard asks sshd nothing until it is on.
+#[given(expr = "its sshd is set to {string}, {string} and {string}")]
+fn sshd_is_set(world: &mut Weft, first: String, second: String, third: String) {
+    let file = server(world).dir.path().join("settings");
+    let before = std::fs::read_to_string(&file).unwrap();
+    let set = [first, second, third].join("\n").to_lowercase();
+    std::fs::write(file, format!("{before}{set}\n")).unwrap();
+}
+
 #[when(regex = r"^(root|somebody who is not root) there runs `weft-ssh-guard (\w+)`$")]
 async fn runs(world: &mut Weft, who: String, word: String) {
     world.last = Some(server(world).runs(word, who == "root").await);
@@ -130,4 +144,13 @@ fn fails(world: &mut Weft, words: String) {
 fn firewall(world: &mut Weft, does: String) {
     let there = server(world).dir.path().join("table").exists();
     assert_eq!(there, does == "can shut an address");
+}
+
+#[then(expr = "its runtime service's log says {string}")]
+async fn log_says(world: &mut Weft, words: String) {
+    let look = async || server(world).log.lock().unwrap().clone();
+    comes_to(ANSWERED_WITHIN, "the runtime service's log", look, |log| {
+        log.iter().any(|line| line.contains(&words))
+    })
+    .await;
 }
