@@ -53,7 +53,10 @@ what halts it all?
   called in; one that runs but cannot call in for five minutes goes back by itself. (Changed 21 December 2026: the
   trial is noted, and on the disk, before `current` moves, where it was noted after: a release made current on a disk
   too full for the note was on no trial, and nothing took it back. A trial of a release that is not `current`, left
-  by the power going between the two, counts for nothing and is dropped.)
+  by the power going between the two, counts for nothing and is dropped. Changed 30 December 2026: a trial that is
+  there and cannot be read counts for `current`, its starts from none, in the script as in the agent: taken for none,
+  a release that will not start was never taken back. Both have a test
+  `a_trial_that_cannot_be_read_is_one_of_the_release_that_is_current`.)
   (Changed 21 December 2026: the install lays a release out here as the weft user, handed the two programs open by
   root, since the folder is that user's and what stands in it is whatever it last put there. No script of Weft's acts
   below `/var/lib/weft` as root but to remove a name that stands straight in it, which `cargo xtask check` holds
