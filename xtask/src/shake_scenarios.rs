@@ -43,6 +43,7 @@ pub(super) fn batch(root: &Path, scenarios: Vec<Named>) -> Result<Batch> {
         listed: scenarios.into_iter().collect(),
         programs: Vec::new(),
         env,
+        held: None,
     })
 }
 
