@@ -1,0 +1,58 @@
+id: test-limit-counts-a-halt
+# Its macros are written as the calls that the look inside macros makes of them (`xtask/src/rule_pack_macros.rs`).
+valid:
+  # The helper's three forms.
+  - 'async fn f() { let limit = Limit::of(WITHIN); while !there() { assert(!limit.is_over(), "it never came"); sleep(LOOK).await; } }'
+  - 'async fn f() { Limit::of(SOON).wait_for(carries).await.expect("nothing is carried").unwrap(); }'
+  - 'fn f() { let report = Limit::of(SOON).recv(&handed.reports).expect("never reported"); }'
+  # It only measures.
+  - 'fn f() { let began = Instant::now(); answers(); let took = began.elapsed(); println("{took:?}"); }'
+  - 'fn f() { assert_eq(asked.elapsed(), WITHIN); }'
+  # The clock is the test's own.
+  - |
+    #[tokio::test(start_paused = true)]
+    // Of the code's own limit.
+    async fn gives_up_after_its_limit() {
+        let started = Instant::now();
+        timeout(MINUTE, ask()).await.unwrap_err();
+        assert(started.elapsed() < Duration::from_secs(11));
+    }
+  # A word, not a limit.
+  - 'fn f(settings: &Settings) { let given = settings.timeout; let shown = timeouts(given); }'
+  - 'fn f() { let later = clock.now() + WITHIN; let more = took < WITHIN; }'
+  - 'use std::time::{Duration, Instant};'
+invalid:
+  # As they are in `services/work_tests.rs` and `deliveries_tests.rs` of the agent.
+  - 'fn f() { assert(asked.elapsed() < Duration::from_secs(20), "it does not end: {}", self.word()); }'
+  - 'fn f() { let report = handed.reports.recv_timeout(SOON).expect("never reported"); }'
+  - 'fn f() { assert(handed.reports.recv_timeout(Duration::from_millis(100)).is_err(), "the other waits"); }'
+  # In `edge_tests.rs` of the router.
+  - 'async fn f() { let answer = tokio::time::timeout(Duration::from_secs(10), async { ask().await }).await; }'
+  - 'fn f() { assert(started.elapsed() >= within, "{:?}", started.elapsed()); }'
+  # In `pull_requests_tests.rs` of the control plane.
+  - 'fn f() { let deadline = Instant::now() + WRITTEN_WITHIN; }'
+  - 'fn f() { let last = Instant::now() >= deadline; }'
+  # In `tests_silent_connections.rs` of the Postgres adapter.
+  - 'async fn f() { timeout(SOON, carries).await.expect("nothing is carried").unwrap(); }'
+  # The other spellings.
+  - 'fn f() { let deadline = std::time::Instant::now() + WITHIN; }'
+  - 'fn f() { let deadline = tokio::time::Instant::now() + WITHIN; }'
+  - 'async fn f() { let ended = tokio::time::timeout_at(deadline, answered).await; }'
+  - 'async fn f() { let ended = time::timeout_at(deadline, answered).await; }'
+  - 'async fn f() { let ended = timeout::<Answered>(WITHIN, answered).await; }'
+  - 'fn f() { let said = Receiver::recv_timeout(&reports, SOON); }'
+  - 'fn f() { while std::time::Instant::now() < deadline { look(); } }'
+  - 'fn f() { while deadline > tokio::time::Instant::now() { look(); } }'
+  - 'fn f() { assert(deadline >= Instant::now(), "too late"); }'
+  - 'fn f() { while !there() && began.elapsed() <= WITHIN { look(); } }'
+  - 'fn f() { if WITHIN < self.began.elapsed() { return; } }'
+  - 'fn f() { assert(began.elapsed().as_secs() < 20); }'
+  - 'use std::time::{Duration, Instant as Clock};'
+  - 'use tokio::time::timeout as within;'
+  # The clock another test holds is not this one's.
+  - |
+    #[tokio::test(start_paused = true)]
+    async fn gives_up_after_its_limit() {}
+
+    #[tokio::test]
+    async fn answers_soon() { timeout(SOON, answered).await.unwrap(); }

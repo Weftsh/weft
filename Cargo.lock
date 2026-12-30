@@ -5273,6 +5273,7 @@ dependencies = [
  "rcgen",
  "rustix",
  "rustls",
+ "tokio",
  "tracing",
  "tracing-subscriber",
  "weft-domain",

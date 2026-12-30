@@ -8,6 +8,8 @@ use std::time::Duration;
 use weft_domain::SshTarget;
 use weft_ports::{Credential, KeyEdit, MOST_SAID, Remote, RemoteError, RemoteShell};
 
+use crate::time_that_ran::Limit;
+
 /// The server a contract case talks to.
 #[derive(Debug, Clone)]
 pub struct TestServer {
@@ -88,17 +90,17 @@ pub async fn stops_waiting_at_its_limit_and_keeps_what_the_command_had_said(
     shell: &impl RemoteShell,
     server: &TestServer,
 ) {
-    let started = std::time::Instant::now();
+    let limit = Limit::of(Duration::from_secs(15));
     let ran = shell.run(&remote(server), OUTLASTS, b"", Duration::from_secs(2)).await;
     assert_eq!(ran, Err(RemoteError::TimedOut { seconds: 2, said: b"started\n".to_vec() }));
-    assert!(started.elapsed() < Duration::from_secs(15), "waited {:?} for a limit of 2 s", started.elapsed());
+    assert!(!limit.is_over(), "waited {:?} for a limit of 2 s", limit.ran());
 }
 
 pub async fn stops_listening_to_a_command_that_says_too_much_and_keeps_the_start_of_it(
     shell: &impl RemoteShell,
     server: &TestServer,
 ) {
-    let started = std::time::Instant::now();
+    let limit = Limit::of(LIMIT);
     let ran = shell.run(&remote(server), FLOODS, b"", LIMIT).await;
     let said = match ran {
         Err(RemoteError::SaidTooMuch { said }) => said,
@@ -107,7 +109,7 @@ pub async fn stops_listening_to_a_command_that_says_too_much_and_keeps_the_start
     };
     assert!(!said.is_empty() && said.len() <= MOST_SAID, "kept {} bytes", said.len());
     assert!(b"y\n".repeat(MOST_SAID).starts_with(&said), "kept something the command did not begin with");
-    assert!(started.elapsed() < LIMIT, "listened for {:?}", started.elapsed());
+    assert!(!limit.is_over(), "listened for {:?}", limit.ran());
 }
 
 pub async fn holds_to_the_host_key_it_saw_first(shell: &impl RemoteShell, server: &TestServer) {

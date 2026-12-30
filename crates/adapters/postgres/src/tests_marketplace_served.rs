@@ -7,7 +7,9 @@ use std::os::unix::fs::{MetadataExt, chown};
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Output, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use weft_testkit::time_that_ran::Limit;
 
 use super::super::template;
 
@@ -126,13 +128,13 @@ impl Served {
     /// Waits until Postgres takes connections, or says that it ended. It is asked on its own socket, where no other test's
     /// server answers, and which it opens once it has the port. The first start's own server listens on no port.
     fn answers(&mut self) -> bool {
-        let began = Instant::now();
+        let limit = Limit::of(PATIENCE);
         let words = ["-XqAt", "-U", "postgres", "-d", "postgres", "-c", "SHOW listen_addresses"];
         while self.command("psql").args(words).output().unwrap().stdout != b"127.0.0.1\n" {
             if self.running.as_mut().unwrap().try_wait().unwrap().is_some() {
                 return false;
             }
-            assert!(began.elapsed() < PATIENCE, "no answer in {PATIENCE:?}: {}", self.said());
+            assert!(!limit.is_over(), "no answer in {PATIENCE:?}: {}", self.said());
             std::thread::sleep(Duration::from_millis(50));
         }
         true
@@ -156,9 +158,9 @@ impl Served {
     }
 
     pub(super) fn waits_until(&self, what: &str, mut is_so: impl FnMut() -> bool) {
-        let began = Instant::now();
+        let limit = Limit::of(PATIENCE);
         while !is_so() {
-            assert!(began.elapsed() < PATIENCE, "not {what} in {PATIENCE:?}: {}", self.said());
+            assert!(!limit.is_over(), "not {what} in {PATIENCE:?}: {}", self.said());
             std::thread::sleep(Duration::from_millis(50));
         }
     }
