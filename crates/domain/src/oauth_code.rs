@@ -12,19 +12,36 @@ use crate::time::Timestamp;
 
 /// What a code was issued for, sealed into the code itself; `nonce` makes it the code it is, used once.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct IssuedCode {
     pub client: String,
     pub redirect: String,
     pub challenge: String,
-    /// The person who allowed the client, as `GitHubAccount`: a code never outlives a change of who has the login.
+    pub whom: Whom,
+    /// Milliseconds since the epoch.
+    pub expires_at: u64,
+    pub nonce: String,
+}
+
+/// Whom a code lets its client in for: one of the two, never both or neither, so a demo's is never read as a person's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Whom {
+    Person(PersonsYes),
+    /// The demo, which is nobody's account and no team. Its client only ever reads.
+    Demo,
+}
+
+/// The person who allowed the client, for which team, and to do what.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PersonsYes {
+    /// With the id, as `GitHubAccount`: a code never outlives a change of who has the login.
     pub login: String,
     pub github_id: u64,
     pub team: String,
     /// What they let it do.
     access: Granted,
-    /// Milliseconds since the epoch.
-    pub expires_at: u64,
-    pub nonce: String,
 }
 
 /// `ClientAccess` as a code carries it: never left out, so a code that does not say is no code.
@@ -72,24 +89,42 @@ pub struct Allowed<'a> {
 }
 
 impl IssuedCode {
+    /// A code for whom `by` names.
     #[must_use]
     pub fn new(authorization: &Authorization, by: Allowed<'_>, now: Timestamp, nonce: String) -> Self {
-        Self {
-            client: authorization.client.id(),
-            redirect: authorization.redirect.as_str().to_owned(),
-            challenge: authorization.challenge.clone(),
+        let person = PersonsYes {
             login: by.person.login().to_string(),
             github_id: by.person.id(),
             team: by.team.to_owned(),
             access: Granted::from(by.access),
+        };
+        Self::of(authorization, Whom::Person(person), now, nonce)
+    }
+
+    /// A code for the demo.
+    #[must_use]
+    pub fn for_the_demo(authorization: &Authorization, now: Timestamp, nonce: String) -> Self {
+        Self::of(authorization, Whom::Demo, now, nonce)
+    }
+
+    fn of(authorization: &Authorization, whom: Whom, now: Timestamp, nonce: String) -> Self {
+        Self {
+            client: authorization.client.id(),
+            redirect: authorization.redirect.as_str().to_owned(),
+            challenge: authorization.challenge.clone(),
+            whom,
             expires_at: now.as_millis().saturating_add(CODE_SECONDS * 1000),
             nonce,
         }
     }
 
-    /// What the person let the client do; `None` for a code that names no projects where it should.
+    /// What its client may do: in the demo, read; else what the person let it do, and `None` for a code that names no
+    /// projects where it should.
     #[must_use]
     pub fn access(&self) -> Option<ClientAccess> {
-        self.access.access()
+        match &self.whom {
+            Whom::Person(person) => person.access.access(),
+            Whom::Demo => Some(ClientAccess::Read(Readable::Every)),
+        }
     }
 }
