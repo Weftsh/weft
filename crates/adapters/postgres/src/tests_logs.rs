@@ -6,6 +6,7 @@ use std::time::Duration;
 use weft_domain::ProjectId;
 use weft_ports::{KEPT_BUILD_LINES, KEPT_BUILDS, KEPT_LOG_LINES, LogStore, LogStoreError, NewLogLine};
 use weft_testkit::log_store::{build_line, line};
+use weft_testkit::time_that_ran::Limit;
 
 use super::metrics::on_each_row;
 use super::{fresh, reconnect, run};
@@ -140,7 +141,7 @@ fn old_lines_another_batch_is_dropping_are_left_to_it() {
             sqlx::query(locks).execute(&mut *other).await.unwrap();
         }
         let kept = stores.append_projects(batch("srv_a"));
-        tokio::time::timeout(Duration::from_secs(30), kept).await.expect("it waited for the other").unwrap();
+        Limit::of(Duration::from_secs(30)).wait_for(kept).await.expect("it waited for the other").unwrap();
         let held = ProjectId::parse("prj_07").unwrap();
         for project in projects() {
             let left = if project == held { (FULL.0 + 4, FULL.1 + 1, FULL.2 + 1) } else { FULL };

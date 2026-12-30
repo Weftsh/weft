@@ -8,6 +8,7 @@ use weft_domain::billing::STRIPE_EVENT_LEASE;
 use weft_domain::{TeamBilling, TeamId, Timestamp};
 use weft_ports::{BillingStore, BillingStoreError, MOST_WAIT_FOR_BILLING, StripeEventStore};
 use weft_testkit::stripe_event_store::updated;
+use weft_testkit::time_that_ran::Limit;
 
 use super::{database_url, fresh, on_one_thread, reconnect, run, smallest};
 use crate::PgStores;
@@ -56,9 +57,9 @@ fn a_dropped_billing_lock_is_given_back() {
         // the pool takes that connection back, which lets the lock go.
         drop(stores.lock_billing(&team).await.unwrap());
         let within = Duration::from_secs(60);
-        let deadline = tokio::time::Instant::now() + within;
+        let limit = Limit::of(within);
         loop {
-            let last = tokio::time::Instant::now() >= deadline;
+            let last = limit.is_over();
             if free(&url, "team_a") {
                 break;
             }
@@ -92,7 +93,7 @@ fn so_many_waiting_for_a_teams_lock_keep_no_connection_from_others() {
         // Each has asked for its turn.
         tokio::time::sleep(Duration::from_millis(100)).await;
         let another = TeamId::parse("team_b").unwrap();
-        let read = tokio::time::timeout(Duration::from_secs(2), ours.billing(&another)).await;
+        let read = Limit::of(Duration::from_secs(2)).wait_for(ours.billing(&another)).await;
         assert_eq!(read, Ok(Ok(None)), "another team's plan was not read");
         theirs.unlock_billing(held).await;
         let mut told = Vec::new();
@@ -137,8 +138,9 @@ fn a_finished_deploy_waits_for_no_other_teams_checkout() {
         }
         let soon = Duration::from_secs(3);
         let deploying = TeamId::parse("team_deploying").unwrap();
-        let had = tokio::time::timeout(soon, stores.lock_billing_for_a_deploy(&deploying)).await;
+        let had = Limit::of(soon).wait_for(stores.lock_billing_for_a_deploy(&deploying)).await;
         stores.unlock_billing(had.expect("it waited for a checkout").unwrap()).await;
+        // ast-grep-ignore: test-limit-counts-a-halt -- a moment in which it must not be had.
         let own = tokio::time::timeout(
             Duration::from_millis(100),
             stores.lock_billing_for_a_deploy(teams.first().unwrap()),
@@ -171,7 +173,8 @@ fn the_locks_of_many_teams_leave_connections_for_what_is_done_under_them() {
                 team.await.unwrap().unwrap();
             }
         };
-        assert!(tokio::time::timeout(Duration::from_secs(5), all).await.is_ok(), "they wait for one another");
+        let ended = Limit::of(Duration::from_secs(5)).wait_for(all).await;
+        assert!(ended.is_ok(), "they wait for one another");
     });
 }
 

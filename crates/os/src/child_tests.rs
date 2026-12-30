@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use weft_testkit::{TempDir, told_when_stopped};
+use weft_testkit::{TempDir, time_that_ran::Limit, told_when_stopped};
 
 use super::*;
 
@@ -20,9 +20,9 @@ fn gone(path: &Path) -> bool {
 }
 
 fn eventually(what: impl Fn() -> bool) {
-    let started = Instant::now();
+    let limit = Limit::of(LONG);
     while !what() {
-        assert!(started.elapsed() < LONG, "it never happened");
+        assert!(!limit.is_over(), "it never happened");
         std::thread::sleep(Duration::from_millis(5));
     }
 }
@@ -57,12 +57,11 @@ fn stops_a_program_at_its_limit_with_everything_it_started() {
     let stopped = |run: &dyn Fn(Duration) -> std::io::Error| {
         for (limit, named) in [(100, "100 ms"), (1000, "1 s"), (9000, "9 s")] {
             let limit = Duration::from_millis(limit);
-            let started = Instant::now();
+            let stops = Limit::of(limit + Duration::from_secs(10));
             let error = run(limit);
             assert_eq!(error.kind(), ErrorKind::TimedOut);
             assert_eq!(error.to_string(), format!("sh had not ended after {named}, and was stopped"));
-            let took = started.elapsed();
-            assert!(took < limit + Duration::from_secs(10), "it waited {took:?}");
+            assert!(!stops.is_over(), "it waited {:?}", stops.ran());
             if pid.exists() {
                 eventually(|| gone(&pid));
                 std::fs::remove_file(&pid).unwrap();
@@ -117,19 +116,19 @@ fn says_the_end_of_an_output_longer_than_its_most() {
 
 #[test]
 fn does_not_wait_for_what_a_program_left_running_with_its_output() {
-    let started = Instant::now();
+    let limit = Limit::of(Duration::from_secs(4));
     // In a session of its own, as a daemon makes itself: killing the group would not reach it, and it keeps the pipe.
     let said = output_within(&mut sh("setsid sleep 5 & echo started"), LONG).unwrap();
     assert_eq!(said.stdout, b"started\n");
-    assert!(started.elapsed() < Duration::from_secs(4), "it waited for the daemon: {:?}", started.elapsed());
+    assert!(!limit.is_over(), "it waited for the daemon: {:?}", limit.ran());
 }
 
 #[test]
 fn does_not_wait_for_a_daemon_that_prints_without_end() {
-    let started = Instant::now();
+    let limit = Limit::of(Duration::from_secs(4));
     let said = output_within(&mut sh("setsid timeout 5 yes & echo started"), LONG).unwrap();
     assert!(said.status.success());
-    assert!(started.elapsed() < Duration::from_secs(4), "it waited for the daemon: {:?}", started.elapsed());
+    assert!(!limit.is_over(), "it waited for the daemon: {:?}", limit.ran());
 }
 
 #[test]

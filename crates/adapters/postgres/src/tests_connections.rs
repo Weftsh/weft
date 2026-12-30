@@ -5,9 +5,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::{Instant, sleep};
 use weft_domain::TeamId;
 use weft_ports::{BillingStore, ChangeFeed, EdgeStore};
+use weft_testkit::time_that_ran::Limit;
 
 use crate::shares::Shares;
 use crate::tests::{empty, run};
@@ -74,13 +75,20 @@ fn a_lock_is_had_once_the_stores_have_opened_every_connection_there_is() {
                 PgStores::connect_sharing(&allowing(most).await, Shares::of(most).unwrap()).await.unwrap();
             let _listening = stores.change_feed().listen(Arc::new(|_| {})).await.unwrap();
             assert!(all_at_once(&stores).await.is_empty());
-            let edge = timeout(SOON, stores.lock_edge(&team(0))).await.expect("no connection").unwrap();
-            let checkout =
-                timeout(SOON, stores.lock_billing(&team(1))).await.expect("no connection").unwrap();
-            let deploy =
-                timeout(SOON, stores.lock_billing_for_a_deploy(&team(2))).await.expect("no connection");
+            let edge =
+                Limit::of(SOON).wait_for(stores.lock_edge(&team(0))).await.expect("no connection").unwrap();
+            let checkout = Limit::of(SOON)
+                .wait_for(stores.lock_billing(&team(1)))
+                .await
+                .expect("no connection")
+                .unwrap();
+            let deploy = Limit::of(SOON)
+                .wait_for(stores.lock_billing_for_a_deploy(&team(2)))
+                .await
+                .expect("no connection");
             // With every lock held that may be, what their holders ask is answered.
-            let answered = timeout(SOON, all_at_once(&stores)).await.expect("the stores wait for the locks");
+            let answered =
+                Limit::of(SOON).wait_for(all_at_once(&stores)).await.expect("the stores wait for the locks");
             assert!(answered.is_empty(), "{answered:?}");
             stores.unlock_edge(edge).await;
             stores.unlock_billing(checkout).await;
@@ -126,6 +134,7 @@ fn calls_are_answered_still_once_the_first_connections_are_too_old() {
             .collect();
         let started = Instant::now();
         let mut refused = Vec::new();
+        // ast-grep-ignore: test-limit-counts-a-halt -- how long it goes on, past the 2 s they live.
         while started.elapsed() < Duration::from_secs(5) {
             let failed = all_at_once(&stores).await;
             refused.extend(failed.iter().map(|error| (started.elapsed().as_millis(), error.to_string())));

@@ -69,7 +69,9 @@ async fn a_storm_starts_every_request_at_once_each_on_its_own_connection() {
     assert_eq!(answers.len(), 20);
     assert!(answers.iter().all(|a| a.status == 200 && a.took >= Duration::from_millis(200)));
     assert_eq!(connections.load(Ordering::SeqCst), 20);
-    assert!(started.elapsed() < Duration::from_secs(2), "took {:?}", started.elapsed());
+    // ast-grep-ignore: test-limit-counts-a-halt -- one after another they take 4 s by the clock.
+    let at_once = started.elapsed() < Duration::from_secs(2);
+    assert!(at_once, "took {:?}", started.elapsed());
 }
 
 #[tokio::test]

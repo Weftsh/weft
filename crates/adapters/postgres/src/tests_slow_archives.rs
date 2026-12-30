@@ -3,10 +3,11 @@
 
 use std::time::Duration;
 
-use tokio::time::{Instant, timeout};
+use tokio::time::Instant;
 use weft_domain::upload::MOST_PACKED;
 use weft_domain::{ProjectId, TeamId, Timestamp, Upload, UploadId, UploadPlace};
 use weft_ports::UploadStore;
+use weft_testkit::time_that_ran::Limit;
 
 use crate::shares::Shares;
 use crate::tests::{empty, run, smallest};
@@ -46,12 +47,16 @@ fn an_archive_that_takes_longer_than_a_silent_connection_is_given_is_kept_and_re
 
         let asked = Instant::now();
         assert!(stores.hold(&team, &id, archive.clone()).await.unwrap());
-        assert!(asked.elapsed() > stores.pool.silence(), "kept after {:?}: too soon", asked.elapsed());
+        // ast-grep-ignore: test-limit-counts-a-halt -- at least this long, by the real clock.
+        let long = asked.elapsed() > stores.pool.silence();
+        assert!(long, "kept after {:?}: too soon", asked.elapsed());
 
         let asked = Instant::now();
         let read = stores.archive(&team, &id).await.unwrap();
         assert!(read == Some(archive), "another archive is read than was kept");
-        assert!(asked.elapsed() > stores.pool.silence(), "read after {:?}: too soon", asked.elapsed());
+        // ast-grep-ignore: test-limit-counts-a-halt -- at least this long, by the real clock.
+        let long = asked.elapsed() > stores.pool.silence();
+        assert!(long, "read after {:?}: too soon", asked.elapsed());
     });
 }
 
@@ -92,7 +97,7 @@ async fn silent_half_way(reads: bool) {
     way.carries(MB / 4).await;
     let all = stores.shares.all();
     way.silence(all).await;
-    let refused = timeout(SOON, call).await.expect("the call hangs").unwrap();
+    let refused = Limit::of(SOON).wait_for(call).await.expect("the call hangs").unwrap();
     let error = refused.expect_err("a silent connection answered").to_string();
     assert_eq!(stores.trouble(&error), Trouble::ConnectionRefused, "{error}");
 

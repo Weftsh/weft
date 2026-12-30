@@ -4,9 +4,10 @@
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::process::CommandExt;
 use std::process::Stdio;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use weft_domain::marketplace::NOTHING_TO_RESTORE;
+use weft_testkit::time_that_ran::Limit;
 
 use super::Service;
 
@@ -61,13 +62,13 @@ fn what_a_restore_that_was_killed_left_is_removed_where_there_is_no_dump_and_app
     service.is_backed_up();
     let mut restore = service.restores();
     let mut restore = restore.process_group(0).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
-    let asked = Instant::now();
+    let limit = Limit::of(Duration::from_secs(20));
     let sleeps = format!(
         "SELECT count(*) FROM pg_stat_activity WHERE query LIKE 'REFRESH%' AND usename = '{}'",
         service.role
     );
     while service.admin("postgres", &sleeps) == "0" {
-        assert!(asked.elapsed() < Duration::from_secs(20), "it does not come that far");
+        assert!(!limit.is_over(), "it does not come that far");
     }
     // All of it at once, as a command's cgroup goes. Postgres itself goes on.
     service.succeeds(&["kill", "-9", "--", &format!("-{}", restore.id())]);

@@ -89,6 +89,7 @@ impl<C: Connect + Clone + Send + Sync + 'static> HttpClient for Bounded<C> {
 mod tests {
     use weft_testkit::closing::Closing;
     use weft_testkit::endless::Endless;
+    use weft_testkit::time_that_ran::Limit;
 
     use super::*;
 
@@ -105,8 +106,8 @@ mod tests {
     async fn gives_up_on_an_authority_that_never_answers() {
         let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/directory", silent.local_addr().unwrap());
-        let asked = tokio::time::timeout(Duration::from_secs(10), ask(&url, Duration::from_millis(200)));
-        assert!(asked.await.expect("still asking").contains("did not finish an answer"));
+        let asked = Limit::of(Duration::from_secs(10)).wait_for(ask(&url, Duration::from_millis(200))).await;
+        assert!(asked.expect("still asking").contains("did not finish an answer"));
     }
 
     #[tokio::test]
