@@ -10,6 +10,7 @@ use weft_contracts::ServiceWorkEnd;
 use weft_domain::ObjectKey;
 use weft_ports::ObjectStore;
 use weft_testkit::block_on;
+use weft_testkit::time_that_ran::Limit;
 
 use super::*;
 use crate::services::running::tests::{DB, tell, told};
@@ -44,19 +45,25 @@ fn at(db: &Backed, path: &str) -> PathBuf {
     db.server.data.path().join("services/svc_1").join(path)
 }
 
-/// The folder it runs on, by its name.
+/// The folder it runs on, by its name. The restore's own thread may stop it between the two questions.
 fn runs_on(db: &Backed) -> Option<String> {
     let listed = db.agent.apps.runtime().processes().unwrap();
     let runs = listed.contains(&(DB.to_owned(), ProcessStatus::Running));
-    let data = runs.then(|| db.server.runtime.spec(DB).unwrap().service.unwrap().data.on_server);
+    let data = db.server.runtime.spec(DB).filter(|_| runs).map(|spec| spec.service.unwrap().data.on_server);
     data.map(|data| data.file_name().unwrap().to_str().unwrap().to_owned())
 }
 
 /// Begins `w1` on a service that does not listen as it starts anew, and looks until that is so.
 fn waits(db: &mut Backed) {
-    db.tells(Some(restore("w1")));
+    waits_with(db, restore("w1"));
+}
+
+fn waits_with(db: &mut Backed, work: Value) {
     db.server.runtime.all_listen_but(&[DB]);
+    db.tells(Some(work));
+    let limit = Limit::of(Duration::from_secs(20));
     while runs_on(db).as_deref() != Some(NEXT) {
+        assert!(!limit.is_over(), "it does not start anew");
         db.looks(1);
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -122,12 +129,7 @@ fn a_backup_may_be_read_in_the_folder_for_dumps_and_nowhere_out_of_the_two() {
         db.tells(Some(restore_at(&id, path)));
         assert_eq!(db.failed(&id), format!("the service is shown no folder with {path} in it"));
     }
-    db.server.runtime.all_listen_but(&[DB]);
-    db.tells(Some(restore_at("w1", "/var/lib/weft-dumps/it.snapshot")));
-    while runs_on(&db).as_deref() != Some(NEXT) {
-        db.looks(1);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    waits_with(&mut db, restore_at("w1", "/var/lib/weft-dumps/it.snapshot"));
     assert_eq!(std::fs::read(at(&db, "dumps/it.snapshot")).unwrap(), ROWS);
     db.server.runtime.all_listen_but(&[]);
     assert_eq!(db.ended("w1"), ServiceWorkEnd::Restored);
