@@ -1,3 +1,4 @@
+use crate::affected::Plan;
 use crate::own_tree::{file, whole};
 use crate::test_programs::program;
 use std::path::{Path, PathBuf};
@@ -41,6 +42,49 @@ fn the_tests_of_what_runs_on_a_mac_get_a_temporary_folder_that_is_a_link() {
         let named = format!("package({krate})");
         assert!(filters.iter().any(|filter| filter.contains(&named)), "{krate} gets no link: {filters:?}");
     }
+}
+
+/// Without `terminate-after` nothing ends a test that hangs: CI stops the whole job after its 15 to 25 minutes and names
+/// no test, and a person's own run never ends (issue 2288).
+#[test]
+fn a_test_that_hangs_is_ended_and_named_before_ci_stops_the_job() {
+    let every = ended_after("profile.default]").expect("a test that hangs is never ended");
+    let scenarios = ended_after("package(weft-features)").expect("scenarios that hang are never ended");
+    // What waits long on purpose still fails with its own words, and a shake still ends by its own limit.
+    for (path, waits) in [
+        ("crates/adapters/runc/src/memory_stops_tests.rs", "const FILLS_WITHIN: Duration = "),
+        ("xtask/src/shake.rs", "const CEILING: Duration = "),
+    ] {
+        let code = std::fs::read_to_string(file(path)).unwrap();
+        let waits = number_after(&code, &format!("{waits}Duration::from_secs(")).expect(path);
+        assert!(every > waits, "a test is ended after {every} s, and {path} waits {waits} s");
+    }
+    let on_a_mac = ended_after("test(passes_the_repos_own_tools_lib)").expect("never ended on a Mac");
+    let step = 60 * u64::from(Plan::EVERYTHING.gate_minutes());
+    for limit in [every, scenarios, on_a_mac] {
+        assert!(limit < step, "a test is ended after {limit} s, and CI stops the step after {step} s");
+    }
+    // It would leave servers running in the vendor's account, paid for.
+    let cloud = ended_after("package(weft-adapter-cloud) and test(on_real_)");
+    assert_eq!(cloud, None, "a case in a real cloud account is ended before its guard removed its servers");
+}
+
+/// After how many seconds `.config/nextest.toml` ends a test, by the section that holds `named`, or that it never does.
+fn ended_after(named: &str) -> Option<u64> {
+    let config = std::fs::read_to_string(file(".config/nextest.toml")).unwrap();
+    let limit = config
+        .split("\n[")
+        .filter(|section| section.lines().any(|line| !line.starts_with('#') && line.contains(named)))
+        .find_map(|section| section.lines().find(|line| line.starts_with("slow-timeout = ")))
+        .unwrap_or_else(|| panic!("no slow-timeout for {named} in .config/nextest.toml"));
+    let period = number_after(limit, "period = \"").expect("a period in seconds");
+    number_after(limit, "terminate-after = ").map(|periods| period * periods)
+}
+
+/// The number that stands right after `words`.
+fn number_after(text: &str, words: &str) -> Option<u64> {
+    let (_, rest) = text.split_once(words)?;
+    rest.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()
 }
 
 /// What a Mac leaves out is there to be left out, and Linux leaves out nothing.
