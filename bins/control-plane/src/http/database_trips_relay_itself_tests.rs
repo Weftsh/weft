@@ -6,6 +6,7 @@ use super::*;
 #[tokio::test]
 async fn a_connection_the_pool_is_still_opening_is_waited_for() {
     let relay = Relay::to(&new_database("kept").await).await;
+    // ast-grep-ignore: test-limit-counts-a-halt (no wait: one look)
     let all_given_back = async || timeout(Duration::ZERO, relay.all_given_back(2)).await.is_ok();
     let (mut first, mut second) = (Client::connect(&relay.url).await, Client::connect(&relay.url).await);
     let opening = format!("\0{OPENING}\0\0\0");

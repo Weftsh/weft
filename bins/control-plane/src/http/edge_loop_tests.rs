@@ -10,6 +10,7 @@ use weft_domain::{
     AgentReport, CloudKind, EnvTarget, Found, Placement, ProjectId, ServerId, Standing, TeamId, Timestamp,
 };
 use weft_ports::{Clock, CloudStore, EdgeStore, ProviderError, ServerStore, UptimeProbe};
+use weft_testkit::time_that_ran::Limit;
 use weft_testkit::traced_through;
 
 use super::super::servers::release;
@@ -92,7 +93,7 @@ async fn until(what: &str, mut seen: impl AsyncFnMut() -> bool) {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     };
-    tokio::time::timeout(Duration::from_secs(20), looking).await.expect(what);
+    Limit::of(Duration::from_secs(20)).wait_for(looking).await.expect(what);
 }
 
 #[tokio::test]
@@ -169,9 +170,7 @@ async fn a_look_at_an_address_at_rest_ends_while_someone_else_holds_the_teams_ed
     assert_eq!(edge().await.rests_at(), Some(&holder));
     let asked = async || plane.cloud(CloudKind::Hetzner).asked_of_address(&edge().await.address_id).0;
     let (before, held) = (asked().await, plane.state.servers.lock_edge(&team).await.unwrap());
-    tokio::time::timeout(Duration::from_secs(20), look_once(&plane.state))
-        .await
-        .expect("it waits for nobody");
+    Limit::of(Duration::from_secs(20)).wait_for(look_once(&plane.state)).await.expect("it waits for nobody");
     plane.state.servers.unlock_edge(held).await;
     assert_eq!(asked().await, before + 1);
 }
@@ -358,15 +357,13 @@ async fn a_router_that_never_answers_keeps_no_other_team_waiting_and_holds_nothi
     let looking = tokio::spawn(crate::edge::run_every(every, plane.state.clone(), probe, plane.clock.now()));
     // In its first minute the control plane asks nobody; after it, both holders' routers.
     plane.clock.advance(Duration::from_secs(120));
-    tokio::time::timeout(Duration::from_secs(20), asked.notified())
-        .await
-        .expect("the silent router is asked");
+    Limit::of(Duration::from_secs(20)).wait_for(asked.notified()).await.expect("the silent router is asked");
     let next = Some(next);
     until("the other team's new holder", async || plane.holder(&team).await == next).await;
     assert!(told.again(None).await.is_some(), "its servers and names are told");
     until("its address there", async || plane.routed_to(&team, kind).await == next).await;
     assert_eq!(plane.holder(&silent).await, Some(kept), "still waited for");
-    let held = tokio::time::timeout(Duration::from_secs(20), plane.state.servers.lock_edge(&silent)).await;
+    let held = Limit::of(Duration::from_secs(20)).wait_for(plane.state.servers.lock_edge(&silent)).await;
     plane.state.servers.unlock_edge(held.expect("no lock is held meanwhile").unwrap()).await;
     looking.abort();
 }

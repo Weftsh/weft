@@ -7,6 +7,7 @@ use weft_application::NewProject;
 use weft_domain::{ProductionAlias, RevisionId, RevisionStatus, TeamId};
 use weft_ports::{ActivityStore, DeploymentStore, ProjectStore};
 use weft_testkit::deployment_store::revision;
+use weft_testkit::time_that_ran::Limit;
 
 use super::*;
 use crate::fixtures::stop;
@@ -70,10 +71,11 @@ impl World {
     /// A minute's pass, two of a team's at once and three of all: who was asked, and when into it.
     async fn pass(&mut self) -> Vec<(String, u64)> {
         let probe = Arc::new(SomeAreSilent { began: Instant::now(), asked: Mutex::default() });
+        let limit = Limit::of(Duration::from_secs(59));
         for (project, checked) in check_in_turns(&self.state, &probe, &self.turns, &mut self.late).await {
             assert!(matches!(checked, Ok(Some(_))), "{}: {checked:?}", project.name);
         }
-        assert!(probe.began.elapsed() < Duration::from_secs(59), "it ran into the next minute's");
+        assert!(!limit.is_over(), "it ran into the next minute's");
         self.clock.advance(Duration::from_secs(60));
         std::mem::take(&mut *probe.asked.lock().unwrap())
     }

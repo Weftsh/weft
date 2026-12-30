@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
 use tokio::task::{JoinHandle, JoinSet, yield_now};
-use tokio::time::{sleep, timeout};
+use tokio::time::sleep;
 use weft_adapter_fakes::{FakeStripe, PLAN_PRICE};
 use weft_adapter_postgres::{PgStores, Shares, in_places};
 use weft_domain::{
@@ -23,6 +23,7 @@ use weft_ports::{
     BillingStore, Buckets as _, GitHubApp, GitHubError, InstallationStore, InstalledRepo, ObjectStore as _,
     ProjectStore as _,
 };
+use weft_testkit::time_that_ran::Limit;
 
 use super::super::billing::tests::SECRET;
 use super::super::session_tests::send;
@@ -71,7 +72,9 @@ pub(super) fn claims_of(state: &AppState<Postgres>, servers: Range<usize>) -> Jo
 }
 
 pub(super) async fn all_answered(claims: JoinSet<(StatusCode, Value)>) {
-    for (status, answer) in timeout(SOON, claims.join_all()).await.expect("a claim was not answered") {
+    for (status, answer) in
+        Limit::of(SOON).wait_for(claims.join_all()).await.expect("a claim was not answered")
+    {
         assert_eq!(status, StatusCode::OK, "{answer}");
         assert!(answer == json!({}) || answer == json!({"deliveries": []}), "{answer}");
     }
@@ -93,7 +96,7 @@ pub(super) async fn until(url: &str, count: &str, number: usize) {
             sleep(Duration::from_millis(5)).await;
         }
     };
-    timeout(SOON, counted).await.unwrap_or_else(|_| panic!("not {number}: {count}"));
+    Limit::of(SOON).wait_for(counted).await.unwrap_or_else(|_| panic!("not {number}: {count}"));
 }
 
 /// Counts who waits for a lock that is `of_these`, in the one database: Postgres lists every database's locks in each, and
@@ -175,7 +178,7 @@ async fn claims_that_are_held_keep_no_place() {
                 yield_now().await;
             }
         };
-        timeout(SOON, both).await.expect("both claims subscribe");
+        Limit::of(SOON).wait_for(both).await.expect("both claims subscribe");
         all_answered(claims_of(&state, 1..2)).await;
     };
     tokio::select! {
@@ -231,7 +234,7 @@ async fn a_build_whose_token_github_does_not_give_keeps_no_other_servers_claim_w
     let app = router(state.clone());
     let build =
         tokio::spawn(async move { ask(&app, WORK, json!({"server": "srv_1", "memory_mb": 65536})).await });
-    timeout(SOON, github.0.notified()).await.expect("GitHub was not asked for a token");
+    Limit::of(SOON).wait_for(github.0.notified()).await.expect("GitHub was not asked for a token");
     all_answered(claims_of(&state, 0..1)).await;
     assert!(!build.is_finished());
     build.abort();
@@ -256,9 +259,10 @@ async fn a_bucket_that_does_not_answer_is_waited_for_without_a_place() {
         drop(places.free.acquire().await.unwrap());
         drop(asked);
     };
+    let limit = Limit::of(SOON);
     tokio::select! {
         removed = removes => panic!("nobody answered, and it is {removed:?}"),
-        looked = timeout(SOON, looks) => looked.expect("the claim has its place still"),
+        looked = limit.wait_for(looks) => looked.expect("the claim has its place still"),
     }
 }
 
@@ -293,7 +297,7 @@ async fn a_claim_that_waits_for_its_teams_lock_keeps_no_other_servers_waiting() 
     all_answered(claims_of(&state, 0..1)).await;
     assert!(!claim.is_finished());
     other.billing.unlock_billing(lock).await;
-    assert_eq!(timeout(SOON, claim).await.unwrap().unwrap(), json!({}));
+    assert_eq!(Limit::of(SOON).wait_for(claim).await.unwrap().unwrap(), json!({}));
 }
 
 /// Until 27 December 2026 it waited in line for a place with the lock, and every team's deploys waited for that one.
@@ -308,11 +312,11 @@ async fn a_claim_that_has_its_teams_lock_keeps_no_other_teams_deploy_from_going_
     other.billing.unlock_billing(lock).await;
     let hubot = TeamId::parse("team_hubot").unwrap();
     let deploys = state.billing.lock_billing_for_a_deploy(&hubot);
-    let turn = timeout(SOON, deploys).await.expect("the claim has the lock still").unwrap();
+    let turn = Limit::of(SOON).wait_for(deploys).await.expect("the claim has the lock still").unwrap();
     state.billing.unlock_billing(turn).await;
     assert!(!claim.is_finished(), "it went on without a place once it had given the lock up");
     drop(taken);
-    assert_eq!(timeout(SOON, claim).await.unwrap().unwrap(), json!({}));
+    assert_eq!(Limit::of(SOON).wait_for(claim).await.unwrap().unwrap(), json!({}));
 }
 
 #[tokio::test]

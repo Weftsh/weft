@@ -6,7 +6,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use tokio::sync::watch;
-use tokio::time::timeout;
 use weft_adapter_fakes::{FakeServers, ManualClock, TestSshKeys};
 use weft_adapter_postgres::Shares;
 use weft_domain::{AgentReport, ConnectionKey, ServerConnection, ServerId, SshTarget, TeamId, Timestamp};
@@ -14,6 +13,7 @@ use weft_ports::{
     ActivityStore as _, InstallKeyStore as _, Ran, Remote, RemoteError, RemoteShell, ServerStore as _,
     SshInstallStore as _, SshKeys as _,
 };
+use weft_testkit::time_that_ran::Limit;
 
 use super::relay::{Relay, new_database};
 use super::sweep_places::stale_uploads;
@@ -147,7 +147,8 @@ async fn no_connection_is_out_while_the_servers_are_asked_and_none_has_answered(
         }
         relay.all_given_back(0).await;
     };
-    timeout(Duration::from_secs(15), every_server)
+    Limit::of(Duration::from_secs(15))
+        .wait_for(every_server)
         .await
         .expect("a server waits for a place, or a place for a server");
     assert!(!turning.is_finished());
