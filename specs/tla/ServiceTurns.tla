@@ -32,6 +32,8 @@
 (* "unnamed": the word that a service runs does not say on which turn.     *)
 (* "late": the word that comes last counts, also when it is an older one.  *)
 (* "waits": one that ended is not started while the image cannot be had.   *)
+(* "whose": any whole image beside is taken for the one that is needed.    *)
+(* "kept": one that ended starts on the password of the turn written.      *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences
 
@@ -144,7 +146,7 @@ Receives == told # Now /\ Hands(Now)
 \* None from before a delete comes after one that named it: taken as given, as in `ServiceRuns`.
 ReceivesAnOldOne == \E answer \in past : (named => answer.gone) /\ answer # told /\ Hands(answer)
 
-IsToRun == told.is /\ ~told.gone /\ data = "whole"
+IsToRun == told.is /\ ~told.gone
 IsNew == told.turn > written
 IsHere == here = Whole(Of(told.turn).image)
 
@@ -160,7 +162,7 @@ Fetches ==
        \/ next.image = Of(told.turn).image /\ ~next.whole /\ CanBeHad /\ next' = Whole(next.image)
     /\ UNCHANGED <<control, heard, past, named, agent, said, written, here, data, begun, runtime>>
 
-IsOnTheDisk == IsHere \/ next = Whole(Of(told.turn).image)
+IsOnTheDisk == IsHere \/ next = Whole(Of(told.turn).image) \/ (Flaw = "whose" /\ next.whole)
 
 \* With no container there it stops nothing, or a start that an earlier agent left. One that runs is left to a backup or
 \* a restore that the agent was told of or that runs in it.
@@ -189,7 +191,7 @@ PutsAside ==
 
 PutsInPlace ==
     /\ ~here.whole
-    /\ \/ knows /\ at = "stopped" /\ next.whole /\ IsToRun /\ UNCHANGED at
+    /\ \/ knows /\ at = "stopped" /\ IsToRun /\ UNCHANGED at
        \/ ~knows /\ at = "fetched" /\ at' = "looks"
     /\ here' = [next EXCEPT !.whole = @ \/ ~knows] /\ next' = None
     /\ UNCHANGED <<control, heard, past, named, knows, told, asked, said, written, data, begun, runtime>>
@@ -204,7 +206,8 @@ WritesTheTurn ==
 AsksToStart ==
     /\ at \in {"looks", "stopped"} /\ IsToRun /\ boxes = 0 /\ here.whole
     /\ IF knows THEN told.turn = written \/ (IsNew /\ ~IsOnTheDisk /\ Flaw # "waits") ELSE IsHere
-    /\ asked' = [image |-> here.image, password |-> Of(told.turn).password, rest |-> told.rest,
+    /\ asked' = [image |-> here.image, rest |-> told.rest,
+                 password |-> Of(IF Flaw = "kept" THEN written ELSE told.turn).password,
                  turn |-> IF knows /\ IsHere THEN told.turn ELSE on.turn]
     /\ at' = "starting"
     /\ UNCHANGED <<control, heard, past, named, knows, told, said, disk, runtime>>
@@ -333,10 +336,18 @@ RaisedAlone == [][made' # made => (~deleted /\ ~inHand)]_vars
 Begins == boxes' > boxes \/ on' # on
 StartsOnAWholeImage == [][Begins => (here.whole /\ on'.image = here.image)]_vars
 NeverOnAnOlderImage == [][Begins => on'.image >= Of(on.turn).image]_vars
-DeletedIsNotStarted == [][(at' = "starting" /\ at # "starting") => ~named]_vars
+AsksForAStart == at' = "starting" /\ at # "starting"
+DeletedIsNotStarted == [][AsksForAStart => ~named]_vars
+StartsOnWhatItWasTold ==
+    [][AsksForAStart => /\ asked'.password = Of(told.turn).password /\ asked'.rest = told.rest
+                        /\ (knows /\ here = Whole(Of(told.turn).image)) => asked'.turn = told.turn]_vars
 
 Stops == at = "looks" /\ at' \in {"stopping", "stopped"} /\ ~told.gone
-StopsWithTheImageHere == [][Stops => (IsHere \/ next.whole)]_vars
+\* The image of the turn it was told of and no other, but for the one state that `IsBeside` is for. Spelled out: a claim that
+\* went by the agent's own `IsOnTheDisk` would hold whatever that says.
+StopsWithTheImageHere ==
+    [][Stops => (Whole(Of(told.turn).image) \in {here, next} \/ (~here.whole /\ next.whole))]_vars
+WrittenNeverFalls == [][written' >= written]_vars
 StopsOnlyForTheTurn == [][(Stops /\ boxes > 0) => told.turn > on.turn]_vars
 CutsNoWorkShort == [][(Stops /\ boxes > 0) => (told.work = 0 /\ ~command)]_vars
 
