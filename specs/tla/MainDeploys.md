@@ -16,10 +16,12 @@ not GitHub starts a deploy after a run that a workflow asked for. Twelve broken 
 `Commits = 3` held too, by hand on 2026-12-29: 815,548 states, two and a half to five minutes, which is too long for every run.
 Do that again after a change to the rules.
 
-`MainDeploysAgainMC` with `Commits = 3` and `MaxAgain = 1` breaks `PassedGoesLive`. CI passes a commit on a run the job asked
-for, and GitHub starts no deploy after it. Then pushes go on for ever, and each time the job looks, a newer commit's run is red
-or lost already: it asks for that one again, and never comes to the deploy it owes. For real, a newer run would have to end so
-between two looks, half a minute apart, again and again. `NewestIsLive` and every invariant hold at that size (6,264,512 states)
+`MainDeploysAgainMC` with `Commits = 3` and `MaxAgain = 1` breaks `PassedGoesLive`, by hand on 2026-12-30. CI passes a commit
+on a run the job asked for, and GitHub starts no deploy after it. Then pushes go on for ever, and each look finds a CI run that
+is red or lost: the job asks for that one again, and never comes to the deploy it owes. In the model it is the owed commit's own
+run, which a person started again: a newer commit's run loses its place to it, that commit is forgotten, and the owed one's ends
+red. The job goes by `main`'s history, which forgets none, so for real a newer commit's run would have to be red or lost at every
+look, half a minute apart. `NewestIsLive`, `NewestIsChecked` and every invariant hold at that size (6,264,512 states)
 
 ## What `MainDeploys` claims
 
