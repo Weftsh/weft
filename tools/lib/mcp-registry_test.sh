@@ -37,8 +37,13 @@ export PATH="$tmp/bin:$PATH"
 
 python3 "$here/mcp_registry_standin.py" "$tmp" &
 registry=$!
-for _ in $(seq 100); do [ ! -e "$tmp/port" ] || break; sleep 0.1; done
-[ -e "$tmp/port" ] || fail "the stand-in did not start"
+# A minute only says that it hangs: beside all the other script tests, a Mac once took more than ten seconds (issue 2353).
+for _ in $(seq 600); do
+  [ ! -e "$tmp/port" ] || break
+  kill -0 "$registry" 2>/dev/null || { registry=''; fail "the stand-in ended without writing its port"; }
+  sleep 0.1
+done
+[ -e "$tmp/port" ] || fail "the stand-in still runs, and has not written its port after 60 seconds"
 MCP_REGISTRY_URL=http://127.0.0.1:$(cat "$tmp/port")
 export MCP_REGISTRY_URL
 

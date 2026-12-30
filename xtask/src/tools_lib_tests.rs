@@ -274,7 +274,7 @@ fn says_which_test_took_long_and_which_still_runs() {
     std::fs::write(root.join("tools/lib/helper.sh"), "true\n").unwrap();
     std::fs::write(root.join("tools/lib/quick_test.sh"), "exit 0\n").unwrap();
     // It ends once it was said to be still running.
-    let waits = "for _ in $(seq 600); do [ -e said ] && exit; sleep 0.05; done; exit 1\n";
+    let waits = "for _ in $(seq 1200); do [ -e said ] && exit; sleep 0.05; done; exit 1\n";
     std::fs::write(root.join("tools/factory/waits_test.sh"), waits).unwrap();
     let said_at = |slow: Duration| {
         let _ = std::fs::remove_file(root.join("said"));
@@ -306,7 +306,7 @@ fn the_tests_run_side_by_side() {
     // Each waits for the other to begin.
     for (name, other) in [("a", "b"), ("b", "a")] {
         let test = format!(
-            "cd \"$(dirname \"$0\")\"; touch {name}; for _ in $(seq 200); do [ -e {other} ] && exit; sleep 0.05; done; exit 1\n"
+            "cd \"$(dirname \"$0\")\"; touch {name}; for _ in $(seq 1200); do [ -e {other} ] && exit; sleep 0.05; done; exit 1\n"
         );
         std::fs::write(root.join(format!("tools/lib/{name}_test.sh")), test).unwrap();
     }

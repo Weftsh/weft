@@ -43,7 +43,7 @@ server.serve_forever()
 PY
 python3 -I "$tmp/router.py" "$tmp" &
 standin=$!
-for _ in $(seq 1 300); do [ ! -f "$tmp/port" ] || break; sleep 0.1; done
+for _ in $(seq 1 600); do [ ! -f "$tmp/port" ] || break; sleep 0.1; done
 [ -f "$tmp/port" ] || fail "the stand-in router did not start"
 ROUTER=$(cat "$tmp/port")
 times() { grep -cxF "$1" "$tmp/asked" || true; }

@@ -48,10 +48,12 @@ case "$*" in *v1/servers*) echo "[{\\"id\\":\\"srv_a\\",\\"status\\":\\"online\\
 RUNS = """runs() { echo "$2" >"$FAKE/$1-pid.half"; mv "$FAKE/$1-pid.half" "$FAKE/$1-pid"; }
 """
 MEET = f"""#!/usr/bin/env bash
-{RUNS}""" + """meet() { # Fails unless the other one begins while this one runs.
+{RUNS}""" + """meet() { # Fails unless the other one begins while this one runs, and gives it a minute (issue 2353).
   [ -e "$FAKE/meet" ] || return 0; touch "$FAKE/$1-began"
-  for _ in $(seq 100); do [ ! -e "$FAKE/$2-began" ] || return 0; sleep 0.05; done; echo "$2 never began"; exit 1; }
+  for _ in $(seq 1200); do [ ! -e "$FAKE/$2-began" ] || return 0; sleep 0.05; done; echo "$2 never began"; exit 1; }
 """
+# Longer than the minute of `meet`, so that a run in which the two never met ends by itself and says so.
+MEETS_WITHIN = 180
 # As the real one does it: a Postgres that does not run loses its data, and (with `hangs`) no agent is started before the
 # control plane was waited for, on the real one's own line. The agent's memory is what the real one's own words make it.
 UP = f"""#!/bin/bash
@@ -245,7 +247,7 @@ class Stack(unittest.TestCase):
 
     def test_nothing_is_installed_that_is_there_and_the_builds_run_at_the_same_time(self):
         self.given("meet")
-        self.run_it("up")
+        self.run_it("up", within=MEETS_WITHIN)
         self.assertNotIn("apt-get", self.asked())
 
     def test_a_build_that_fails_ends_it_with_its_own_output(self):
@@ -253,7 +255,7 @@ class Stack(unittest.TestCase):
         self.given("meet")
         self.given("cargo-fails")
         self.given("pnpm-hangs")
-        said, last = self.run_it("up", code=1)
+        said, last = self.run_it("up", code=1, within=MEETS_WITHIN)
         self.assertIn("could not compile `weft-domain`", said)
         self.assertNotIn("\n10\n", said)
         self.assertNotIn("the dashboard builds", said)
