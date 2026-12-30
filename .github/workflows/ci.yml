@@ -328,6 +328,11 @@ jobs:
           echo "$CADDY_SHA256  $RUNNER_TEMP/caddy.tar.gz" | sha256sum -c -
           sudo tar -xzf "$RUNNER_TEMP/caddy.tar.gz" -C /usr/local/bin caddy
           caddy version
+      - name: strace, which a test of xtask needs
+        run: |
+          command -v strace || sudo apt-get install -y -qq --no-install-recommends strace ||
+            { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends strace; }
+          strace --version | head -n 1
       - name: The Rust tests, on what changed
         timeout-minutes: ${{ fromJSON(needs.plan.outputs.rust_minutes) }}
         env:
@@ -393,6 +398,11 @@ jobs:
           echo "$CADDY_SHA256  $RUNNER_TEMP/caddy.tar.gz" | sha256sum -c -
           sudo tar -xzf "$RUNNER_TEMP/caddy.tar.gz" -C /usr/local/bin caddy
           caddy version
+      - name: strace, which holds up a test's threads
+        run: |
+          command -v strace || sudo apt-get install -y -qq --no-install-recommends strace ||
+            { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends strace; }
+          strace --version | head -n 1
       - name: The change's own Rust tests, scenarios and tests of scripts, on a busy machine
         run: cargo xtask shake --base "$MAIN"
 

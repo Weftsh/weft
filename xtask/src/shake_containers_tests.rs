@@ -144,6 +144,7 @@ fn the_changes_tests_that_need_what_a_machine_has_not_are_left_out_by_name_and_r
         listed: BTreeSet::from([saves.clone(), runs.clone()]),
         programs: Vec::new(),
         env: Vec::new(),
+        runner: None,
         held: None,
     };
     let mut last = Vec::new();

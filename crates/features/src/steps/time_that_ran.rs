@@ -1,0 +1,123 @@
+//! The limit of a wait that ends because something never came, in the time that ran. A machine can stand still for a
+//! minute, and the clock goes on: a limit read off it alone was over before the thing waited for had run at all.
+
+use std::pin::pin;
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant as Real};
+
+use tokio::time::Instant;
+use tokio::time::error::Elapsed;
+
+/// How often the process notes that it runs.
+const NOTED_EVERY: Duration = Duration::from_millis(100);
+/// What counts of the time between two notes. A busy machine is late with a note, but not by this much, and as each halt
+/// takes this from a limit, what never comes ends the wait however often the machine stands still.
+const COUNTS: Duration = Duration::from_secs(1);
+
+/// The process's own notes, kept from the first limit on by a thread that does nothing else: so a look that holds its
+/// thread for five seconds counts as five.
+static NOTES: LazyLock<Arc<Notes>> = LazyLock::new(|| {
+    let notes = Arc::new(Notes::by(Real::now));
+    let kept = Arc::clone(&notes);
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(NOTED_EVERY);
+            kept.note();
+        }
+    });
+    notes
+});
+
+/// When the process was last seen to run, and how long it has stood still. By the real clock, never tokio's: where a test
+/// has that one pass at once, each jump would look like a halt.
+#[derive(Debug)]
+struct Notes {
+    /// The last note, and the time stood still before it.
+    last: Mutex<(Real, Duration)>,
+    now: fn() -> Real,
+}
+
+impl Notes {
+    fn by(now: fn() -> Real) -> Self {
+        Self { last: Mutex::new((now(), Duration::ZERO)), now }
+    }
+
+    fn note(&self) {
+        let mut last = self.last.lock().unwrap();
+        let now = (self.now)();
+        *last = (now, last.1 + stood_between(last.0, now));
+    }
+
+    /// How long the process has stood still until now. The time since the last note is counted too: a wait may wake from
+    /// a halt before the thread that notes it.
+    fn stood(&self) -> Duration {
+        let last = self.last.lock().unwrap();
+        last.1 + stood_between(last.0, (self.now)())
+    }
+}
+
+fn stood_between(last: Real, now: Real) -> Duration {
+    now.saturating_duration_since(last).saturating_sub(COUNTS)
+}
+
+/// Whether tokio's clock is the real one. A test's own (`start_paused`) goes on through no halt, so there is none to
+/// leave out of it.
+fn is_real() -> bool {
+    let before = Real::now();
+    let told = Instant::now().into_std();
+    before <= told && told <= Real::now()
+}
+
+/// How long a wait may take, in time that ran. Begun when it is made.
+#[derive(Debug)]
+pub(super) struct Limit {
+    within: Duration,
+    since: Instant,
+    /// Whose notes it goes by, and how long those had stood still when it began.
+    notes: Option<(Arc<Notes>, Duration)>,
+}
+
+impl Limit {
+    pub(super) fn of(within: Duration) -> Self {
+        Self::by(is_real().then(|| Arc::clone(&NOTES)), within)
+    }
+
+    fn by(notes: Option<Arc<Notes>>, within: Duration) -> Self {
+        // The notes first, here, and last in `ran`: a halt between the two then makes a wait longer, never shorter.
+        let notes = notes.map(|notes| (Arc::clone(&notes), notes.stood()));
+        Self { within, since: Instant::now(), notes }
+    }
+
+    /// How long it has run. A halt that comes while this is asked is left out before it is counted, so the next answer
+    /// may be a smaller one.
+    pub(super) fn ran(&self) -> Duration {
+        let passed = self.since.elapsed();
+        let stood = self.notes.as_ref().map(|(notes, before)| notes.stood().saturating_sub(*before));
+        passed.saturating_sub(stood.unwrap_or_default())
+    }
+
+    /// Whether it has run out. Ask before a look, so that one is taken after the limit.
+    pub(super) fn is_over(&self) -> bool {
+        self.ran() >= self.within
+    }
+
+    pub(super) fn longer_by(&mut self, more: Duration) {
+        self.within += more;
+    }
+
+    /// `tokio::time::timeout` for what is left of it: `what` is looked at once more after the limit.
+    pub(super) async fn wait_for<T>(&self, what: impl Future<Output = T>) -> Result<T, Elapsed> {
+        let mut what = pin!(what);
+        loop {
+            let left = self.within.saturating_sub(self.ran());
+            let ended = tokio::time::timeout(left, what.as_mut()).await;
+            if ended.is_ok() || self.is_over() {
+                return ended;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "time_that_ran_tests.rs"]
+mod tests;

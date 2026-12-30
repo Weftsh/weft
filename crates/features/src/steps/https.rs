@@ -8,6 +8,7 @@ use cucumber::{given, then, when};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::task::JoinHandle;
 
+use super::time_that_ran::Limit;
 use crate::world::Weft;
 
 #[when("the server's router asks for the certificates it needs")]
@@ -92,7 +93,7 @@ pub(super) async fn answer_at(
     let mut got = Vec::new();
     let mut stage = NO_CONNECTION;
     let answered = get(address, root, (host, headers), &mut got, &mut stage);
-    let ended = match tokio::time::timeout(ANSWERED_WITHIN, answered).await {
+    let ended = match Limit::of(ANSWERED_WITHIN).wait_for(answered).await {
         Ok(Ok(())) => return Ok(String::from_utf8(got).expect("the answer is not UTF-8")),
         Ok(Err(error)) => error.to_string(),
         Err(_) => format!("nothing more in {} s", ANSWERED_WITHIN.as_secs()),
