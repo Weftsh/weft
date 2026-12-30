@@ -12,6 +12,7 @@
 //! PostHog takes a batch as Weft sends it (its host, path, body and key), not what it makes of the events afterwards. The log
 //! lines are of the module `weft-contract` and dated 1970 too, and are taken the same way.
 
+use weft_reach::Trust;
 use weft_testkit::real::setting;
 
 use super::PostHog;
@@ -19,7 +20,7 @@ use super::PostHog;
 async fn project() -> (PostHog, ()) {
     let host = std::env::var("WEFT_POSTHOG_HOST").ok().filter(|host| !host.is_empty());
     let host = host.unwrap_or_else(|| "https://us.i.posthog.com".to_owned());
-    (PostHog::new(&host, &setting("WEFT_POSTHOG_KEY")), ())
+    (PostHog::new(&host, &setting("WEFT_POSTHOG_KEY"), &Trust::default()), ())
 }
 
 fn run<F: std::future::Future>(future: F) -> F::Output {

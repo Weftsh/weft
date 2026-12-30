@@ -42,14 +42,14 @@ fn posthog_here() -> (String, mpsc::Receiver<(String, Value)>) {
 
 async fn here() -> (PostHog, mpsc::Receiver<(String, Value)>) {
     let (host, received) = posthog_here();
-    (PostHog::new(&host, "phc_test"), received)
+    (PostHog::new(&host, "phc_test", &Trust::default()), received)
 }
 
 #[test]
 fn sends_a_batch_with_the_key_by_team_with_its_properties_and_time() {
     run(async {
         let (host, received) = posthog_here();
-        let posthog = PostHog::new(&format!("{host}/"), "phc_test");
+        let posthog = PostHog::new(&format!("{host}/"), "phc_test", &Trust::default());
         let event = weft_testkit::analytics::event("signed_in");
         posthog.capture(vec![event]).await.unwrap();
         let (path, body) = received.recv().unwrap();
@@ -70,7 +70,7 @@ fn sends_a_batch_with_the_key_by_team_with_its_properties_and_time() {
 fn says_when_posthog_is_out_of_reach() {
     run(async {
         let closed = weft_testkit::closed_port();
-        let posthog = PostHog::new(&format!("http://{}", closed.address()), "phc_test");
+        let posthog = PostHog::new(&format!("http://{}", closed.address()), "phc_test", &Trust::default());
         let refused = posthog.capture(vec![weft_testkit::analytics::event("x")]).await;
         assert!(matches!(refused, Err(AnalyticsError::Unavailable(_))), "{refused:?}");
     });
@@ -81,8 +81,8 @@ fn gives_up_on_a_posthog_that_takes_the_batch_and_never_answers() {
     run(async {
         let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = silent.local_addr().unwrap();
-        let posthog =
-            PostHog::new(&format!("http://{address}"), "phc_test").with_limit(Duration::from_millis(300));
+        let posthog = PostHog::new(&format!("http://{address}"), "phc_test", &Trust::default())
+            .with_limit(Duration::from_millis(300));
         let started = std::time::Instant::now();
         let refused = posthog.capture(vec![weft_testkit::analytics::event("x")]).await;
         assert!(matches!(refused, Err(AnalyticsError::Unavailable(_))), "{refused:?}");
@@ -97,7 +97,7 @@ weft_testkit::analytics_contract!(async here(), run);
 fn never_follows_a_redirect_off_its_host() {
     run(async {
         let vendor = weft_testkit::redirect::Redirecting::start();
-        let sent = PostHog::new(&vendor.url, "phc_key")
+        let sent = PostHog::new(&vendor.url, "phc_key", &Trust::default())
             .capture(vec![weft_testkit::analytics::event("signed_in")])
             .await;
         assert!(sent.is_err(), "{sent:?}");
@@ -161,7 +161,9 @@ fn sends_a_batch_on_this_thread_for_a_process_about_to_die() {
             exception_list("panic", "boom", false, LANG_RUST, &[("panic", "main.rs:1".to_owned())]),
         ),
     );
-    assert!(PostHog::new(&host, "phc_test").send_blocking(&[event], Duration::from_secs(5)));
+    assert!(
+        PostHog::new(&host, "phc_test", &Trust::default()).send_blocking(&[event], Duration::from_secs(5))
+    );
     let (path, body) = received.recv().unwrap();
     assert_eq!(path, "/batch/");
     assert_eq!(body["batch"][0]["properties"]["source"], "weft-backend");
@@ -172,7 +174,7 @@ fn sends_a_batch_on_this_thread_for_a_process_about_to_die() {
     );
 
     let closed = weft_testkit::closed_port();
-    let refused = PostHog::new(&format!("http://{}", closed.address()), "phc_test")
+    let refused = PostHog::new(&format!("http://{}", closed.address()), "phc_test", &Trust::default())
         .send_blocking(&[weft_testkit::analytics::event("x")], Duration::from_millis(300));
     assert!(!refused);
 }

@@ -4811,6 +4811,7 @@ dependencies = [
  "ureq",
  "weft-domain",
  "weft-ports",
+ "weft-reach",
  "weft-testkit",
 ]
 
@@ -4913,6 +4914,7 @@ dependencies = [
  "ureq",
  "weft-domain",
  "weft-ports",
+ "weft-reach",
  "weft-testkit",
 ]
 
@@ -4951,6 +4953,7 @@ dependencies = [
  "tokio",
  "ureq",
  "weft-ports",
+ "weft-reach",
  "weft-testkit",
 ]
 
@@ -4963,6 +4966,7 @@ dependencies = [
  "ureq",
  "weft-domain",
  "weft-ports",
+ "weft-reach",
  "weft-testkit",
 ]
 

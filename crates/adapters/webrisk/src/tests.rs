@@ -7,7 +7,7 @@ fn run<F: std::future::Future>(future: F) -> F::Output {
 }
 
 async fn canned() -> (WebRisk, ()) {
-    (WebRisk::at(&serve_canned_listings(), CANNED_KEY), ())
+    (WebRisk::at(&serve_canned_listings(), CANNED_KEY, &Trust::default()), ())
 }
 
 weft_testkit::url_reputation_contract!(async canned(), run);
@@ -16,7 +16,9 @@ weft_testkit::url_reputation_contract!(async canned(), run);
 fn says_a_key_google_does_not_know_is_refused_without_repeating_it() {
     run(async {
         let key = "a-key-nobody-gave";
-        let refused = WebRisk::at(&serve_canned_listings(), key).listed("https://phish.weft.test/").await;
+        let refused = WebRisk::at(&serve_canned_listings(), key, &Trust::default())
+            .listed("https://phish.weft.test/")
+            .await;
         let Err(ReputationError::Refused(why)) = refused else { panic!("{refused:?}") };
         assert_eq!(why, "API key not valid.");
         assert!(!why.contains(key));
@@ -25,7 +27,7 @@ fn says_a_key_google_does_not_know_is_refused_without_repeating_it() {
 
 #[test]
 fn never_shows_the_key() {
-    let risk = WebRisk::new("the-operators-own-key");
+    let risk = WebRisk::new("the-operators-own-key", &Trust::default());
     let shown = format!("{risk:?}");
     assert!(!shown.contains("the-operators-own-key"), "{shown}");
     assert!(shown.contains("webrisk.googleapis.com"));
@@ -34,7 +36,7 @@ fn never_shows_the_key() {
 #[test]
 fn says_web_risk_is_unavailable_where_nothing_answers() {
     run(async {
-        let answer = WebRisk::at("http://127.0.0.1:9", "the-operators-own-key")
+        let answer = WebRisk::at("http://127.0.0.1:9", "the-operators-own-key", &Trust::default())
             .listed("https://shop.weft.test/")
             .await;
         let Err(ReputationError::Unavailable(why)) = answer else { panic!("{answer:?}") };
@@ -53,8 +55,9 @@ fn reads_only_the_threats_it_knows() {
 fn never_follows_a_redirect_off_its_host_and_so_never_hands_the_key_there() {
     run(async {
         let vendor = weft_testkit::redirect::Redirecting::start();
-        let answer =
-            WebRisk::at(&vendor.url, "the-operators-own-key").listed("https://shop.weft.test/").await;
+        let answer = WebRisk::at(&vendor.url, "the-operators-own-key", &Trust::default())
+            .listed("https://shop.weft.test/")
+            .await;
         vendor.assert_nothing_followed();
         let Err(ReputationError::Unavailable(why)) = answer else { panic!("{answer:?}") };
         assert!(!why.contains("the-operators-own-key"), "{why}");
@@ -65,7 +68,8 @@ fn never_follows_a_redirect_off_its_host_and_so_never_hands_the_key_there() {
 fn reads_no_more_of_an_answer_without_end_than_its_most() {
     run(async {
         let vendor = weft_testkit::endless::Endless::start();
-        let answer = WebRisk::at(&vendor.url, "a-key").listed("https://shop.weft.test/").await;
+        let answer =
+            WebRisk::at(&vendor.url, "a-key", &Trust::default()).listed("https://shop.weft.test/").await;
         assert!(answer.is_err(), "{answer:?}");
         vendor.assert_cut_off_at(weft_ports::MOST_ANSWER);
     });
