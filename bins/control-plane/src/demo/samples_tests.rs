@@ -1,7 +1,7 @@
 //! The demo's projects, deployments and build logs: what one names the others know, at whatever time they are asked.
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use axum::Router;
@@ -21,6 +21,8 @@ const DAY: u64 = 24 * 60 * MINUTE;
 /// 2026-12-30, seven minutes into a build.
 const NOW: u64 = 1_798_632_000_000 + 7 * MINUTE;
 
+static DOCUMENT: LazyLock<Value> = LazyLock::new(openapi::document);
+
 /// The demo at `now`, with the clock that says so.
 fn demo_at(now: u64) -> (Router, Arc<ManualClock>) {
     let (mut state, clock) = (state(), Arc::new(ManualClock::at(now)));
@@ -34,7 +36,7 @@ async fn get(app: &Router, path: &str) -> (StatusCode, Value) {
     let sent = ask(app, "203.0.113.1", Method::GET, path, &[COOKIE]).await;
     let op = operation_for("GET", path.split('?').next().unwrap()).unwrap();
     if op.id != "deployments.logs" || sent.status != StatusCode::BAD_REQUEST {
-        openapi::answer_fits(&openapi::document(), op.id, sent.status.as_u16(), &sent.body).unwrap();
+        openapi::answer_fits(&DOCUMENT, op.id, sent.status.as_u16(), &sent.body).unwrap();
     }
     (sent.status, sent.body)
 }
