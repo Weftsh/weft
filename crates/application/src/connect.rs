@@ -11,7 +11,11 @@ pub enum ConnectError {
     InvalidTarget(#[from] TargetError),
     #[error(transparent)]
     NeedsPlan(#[from] NeedsPlan),
-    #[error("no server {0} was connected: connect it with `weft servers connect <host>`")]
+    /// Also what a server Weft made in a cloud account is answered with: it has no connection, and is to get none.
+    #[error(
+        "no server {0} is connected over SSH. One that Weft made in a cloud account is not reached over SSH and is not \
+         to be connected; any other is connected with `weft servers connect <host>`"
+    )]
     NotFound(String),
     #[error("servers are unavailable right now: {0}")]
     Unavailable(String),
@@ -113,6 +117,16 @@ mod tests {
         assert!(matches!(block_on(connect.connection(&team, "srv_nope")), Err(ConnectError::NotFound(_))));
         let theirs = block_on(connect.connection(&TeamId::parse("team_other").unwrap(), first.id.as_str()));
         assert!(matches!(theirs, Err(ConnectError::NotFound(_))), "another team's connection is not found");
+    }
+
+    /// Nothing here says whether Weft made the server, so the words hold for one it did and for one there is not.
+    #[test]
+    fn a_server_that_is_not_connected_is_not_said_to_need_connecting_where_weft_made_it() {
+        assert_eq!(
+            ConnectError::NotFound("srv_x".to_owned()).to_string(),
+            "no server srv_x is connected over SSH. One that Weft made in a cloud account is not reached over SSH and \
+             is not to be connected; any other is connected with `weft servers connect <host>`"
+        );
     }
 
     /// Each was told of room before any was kept: the store that keeps them has the last word.

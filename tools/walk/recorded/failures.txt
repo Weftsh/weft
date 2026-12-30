@@ -209,6 +209,6 @@ $   (as fa-rut)
   }
 $ weft servers install-script srv_<id>
 $   (as fa-rut)
-  error: no server srv_<id> was connected: connect it with `weft servers connect <host>`
+  error: no server srv_<id> is connected over SSH. One that Weft made in a cloud account is not reached over SSH and is not to be connected; any other is connected with `weft servers connect <host>`
   = 5
 -> ok       a server that runs apps is not removed; one that runs none is, and its key opens nothing then

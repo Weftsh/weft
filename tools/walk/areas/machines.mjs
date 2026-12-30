@@ -128,6 +128,8 @@ await step("a server that has called in and runs an app is not removed; once it 
   const [machine] = await machines(cloud);
   up = await new Server({ id, key: await handed(cloud, machine), name: "r", address: "127.0.0.18" }).router().starts();
   await until("it to call in", async () => online(id), { timeout: 30_000 });
+  // It has no SSH connection, and whoever asks for one is not sent to connect it a second time.
+  for (const over of ["install", "rotate-key"]) includes((await eli.weft(["servers", over, id], { code: 5 })).all, "is not to be connected", over);
   await eli.weft("projects create mc-app --repo acme/shop", { code: 0 });
   await deploy("mc-app", [], { token: eli.token, as: "mc-eli" });
   const refused = await eli.weft(["servers", "destroy", id]);
