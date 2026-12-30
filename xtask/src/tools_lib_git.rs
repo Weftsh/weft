@@ -6,7 +6,7 @@
 
 use regex_lite::Regex;
 
-use super::quotes;
+use super::quotes::Script;
 
 /// What makes a script reach only the repositories in the folders it names, on a line of its own.
 const FORGETS: &str = "unset $(git rev-parse --local-env-vars)";
@@ -23,9 +23,9 @@ fn writes() -> Result<Regex, regex_lite::Error> {
     ))
 }
 
-/// What is wrong with the script `rel`, whose `text` has no comments: its first such command has no `FORGETS` above it.
+/// What is wrong with the script `rel`: its first such command has no `FORGETS` above it.
 /// The one line mends every command below it, so no other is named.
-pub(super) fn refused(rel: &str, text: &str) -> Option<String> {
+pub(super) fn refused(rel: &str, script: &Script) -> Option<String> {
     if rel.ends_with("_test.sh") {
         return None;
     }
@@ -33,11 +33,10 @@ pub(super) fn refused(rel: &str, text: &str) -> Option<String> {
         Ok(writes) => writes,
         Err(error) => return Some(format!("what writes to a repository is no pattern: {error}")),
     };
-    let text = quotes::code(text, "git");
-    let found = writes.find(&text)?;
+    let found = writes.find(&script.code)?;
     // The match may begin with the end of the line before.
     let at = found.start() + found.as_str().find("git")?;
-    let above = text.get(..at)?;
+    let above = script.code.get(..at)?;
     if above.lines().any(|line| line.trim_end() == FORGETS) {
         return None;
     }

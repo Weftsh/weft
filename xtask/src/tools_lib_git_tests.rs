@@ -1,6 +1,12 @@
 use std::path::Path;
 
-use super::{FORGETS, refused};
+use super::FORGETS;
+use crate::tools_lib::quotes;
+
+fn refused(rel: &str, text: &str) -> Option<String> {
+    super::refused(rel, &quotes::read(text))
+}
+
 use crate::own_tree;
 use crate::temp_folder::TempFolder;
 use crate::test_programs::program;
@@ -83,12 +89,23 @@ fn refuses_a_write_that_quotes_stand_around_or_before() {
         "cat <<EOF\ndon't\nEOF\ngit commit",
         "bash -c 'cd x && git commit'",
         "trap 'git commit' EXIT",
+        "trap -- 'git commit' EXIT",
+        "\"$BASH\" -c \"git commit -m x\"",
+        // As `tools/pin-actions.sh` has it.
+        "version=${named##* # }\ngit commit -m x",
+        "x=\"a\nb.\" # don't\ngit commit",
     ] {
         let problem = refused("tools/a.sh", line).expect(line);
         assert!(problem.starts_with(&format!("tools/a.sh:{}: ", line.lines().count())), "{line}: {problem}");
         let quoted = format!("echo \"\n{FORGETS}\n\"\n{line}");
         assert!(refused("tools/a.sh", &quoted).is_some(), "{quoted}");
     }
+}
+
+#[test]
+fn refuses_a_write_that_a_shell_is_given_on_the_next_line() {
+    let problem = refused("tools/a.sh", "timeout 60 bash -c \\\n  'git add -A && git commit -m x'").unwrap();
+    assert!(problem.starts_with("tools/a.sh:2: "), "{problem}");
 }
 
 /// As `cargo xtask check` asks: of every folder below `tools/`, without the comments.

@@ -1,4 +1,9 @@
-use super::refused;
+use super::quotes;
+
+fn refused(rel: &str, text: &str) -> Vec<String> {
+    super::refused(rel, &quotes::read(text))
+}
+
 use crate::own_tree::file;
 use crate::temp_folder::{TempFolder, write_program};
 use crate::test_programs::program;
@@ -119,6 +124,64 @@ fn refuses_a_flock_that_runs_whatever_text_stands_before_it() {
         let line = flock.lines().count();
         assert_eq!(found.len(), 1, "{flock}: {found:?}");
         assert!(found[0].starts_with(&format!("tools/a_test.sh:{line}: ")), "{flock}: {found:?}");
+    }
+}
+
+/// Each was refused before the checks read quotes, and hidden by the first reader of them (#2427).
+#[test]
+fn refuses_a_flock_whatever_the_reader_of_quotes_makes_of_the_rest() {
+    for flock in [
+        r#""/usr/bin/flock" -w 10 9"#,
+        r#""$dir/flock" -w 10 9"#,
+        r#"timeout 90 "$(dirname "$0")/flock" -w 10 9"#,
+        r#"'/opt/a b/flock' -w 10 9"#,
+        r#""flock" -w 10 9"#,
+        "version=${named##* # }\nflock -w 10 9",
+        "x=\"a\nb.\" # don't\nflock -w 10 9",
+        "x=\"a\n# b\"\nflock -w 10 9",
+        "echo a;# don't\nflock -w 10 9",
+        "(true)# don't\nflock -w 10 9",
+        "f()# don't\n{ :; }\nflock -w 10 9 # it's",
+        "((true); true # don't\n)\nflock -w 10 9 # it's",
+        "x=`true # don't`\nflock -w 10 9",
+        "x=\"$(case a in a) echo \"it's\";; esac)\"\nflock -w 10 9",
+        "x=\"$(case a in a) echo \"it's\";; esac)\"\nflock -w 10 9 # it's",
+        "x=\"${y#*'\"'}\"\nflock -w 10 9; x=\"${y#*'\"'}\"",
+        "bash -c \\\n  'flock -w 10 9'",
+        "bash -c -- 'flock -w 10 9'",
+        "bash -ce 'flock -w 10 9'",
+        "bash -c \"cd '$x;y'; \"'flock -w 10 9'",
+        "\"$BASH\" -c 'flock -w 10 9'",
+        "/opt/bash-3.2 -c 'flock -w 10 9'",
+        "bash 2>&1 -c 'flock -w 10 9'",
+        "bash <<<'flock -w 10 9'",
+        "su weft -c 'flock -w 10 9'",
+        "su weft --command='flock -w 10 9'",
+        "trap -- 'flock -w 10 9' EXIT",
+    ] {
+        let found = refused("tools/a_test.sh", flock);
+        let line = flock.lines().position(|line| line.contains("flock")).unwrap() + 1;
+        assert_eq!(found.len(), 1, "{flock}: {found:?}");
+        assert!(found[0].starts_with(&format!("tools/a_test.sh:{line}: ")), "{flock}: {found:?}");
+    }
+}
+
+/// A loop is read up to its own `done`, wherever it stands and whatever comes after it.
+#[test]
+fn refuses_a_short_loop_whatever_stands_in_it_or_around_it() {
+    let short = "for _ in $(seq 10); do v=${line##* # }\n[ -e p ] && break; sleep 0.1; done";
+    let bracket = "for _ in $(seq 10); do v=${line#(}; [ -e p ] && break; sleep 0.1; done";
+    for short in [short, bracket] {
+        for script in [
+            short.to_owned(),
+            format!("({short})"),
+            format!("x=\"$({short})\""),
+            format!("sh -c 'set -e; {short}'\necho \"don't\""),
+            format!("{short}\necho \"never closed"),
+            format!("case a in a) {short};; esac"),
+        ] {
+            assert_eq!(refused("tools/a_test.sh", &script).len(), 1, "{script}");
+        }
     }
 }
 

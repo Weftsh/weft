@@ -119,18 +119,18 @@ fn refused_lines(root: &Path, dir: &Path) -> Vec<String> {
             continue;
         }
         let Ok(text) = std::fs::read_to_string(&path) else { continue };
-        let text = strip_hash_comments(&text);
-        problems.extend(git::refused(&rel, &text));
-        problems.extend(waits::refused(&rel, &text));
-        for (number, line) in text.lines().enumerate() {
-            if empty.is_match(line) {
+        let script = quotes::read(&text);
+        problems.extend(git::refused(&rel, &script));
+        problems.extend(waits::refused(&rel, &script));
+        for (number, line) in script.bare.lines().enumerate() {
+            if line.contains("/proc/") && empty.is_match(line) {
                 problems.push(format!(
                     "{rel}:{}: a process that runs has an empty command line and environment for a moment in every \
                      `exec`: it has ended when `/proc/<pid>` is gone, or its state in `/proc/<pid>/stat` is `Z`",
                     number + 1
                 ));
             }
-            if folder.is_match(line) {
+            if line.contains("readlink") && folder.is_match(line) {
                 problems.push(format!(
                     "{rel}:{}: a `readlink` for each process takes seconds on a busy machine (issue 1406): \
                      `weft_e2e_folders <pid>...` of tools/lib/e2e-stop.sh says the folders of them all at once",
@@ -138,7 +138,7 @@ fn refused_lines(root: &Path, dir: &Path) -> Vec<String> {
                 ));
             }
         }
-        for (number, line) in quotes::code(&text, "wait").lines().enumerate() {
+        for (number, line) in script.code.lines().enumerate() {
             if rel != WAITS_FOR_ANY && is_wait_n(line) {
                 problems.push(format!(
                     "{rel}:{}: `wait -n` can come back without a job though one has ended (bash 5.2): wait for each by \
@@ -151,13 +151,14 @@ fn refused_lines(root: &Path, dir: &Path) -> Vec<String> {
     problems
 }
 
-/// Whether a command on `line`, a line of `quotes::code`, is `wait` with the option `n`, alone or among others (`-fn`,
+/// Whether a command on `line`, a line of a script's code, is `wait` with the option `n`, alone or among others (`-fn`,
 /// `-p pid -n`).
 fn is_wait_n(line: &str) -> bool {
-    line.split([';', '&', '|', '(', ')', '`']).any(|part| {
-        let mut words = part.split_whitespace().skip_while(|word| *word != "wait").skip(1);
-        words.any(|word| word.strip_prefix('-').is_some_and(|options| options.contains('n')))
-    })
+    line.contains("wait")
+        && line.split([';', '&', '|', '(', ')', '`']).any(|part| {
+            let mut words = part.split_whitespace().skip_while(|word| *word != "wait").skip(1);
+            words.any(|word| word.strip_prefix('-').is_some_and(|options| options.contains('n')))
+        })
 }
 
 /// `"$(f "{a,b}")"` as bash 3.2, a Mac's, sees it: to it the inner quotes end the outer ones, so the braces stand bare and

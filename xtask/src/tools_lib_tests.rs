@@ -117,13 +117,18 @@ fn only_stack_sh_waits_for_whichever_job_ends_next() {
     assert!(found[1].starts_with("tools/walk/any.sh:2: `wait -n`"), "{found:?}");
 
     // Quotes before it, or around what holds it, do not hide it.
-    let run =
-        ["echo \"don't\"; wait -n", "x=\"$(wait -n)\"", "trap 'x; wait -n' EXIT", "echo 'a\nb'; wait -n"];
+    let run = [
+        "echo \"don't\"; wait -n",
+        "x=\"$(wait -n)\"",
+        "trap 'x; wait -n' EXIT",
+        "echo 'a\nb'; wait -n",
+        "v=${x##* # }; wait -n",
+    ];
     std::fs::write(root.join("tools/top.sh"), run.join("\n")).unwrap();
     std::fs::remove_file(root.join("tools/walk/any.sh")).unwrap();
     let found = shape(&root);
     let lines: Vec<_> = found.iter().filter_map(|problem| problem.split(':').nth(1)).collect();
-    assert_eq!(lines, ["1", "2", "3", "5"], "{found:?}");
+    assert_eq!(lines, ["1", "2", "3", "5", "6"], "{found:?}");
     let _ = std::fs::remove_dir_all(&root);
 }
 
