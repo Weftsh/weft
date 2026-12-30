@@ -270,6 +270,13 @@ Then("it is read", async ({ page }) => {
 });
 `;
   for (const text of [waits, first, apart]) assert.deepEqual(await saidOf(text, steps), [], text);
+  // These wait until something is busy, which an empty page never is.
+  for (const busy of ["toHaveCount(1)", "not.toHaveCount(0)"]) {
+    const some = opens.replace("toHaveCount(0)", busy);
+    for (const text of [some, some.replace("goto(href)", "reload()")]) {
+      assert.deepEqual(await saidOf(text, steps), [], text);
+    }
+  }
 });
 
 test("a form names the read it is filled from", async () => {
