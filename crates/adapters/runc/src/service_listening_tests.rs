@@ -3,10 +3,10 @@
 //! inside its network, as it asks its own runtime.
 
 use std::net::{Ipv4Addr, TcpStream};
-use std::time::Instant;
 
 use weft_ports::Runtime;
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
 use super::*;
 use crate::network::attacks::free_app_port;
@@ -23,9 +23,9 @@ fn says_whether_an_app_it_runs_listens_inside_its_network() {
     runtime.start(&spec).unwrap();
     assert!(TcpStream::connect((Ipv4Addr::LOCALHOST, port)).is_ok(), "the network's forward answers at once");
     assert_eq!(runtime.listening(id), Some(false), "the app itself does not listen yet");
-    let started = Instant::now();
+    let limit = Limit::of(Duration::from_secs(10));
     while runtime.listening(id) != Some(true) {
-        assert!(started.elapsed() < Duration::from_secs(10), "never seen to listen inside its network");
+        assert!(!limit.is_over(), "never seen to listen inside its network");
         std::thread::sleep(Duration::from_millis(50));
     }
     runtime.stop(id).unwrap();
