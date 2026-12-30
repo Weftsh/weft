@@ -35,6 +35,7 @@ mod codes;
 mod cookies;
 mod dashboard;
 mod deliveries;
+mod demo_entry;
 mod deploy_plan;
 pub(crate) mod deployments;
 mod diagnose;

@@ -4,6 +4,7 @@
 // Covers: bins/control-plane/src/http/{sign_in,cli_login,preview_sign_in,page_policy,codes,cookies,canonical}
 // Covers: crates/domain/src/{session,cookie_site,cli_code} crates/application/src/invitations
 // Covers: crates/adapters/postgres/src/invitations web/dashboard/src/{sign-in,sign-in-preview,hosted-links}
+// Covers: bins/control-plane/src/http/demo_entry web/dashboard/src/demo
 // Covers: bins/control-plane/src/{cookie_reach,demo,trust} crates/adapters/github/src/lib
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -264,6 +265,37 @@ await step("a control plane with WEFT_DEMO=1 answers a browser in the demo from 
   await stop();
   stop = await own.start("no-demo", {});
   equal((await who()).status, 401, "the same browser where the demo is off");
+  await stop();
+}, { timeout: 60_000 });
+await step("somebody signed out looks around the demo from the sign-in page, goes on from it to GitHub, and the link takes nobody's session", async () => {
+  const own = ownControl(4778);
+  const stop = await own.start("look-around", { WEFT_DEMO: "1", WEFT_OPEN_SIGN_UP: "1", WEFT_DASHBOARD_DIR: `${TREE}/web/dashboard/out` });
+  const page = await person();
+  const bar = page.getByRole("banner").getByText("This is sample data");
+  const looks = async () => {
+    await page.goto(`${own.at}/`);
+    await page.getByRole("link", { name: "Look around the demo" }).click();
+    await bar.waitFor();
+  };
+  await looks();
+  // A page without samples asks for nothing, so it is whole whatever the demo answers by now.
+  await page.getByRole("link", { name: "Marketplace", exact: true }).click();
+  await page.getByText("The demo leaves this out").waitFor();
+  for (const width of [1280, 375, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    equal(await sideways(page), 0, `pixels it scrolls sideways at ${width}`);
+    await shot(page, `signin-demo-${width}`);
+  }
+  write(`the demo's marketplace says: ${await words(page)}`);
+  await page.getByRole("button", { name: "Leave the demo" }).click();
+  await looks();
+  await page.getByRole("banner").getByRole("link", { name: "Continue with GitHub" }).click();
+  await github(page, "si-vera");
+  await page.getByRole("banner").getByText("si-vera").waitFor();
+  equal(await bar.count(), 0, "bars of the demo, signed in");
+  await page.goto(`${own.at}/v1/auth/demo`);
+  await page.getByRole("banner").getByText("si-vera").waitFor();
+  await page.context().close();
   await stop();
 }, { timeout: 60_000 });
 await close();

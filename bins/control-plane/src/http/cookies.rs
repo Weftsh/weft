@@ -41,7 +41,8 @@ fn written(name: &str, value: &str, max_age: u64, http_only: &str, public_url: &
     format!("{name}={value}; Path=/; Max-Age={max_age}{http_only}; SameSite=Lax{secure}")
 }
 
-/// Sets the mark of the sign-in whose session is `session`, for as long as that one's cookie. Only a sign-in may: an
+/// Sets the mark of the sign-in whose session is `session`, for as long as that one's cookie. Only a sign-in may, or the
+/// link into the demo: an
 /// answer that did could come after its person signed out, and bring their mark back (`specs/tla/KeptAnswers.tla`).
 pub(super) fn set_mark(tokens: &dyn Tokens, session: &str, max_age: u64, public_url: &str) -> String {
     written(MARK, &mark_of(tokens, session), max_age, "", public_url)
@@ -53,7 +54,7 @@ pub(super) fn clear_mark(public_url: &str) -> String {
 
 /// One way from the session's token, and under a label, so it is not the digest the database keeps.
 fn mark_of(tokens: &dyn Tokens, session: &str) -> String {
-    tokens.digest(&format!("{MARK} of {session}"))
+    crate::demo::mark(session, tokens.digest(&format!("{MARK} of {session}")))
 }
 
 #[cfg(test)]
