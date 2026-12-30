@@ -11,6 +11,8 @@ twice the floor. What counts as written, what goes before it, and who stops one 
 
 - **What counts** is all of its data and its folder for dumps, what changed in its filesystem since that was fetched, and
   its output. By "changed since", as for an app, a page written in place in a file of 1 GB would count as 1 GB.
+- **A look at which any of that cannot be read is no measure** (2356): the service is left out of it, not counted as 0 bytes,
+  or all it holds would read as growth at the next look. It is judged again by the next two looks that work.
 - **A backup or a restore in hand is stopped first**, also a dump on its way to the bucket, and its dump removed. The floor
   waits ten looks for that at most: what is to stop it may not answer, and the disk goes on filling.
 - **An app that grew at all goes first**, a service only where no app grew. So where a database fills the disk, an app that

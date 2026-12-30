@@ -4,6 +4,7 @@
 //! took it is sent at once, and every five minutes all of it, so the control plane's word on it stays fresh.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -114,7 +115,8 @@ pub(crate) fn measure(builds: &Path, revision: &str) -> Option<DiskWrites> {
         .and_then(|build| build.folder(if image { ImageConfig::ROOTFS } else { "" }));
     let mut writes = DiskWrites::default();
     let Ok(root) = root else { return Some(writes) };
-    walk(
+    // What could not be looked at counts for nothing here: it stops nobody, and the next walk is a minute away.
+    drop(walk(
         &root,
         since,
         MOST_ENTRIES,
@@ -122,22 +124,24 @@ pub(crate) fn measure(builds: &Path, revision: &str) -> Option<DiskWrites> {
         |parts, bytes| {
             writes.count(parts, bytes);
         },
-    );
+    ));
     Some(writes)
 }
 
 /// Counts each file under `root` changed after `since`, with its names under `root` and its size, in the folders
-/// `looks_in` takes, following no link, looking at no more than `most` entries.
+/// `looks_in` takes, following no link, looking at no more than `most` entries. An error says that not all of it could be
+/// looked at, so that what was counted is no measure; a file whose size cannot be read does not keep it from the rest.
 pub(crate) fn walk(
     root: &Folder,
     since: SystemTime,
     most: usize,
     looks_in: impl Fn(&[&str]) -> bool,
     mut count: impl FnMut(&[&str], u64),
-) {
+) -> std::io::Result<()> {
     let since = since.duration_since(UNIX_EPOCH).unwrap_or_default();
     let since = (i64::try_from(since.as_secs()).unwrap_or(i64::MAX), since.subsec_nanos());
     let mut left = most;
+    let mut unread = None;
     let looked = root.look(|entry| {
         let Some(rest) = left.checked_sub(1) else { return Ok(Next::Stop) };
         left = rest;
@@ -145,17 +149,28 @@ pub(crate) fn walk(
         let parts: Vec<&str> = path.split('/').collect();
         match entry.kind() {
             Kind::Folder if !looks_in(&parts) => return Ok(Next::Past),
-            Kind::File => {
-                if let Some(meta) = entry.meta().ok().filter(|meta| meta.modified > since) {
-                    count(&parts, meta.size);
+            Kind::File => match unless_gone(entry.meta()) {
+                Ok(meta) => {
+                    if let Some(meta) = meta.filter(|meta| meta.modified > since) {
+                        count(&parts, meta.size);
+                    }
                 }
-            }
+                Err(error) => unread = Some(error),
+            },
             _ => {}
         }
         Ok(Next::In)
     });
-    // What could not be looked at counts for nothing, and the next walk is a minute away.
-    drop(looked);
+    looked.and(unread.map_or(Ok(()), Err))
+}
+
+/// What was found, none where it is gone by now. That it cannot be told is an error, never none.
+pub(crate) fn unless_gone<T>(found: std::io::Result<T>) -> std::io::Result<Option<T>> {
+    match found {
+        Ok(found) => Ok(Some(found)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 #[cfg(test)]
