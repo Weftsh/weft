@@ -7,16 +7,29 @@ note: |
   the kernel runs no file that somebody has open to write (#993, #2222). A rename does not help: it is the same file. So a
   child writes the program. It shows only now and then, where tests share a process (`cargo xtask shake`, `cargo test`)
   or the code under test starts programs on threads of its own.
-  A file counts as made a program where one function opens it to write and gives it a mode its owner may run it by, both
-  by the same path (`path`, `&path`, `dir.join(path)`), or through the open file. A mode that is only compared with, or
-  that a folder beside it is given, is none.
-  Not seen here: a mode that is set in another function than the one that writes the file, or comes from another file; a
-  path that goes by one name as the file is written and by another as it gets its mode, also after a rename; a mode with
-  a bit more than who may do what (`0o4755`), or put together (`mode | 0o111`); and a program copied from a path that
-  does not say it is one, with no mode given (`fs::copy(shell, &at)`).
+  A file counts as made a program where one function opens it to write and gives it a mode its owner may run it by, and
+  one thing ties the two: the same path (`path`, `&path`, `dir.join(path)`), the same open file, or the same options it is
+  opened with, in one chain of calls or by one name. That both are in one function is not enough: a mode that is only
+  compared with, or that a folder beside the file is given, is none of the file's.
+  Not seen here, and as wrong:
+  - a mode that a child gives (`chmod +x` after `fs::write`): this process had the file open all the same;
+  - a mode the file had before it was written over, or that another function or another file gives it;
+  - a path that goes by one name as the file is written and by another as it gets its mode, also after a rename; a file
+    handed on (`let file = made?`), or opened once to write and once more for its mode; options that a `let` binds with
+    their mode (`let options = OpenOptions::new().mode(0o755).clone()`); what a `match` binds, or a `let` third in its
+    brackets;
+  - a mode with a bit more than who may do what (`0o4755`), or put together (`mode | 0o111`);
+  - a program copied from a path that does not say it is one, with no mode given (`fs::copy(shell, &at)`).
+  A name that one function binds twice counts as one thing: give the second a name of its own.
 utils:
+  # An argument's place.
   first: { nthChild: { position: 1, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } } }
   second: { nthChild: { position: 2, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } } }
+  # A place in the brackets of a `let`, told by the commas before it: `nthChild` passes over a `_`.
+  one: { not: { follows: { stopBy: end, regex: '^,$' } } }
+  other:
+    follows: { stopBy: end, regex: '^,$' }
+    not: { follows: { stopBy: end, regex: '^,$', follows: { stopBy: end, regex: '^,$' } } }
   # A mode with which its owner may run the file.
   runs: { kind: integer_literal, regex: '^0o0?[1357][0-7]{2}(_?u32)?$' }
   # The same by the name a `let` of the function or a `const` of the file gave it.
@@ -30,9 +43,14 @@ utils:
           has:
             stopBy: end
             kind: let_declaration
-            all:
-              - has: { field: pattern, any: [{ pattern: $MODE }, { has: { stopBy: end, pattern: $MODE } }] }
-              - has: { field: value, any: [{ matches: runs }, { kind: tuple_expression, has: { matches: runs } }] }
+            any:
+              - all: [{ has: { field: pattern, pattern: $MODE } }, { has: { field: value, matches: runs } }]
+              - all:
+                  - has: { field: pattern, kind: tuple_pattern, has: { matches: one, any: [{ pattern: $MODE }, { kind: mut_pattern, has: { pattern: $MODE } }] } }
+                  - has: { field: value, kind: tuple_expression, has: { all: [{ matches: one }, { matches: runs }] } }
+              - all:
+                  - has: { field: pattern, kind: tuple_pattern, has: { matches: other, any: [{ pattern: $MODE }, { kind: mut_pattern, has: { pattern: $MODE } }] } }
+                  - has: { field: value, kind: tuple_expression, has: { all: [{ matches: other }, { matches: runs }] } }
       - inside:
           stopBy: end
           kind: source_file
@@ -50,10 +68,10 @@ utils:
   # The permissions handed over give it: where they stand, or by a name that was bound to it or had it set.
   permissions:
     any:
-      - matches: gives
-      - has: { stopBy: end, matches: gives }
+      - matches: given
       - matches: permissions-by-name
       - has: { stopBy: end, matches: permissions-by-name }
+  given: { any: [{ matches: gives }, { has: { stopBy: end, matches: gives } }] }
   permissions-by-name:
     kind: identifier
     pattern: $PERMISSIONS
@@ -64,9 +82,14 @@ utils:
         stopBy: end
         any:
           - kind: let_declaration
-            all:
-              - has: { field: pattern, any: [{ pattern: $PERMISSIONS }, { has: { stopBy: end, pattern: $PERMISSIONS } }] }
-              - has: { field: value, any: [{ matches: gives }, { has: { stopBy: end, matches: gives } }] }
+            any:
+              - all: [{ has: { field: pattern, pattern: $PERMISSIONS } }, { has: { field: value, matches: given } }]
+              - all:
+                  - has: { field: pattern, kind: tuple_pattern, has: { matches: one, any: [{ pattern: $PERMISSIONS }, { kind: mut_pattern, has: { pattern: $PERMISSIONS } }] } }
+                  - has: { field: value, kind: tuple_expression, has: { all: [{ matches: one }, { matches: given }] } }
+              - all:
+                  - has: { field: pattern, kind: tuple_pattern, has: { matches: other, any: [{ pattern: $PERMISSIONS }, { kind: mut_pattern, has: { pattern: $PERMISSIONS } }] } }
+                  - has: { field: value, kind: tuple_expression, has: { all: [{ matches: other }, { matches: given }] } }
           - matches: gives
             has: { field: function, has: { field: value, pattern: $PERMISSIONS } }
   # A path, with or without its `&`.
@@ -95,8 +118,36 @@ utils:
     any:
       - all: [{ matches: opens-first }, { has: { field: arguments, has: { all: [{ matches: first }, { matches: joined }] } } }]
       - all: [{ matches: opens-second }, { has: { field: arguments, has: { all: [{ matches: second }, { matches: joined }] } } }]
-  opens-first: { has: { field: function, regex: '(^|::|\.)write$|(^|::)File::(create|create_new)$|\.open$' } }
-  opens-a-file: { kind: call_expression, has: { field: function, regex: '(^|::)File::(create|create_new)$|\.open$' } }
+  opens-first: { any: [{ has: { field: function, regex: '(^|::|\.)write$' } }, { matches: opens-a-file }] }
+  # `File::create(..)`, and options that say `write` or `append` before their `.open(..)`: in one chain, or by their name.
+  opens-a-file:
+    kind: call_expression
+    any:
+      - has: { field: function, regex: '(^|::)File::(create|create_new)$|(?s)\.(write|append)\(.*\.open$' }
+      - all:
+          - has: { field: function, regex: '\.open$', has: { field: value, pattern: $OPTIONS } }
+          - inside:
+              stopBy: end
+              kind: function_item
+              has:
+                stopBy: end
+                kind: call_expression
+                has: { field: function, regex: '\.(write|append)$', has: { stopBy: end, pattern: $OPTIONS } }
+  # What `File::create(..)` answers, with anything done to it on the way (`.await`, `?`).
+  file: { any: [{ matches: opens-a-file }, { has: { stopBy: end, matches: opens-a-file } }] }
+  binds-the-file:
+    any: [{ kind: let_declaration }, { kind: let_condition }]
+    all:
+      - any:
+          - all:
+              - has: { field: pattern, not: { kind: tuple_pattern }, any: [{ pattern: $FILE }, { has: { stopBy: end, pattern: $FILE } }] }
+              - has: { field: value, matches: file }
+          - all:
+              - has: { field: pattern, kind: tuple_pattern, has: { matches: one, any: [{ pattern: $FILE }, { kind: mut_pattern, has: { pattern: $FILE } }] } }
+              - has: { field: value, kind: tuple_expression, has: { all: [{ matches: one }, { matches: file }] } }
+          - all:
+              - has: { field: pattern, kind: tuple_pattern, has: { matches: other, any: [{ pattern: $FILE }, { kind: mut_pattern, has: { pattern: $FILE } }] } }
+              - has: { field: value, kind: tuple_expression, has: { all: [{ matches: other }, { matches: file }] } }
   opens-second: { has: { field: function, regex: '(^|::|\.)copy$' } }
   of-the-system: { regex: '"/(usr/)?(local/)?s?bin/|CARGO_BIN_EXE_' }
   of-the-system-by-name:
@@ -135,18 +186,32 @@ rule:
             - all:
                 - has: { field: arguments, has: { all: [{ matches: first }, { matches: joined }] } }
                 - inside: { stopBy: end, kind: function_item, has: { stopBy: end, matches: opened } }
-    # The same by the file that is open.
+    # The same by the file that is open: where it is opened, or by the name it has.
     - kind: call_expression
       all:
         - has: { field: function, regex: '\.set_permissions$' }
         - has: { field: arguments, has: { matches: permissions } }
-        - inside: { stopBy: end, kind: function_item, has: { stopBy: end, matches: opens-a-file } }
-    # Its mode given as it is opened.
+        - any:
+            - has: { field: function, has: { field: value, matches: file } }
+            - all:
+                - has: { field: function, has: { field: value, pattern: $FILE } }
+                - inside: { stopBy: end, kind: function_item, has: { stopBy: end, matches: binds-the-file } }
+    # Its mode given as it is opened, by the options that open it: in one chain, or by their name.
     - kind: call_expression
       all:
         - matches: gives
         - has: { field: function, regex: '\.mode$' }
-        - inside: { stopBy: end, kind: function_item, has: { stopBy: end, kind: call_expression, has: { field: function, regex: '\.open$' } } }
+        - any:
+            - inside: { stopBy: end, field: function, kind: call_expression, has: { field: function, regex: '\.open$' } }
+            - all:
+                - has: { field: function, has: { stopBy: end, kind: identifier, pattern: $OPENS } }
+                - inside:
+                    stopBy: end
+                    kind: function_item
+                    has:
+                      stopBy: end
+                      kind: field_expression
+                      all: [{ has: { field: field, regex: ^open$ } }, { has: { field: value, any: [{ pattern: $OPENS }, { has: { stopBy: end, pattern: $OPENS } }] } }]
     # A program of the system, or one of ours, copied: its mode comes with it.
     - kind: call_expression
       all:

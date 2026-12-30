@@ -74,6 +74,59 @@ valid:
         let text = fs::read_to_string(path).unwrap();
         fs::set_permissions(path, Permissions::from_mode(0o755)).unwrap();
     }
+  # A folder is given the mode beside a file of its own: as it is made, by a name, and through the folder that is open.
+  - |
+    fn private_folder_with_a_key(dir: &Path) -> std::io::Result<File> {
+        DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+        OpenOptions::new().write(true).create_new(true).mode(0o600).open(dir.join("key"))
+    }
+  - |
+    fn private_folder_with_a_key(dir: &Path) {
+        let mut folder = DirBuilder::new();
+        folder.recursive(true).mode(0o700);
+        folder.create(dir).unwrap();
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true).mode(0o600);
+        options.open(dir.join("key")).unwrap();
+    }
+  - |
+    fn folder_that_is_open(dir: &Path) {
+        File::create(dir.join("settings")).unwrap();
+        File::open(dir).unwrap().set_permissions(Permissions::from_mode(0o755)).unwrap();
+    }
+  - |
+    fn folder_that_is_open(dir: &Path) {
+        let file = File::create(dir.join("settings")).unwrap();
+        let folder = File::open(dir).unwrap();
+        file.set_permissions(Permissions::from_mode(0o600)).unwrap();
+        folder.set_permissions(Permissions::from_mode(0o755)).unwrap();
+    }
+  - |
+    fn folder_that_is_open(dir: &Path) {
+        let (file, folder) = (File::create(dir.join("settings")).unwrap(), File::open(dir).unwrap());
+        folder.set_permissions(Permissions::from_mode(0o755)).unwrap();
+    }
+  # Of two modes bound in one `let`, the file is given the one nobody may run it by.
+  - |
+    fn secret_and_folder(path: &Path, dir: &Path, body: &str) {
+        let (private, open) = (Permissions::from_mode(0o600), Permissions::from_mode(0o755));
+        fs::write(path, body).unwrap();
+        fs::set_permissions(path, private).unwrap();
+        fs::set_permissions(dir, open).unwrap();
+    }
+  - |
+    fn secret_and_folder(path: &Path, dir: &Path, body: &str) {
+        let (private, open) = (0o600, 0o755);
+        fs::write(path, body).unwrap();
+        fs::set_permissions(path, Permissions::from_mode(private)).unwrap();
+        fs::set_permissions(dir, Permissions::from_mode(open)).unwrap();
+    }
+  # Opened to be read, and not to write.
+  - |
+    fn opened_up(path: &Path) {
+        let mut file = OpenOptions::new().read(true).open(path).unwrap();
+        fs::set_permissions(path, Permissions::from_mode(0o755)).unwrap();
+    }
 invalid:
   # As #993 found it.
   - 'fn of(program: &Path) { std::fs::copy("/bin/bash", &program).unwrap(); }'
@@ -239,6 +292,30 @@ invalid:
         let mut options = OpenOptions::new();
         options.write(true).create(true).mode(0o755);
         options.open(path).unwrap().write_all(body.as_bytes()).unwrap();
+    }
+  - |
+    fn program(path: &Path) {
+        let mut options = OpenOptions::new();
+        options.write(true).create(true);
+        options.open(path).unwrap();
+        fs::set_permissions(path, Permissions::from_mode(0o755)).unwrap();
+    }
+  - |
+    fn program(path: &Path) {
+        File::create(path).unwrap().set_permissions(Permissions::from_mode(0o755)).unwrap();
+    }
+  - |
+    fn program(path: &Path) -> std::io::Result<()> {
+        if let Ok(file) = OpenOptions::new().append(true).open(path) {
+            file.set_permissions(Permissions::from_mode(0o755))?;
+        }
+        Ok(())
+    }
+  # A folder is given its mode beside it, and the program its own.
+  - |
+    fn folder_with_a_program(dir: &Path) {
+        DirBuilder::new().mode(0o700).create(dir).unwrap();
+        OpenOptions::new().write(true).create_new(true).mode(0o755).open(dir.join("tool")).unwrap();
     }
   # By functions of the test's own.
   - |
