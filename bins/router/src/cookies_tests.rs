@@ -174,7 +174,8 @@ async fn over_https_share_links_and_bypass_tokens_are_kept_for_this_host_alone()
 fn an_app_is_sent_weft_cookies_by_neither_name() {
     let mut headers = HeaderMap::new();
     let sent = "theme=dark; __Host-weft_preview=g~v; weft_preview=x; __Host-weft_pending=v; __Host-weft_share=s; \
-                __Host-weft_bypass=t; weft_bypass=t; __Host-weft_previewer=kept; __Host-id=1";
+                __Host-weft_bypass=t; weft_bypass=t; __Host-weft_service=p; weft_service=p; \
+                __Host-weft_previewer=kept; __Host-id=1";
     headers.insert("cookie", sent.parse().unwrap());
     crate::admitted::strip_credentials(&mut headers);
     assert_eq!(headers["cookie"], "theme=dark; __Host-weft_previewer=kept; __Host-id=1");
