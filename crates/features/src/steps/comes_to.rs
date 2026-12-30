@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::fmt::Debug;
 use std::time::Duration;
 
-use tokio::time::Instant;
+use super::time_that_ran::Limit;
 
 /// Looks until `holds` says that what `look` sees is what the step waits for. When `limit` has passed without it the step
 /// fails, saying what `look` saw last at `place`: a limit no busy machine needs, as one that finds it sooner goes on.
@@ -15,10 +15,10 @@ pub(super) async fn comes_to<T: Debug>(
     look: impl AsyncFn() -> T,
     holds: impl Fn(&T) -> bool,
 ) {
-    let deadline = Instant::now() + limit;
+    let waited = Limit::of(limit);
     loop {
         // Judged before the look, so that however long this thread was held up, one look is taken after the limit.
-        let last = Instant::now() >= deadline;
+        let last = waited.is_over();
         let seen = look().await;
         if holds(&seen) {
             return;
@@ -47,8 +47,8 @@ pub(super) fn missing(still: Vec<(String, String)>) -> Look {
 #[derive(Debug)]
 pub(super) struct EachComes {
     within: Duration,
-    /// When the last of them came.
-    since: Instant,
+    /// Begun when the last of them came.
+    limit: Limit,
     /// Those missing at every look so far.
     left: Option<BTreeSet<String>>,
     /// How much time `apart` has left out: never more than `within`.
@@ -57,13 +57,13 @@ pub(super) struct EachComes {
 
 impl EachComes {
     pub(super) fn within(within: Duration) -> Self {
-        Self { within, since: Instant::now(), left: None, left_out: Duration::ZERO }
+        Self { within, limit: Limit::of(within), left: None, left_out: Duration::ZERO }
     }
 
     /// Whether none came for too long. Ask before a look: one is then taken after the limit, however long the step was
     /// held up.
     pub(super) fn is_over(&self) -> bool {
-        self.since.elapsed() >= self.within
+        self.limit.is_over()
     }
 
     /// A look found `still` missing: what is missing no more has come.
@@ -71,7 +71,7 @@ impl EachComes {
         let before = self.left.take().unwrap_or_else(|| still.clone());
         let left: BTreeSet<String> = before.intersection(still).cloned().collect();
         if left.len() < before.len() {
-            self.since = Instant::now();
+            self.limit = Limit::of(self.within);
         }
         self.left = Some(left);
     }
@@ -79,11 +79,11 @@ impl EachComes {
     /// Waits for `other`, which has limits of its own: its time is not taken from what is waited for here, up to `within`
     /// for all such waits together. With no end to it, what never comes would end the wait only much later (#2014).
     pub(super) async fn apart<T>(&mut self, other: impl Future<Output = T>) -> T {
-        let began = Instant::now();
+        let before = self.limit.ran();
         let done = other.await;
-        let more = began.elapsed().min(self.within.saturating_sub(self.left_out));
+        let more = self.limit.ran().saturating_sub(before).min(self.within.saturating_sub(self.left_out));
         self.left_out += more;
-        self.since += more;
+        self.limit.longer_by(more);
         done
     }
 }
