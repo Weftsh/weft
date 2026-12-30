@@ -162,6 +162,14 @@ pub struct EnvExport {
     pub value: Pattern,
 }
 
+/// How people sign in to a service at its own address over HTTPS: with the service's password, and this name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Door {
+    pub sign_in_name: &'static str,
+    /// The query parameter its program takes the same credentials in, if it has one.
+    pub query_parameter: Option<&'static str>,
+}
+
 /// One curated service in the catalog.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServiceTemplate {
@@ -177,12 +185,27 @@ pub struct ServiceTemplate {
     pub backup: BackupCapability,
     /// Highlights a recommended default for its category.
     pub recommended: bool,
+    /// Present when people reach the service over HTTPS, at an address of its own (`service_host`).
+    pub door: Option<Door>,
+    /// Whether a newer image of it opens the data an older one left.
+    pub updates_in_place: bool,
+    /// Whether it runs what somebody else wrote, so that a full disk stops it as it does an app.
+    pub runs_commands: bool,
+    /// A sentence on what of the person's a backup has in it, for whoever sets one up.
+    pub backup_holds: Option<&'static str>,
 }
 
 impl ServiceTemplate {
     /// Whether the team can have one now: `Available`, and nothing it still lacks.
     pub fn can_be_provisioned(&self) -> bool {
         self.status == super::TemplateStatus::Available && self.lacks().is_empty()
+    }
+
+    /// Whether a service made with `image` could be updated to the one the template has now. One with no image written
+    /// down runs the template's.
+    pub fn has_newer_than(&self, image: Option<&str>) -> bool {
+        let newest = self.runtime.as_ref().map(|runtime| runtime.image);
+        self.updates_in_place && image.zip(newest).is_some_and(|(its, newest)| its != newest)
     }
 
     /// What it still lacks to be `Available`, of the conditions decision 0214 sets that can be read here. Changing the

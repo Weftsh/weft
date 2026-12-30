@@ -1,4 +1,4 @@
-export { ADD_MEMBER_URL, JOIN_URL, SIGN_OUT_URL, signInUrl } from "./auth.ts";
+export { ADD_MEMBER_URL, DEMO_URL, JOIN_URL, SIGN_OUT_URL, signInUrl } from "./auth.ts";
 export {
   ApiError,
   DROPPED,

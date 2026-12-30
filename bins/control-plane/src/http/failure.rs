@@ -186,6 +186,7 @@ impl From<MarketplaceError> for Failure {
             | MarketplaceError::ComingSoon(_)
             | MarketplaceError::TooMany
             | MarketplaceError::BadTarget(_)
+            | MarketplaceError::NothingToLink
             | MarketplaceError::NoBackup(_)
             | MarketplaceError::BackupNotConfigured(_)
             | MarketplaceError::CannotRestore { .. }

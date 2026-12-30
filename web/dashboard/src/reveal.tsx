@@ -11,6 +11,8 @@
 import { Button, Notice } from "@weft/ui";
 import { useCallback, useId, useRef, useState, type ReactNode } from "react";
 
+import { inDemo } from "./demo.ts";
+
 /** What a form calls once it is done and its answer is on the page: closes it, saying `said` in its place. */
 export type Done = (said?: string) => void;
 
@@ -29,7 +31,8 @@ export function Reveal({
   name?: string;
   /** Open without being asked, while there is nothing else to do. */
   openAtFirst?: boolean;
-  /** A section's action, beside the page's own: its button never takes the primary colour. */
+  /** A section's action, beside the page's own: its button never takes the primary colour, nor does any in the demo,
+   * whose one main button is "Continue with GitHub". */
   quiet?: boolean;
   /** The form; or, for one that closes once done, a function of what it calls then. */
   children: ReactNode | ((done: Done) => ReactNode);
@@ -64,7 +67,7 @@ export function Reveal({
         {heading}
         <Button
           id={`${id}-button`}
-          variant={open || quiet ? "secondary" : "primary"}
+          variant={open || quiet || inDemo() ? "secondary" : "primary"}
           aria-label={name}
           aria-expanded={open}
           aria-controls={id}

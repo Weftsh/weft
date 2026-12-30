@@ -64,6 +64,9 @@ pub enum MarketplaceError {
          marketplace unlink {service} {project}`"
     )]
     VariableOfAnother { project: ProjectSlug, name: EnvName, target: EnvTarget, service: MarketplaceName },
+    /// Its template exports no variable.
+    #[error("there is nothing to link: people open it in a browser")]
+    NothingToLink,
     #[error("BYO-S3 backup is not available for `{0}`")]
     NoBackup(String),
     #[error("configure BYO-S3 backup on `{0}` before backing up or restoring")]

@@ -103,6 +103,10 @@ fn build_catalog() -> Vec<ServiceTemplate> {
         exports: postgres::EXPORTS,
         backup: BackupCapability::FULL,
         recommended: true,
+        door: None,
+        updates_in_place: false,
+        runs_commands: false,
+        backup_holds: None,
     }];
     entries.extend(coming_soon());
     entries

@@ -7,14 +7,8 @@
 
 import type { Deployment } from "@weft/sdk";
 
-import { later } from "./later.tsx";
 import { runningSummary } from "./running-words.ts";
-import { BuildOutput, RunningList } from "./tab-code.ts";
-
-export const DeployRunTimeline = later(
-  () => import("./deploy-run-timeline.tsx").then((m) => m.DeployRunTimeline),
-  true,
-);
+import { BuildOutput, DeployRunTimeline, RunningList } from "./tab-code.ts";
 
 interface Props {
   /** The project's name. */

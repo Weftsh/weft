@@ -6,6 +6,7 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use weft_application::{AccountError, AppKeys, Holder, SessionCaller};
+use weft_contracts::demo::OFFERED_HEADER;
 use weft_contracts::{ErrorCode, TEAM_HEADER};
 use weft_domain::{Caller, TeamId};
 
@@ -48,7 +49,7 @@ pub(super) async fn require_token<S: Stores>(
     };
     let (team, caller) = match found {
         Ok(found) => found,
-        Err(refused) => return with_no_mark_left(&request, refused, &state.public_url),
+        Err(refused) => return with_no_mark_left(&request, refused, &state),
     };
     // The demo's caller goes no further in than this: what it is answered is a sample, or a refusal (decision 2431).
     if caller == Caller::Demo {
@@ -85,15 +86,19 @@ fn naming(team: &TeamId, mut answer: Response) -> Response {
 const WHO_AM_I: &str = "/v1/me";
 
 /// Clears the mark of the browser's sign-in where `refused` tells it that its session is over (decision 0259). A read
-/// alone does: a form on another site may send anything else to that path, and comes without the session's cookie.
-fn with_no_mark_left(request: &Request, mut refused: Response, public_url: &str) -> Response {
+/// alone does: a form on another site may send anything else to that path, and comes without the session's cookie. Where
+/// there is a demo it says so too, for the sign-in page.
+fn with_no_mark_left<S: Stores>(request: &Request, mut refused: Response, state: &AppState<S>) -> Response {
     let asked = request.method() == Method::GET && request.uri().path() == WHO_AM_I;
     if asked
         && bearer(request.headers()).is_none()
         && refused.status() == StatusCode::UNAUTHORIZED
-        && let Ok(cleared) = cookies::clear_mark(public_url).parse()
+        && let Ok(cleared) = cookies::clear_mark(&state.public_url).parse()
     {
         refused.headers_mut().append(header::SET_COOKIE, cleared);
+        if state.demo {
+            refused.headers_mut().insert(OFFERED_HEADER, HeaderValue::from_static("1"));
+        }
     }
     refused
 }

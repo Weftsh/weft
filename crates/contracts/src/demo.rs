@@ -17,6 +17,9 @@ pub fn answers(op: &Operation) -> bool {
 pub const SAID: &str =
     "This is Weft's demo team: all of it is made-up sample data, and nothing in it can be changed.";
 
+/// Says, on the 401 `auth.whoami` gives a browser nobody is signed in to, that there is a demo to look around.
+pub const OFFERED_HEADER: &str = "x-weft-demo";
+
 /// The domain the demo's apps have their addresses under: one nobody can have (RFC 2606), so a sample never leads
 /// anywhere.
 pub const APPS_DOMAIN: &str = "weft-demo.example";

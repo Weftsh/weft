@@ -6,6 +6,7 @@ use std::time::Duration;
 use weft_domain::{Job, JobId, ServerId, Timestamp};
 use weft_ports::JobQueue;
 use weft_testkit::job_queue::{build_job, mine, prebuild_of};
+use weft_testkit::time_that_ran::Limit;
 
 use crate::PgStores;
 use crate::tests::{fresh, run};
@@ -37,7 +38,7 @@ fn asks(stores: &PgStores, server: &str, id: &JobId) -> tokio::task::JoinHandle<
 }
 
 async fn answered(asked: tokio::task::JoinHandle<Option<Job>>) -> Option<Job> {
-    tokio::time::timeout(FOR_EVER, asked).await.expect("a claim waits for no other for ever").unwrap()
+    Limit::of(FOR_EVER).wait_for(asked).await.expect("a claim waits for no other for ever").unwrap()
 }
 
 /// Waits until a caller waits for a row another transaction holds.
@@ -47,7 +48,7 @@ async fn until_one_waits(stores: &PgStores) {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     };
-    tokio::time::timeout(FOR_EVER, waited).await.expect("one is kept waiting");
+    Limit::of(FOR_EVER).wait_for(waited).await.expect("one is kept waiting");
 }
 
 #[test]
@@ -141,7 +142,7 @@ fn a_projects_deletion_takes_the_deploys_row_before_its_prebuilds_as_a_claim_doe
         assert_eq!(free.as_deref(), Some(ahead.as_str()), "the deletion holds what the claim takes next");
         claiming.rollback().await.unwrap();
         let deleted =
-            tokio::time::timeout(FOR_EVER, deleting).await.expect("then it goes on").unwrap().unwrap();
+            Limit::of(FOR_EVER).wait_for(deleting).await.expect("then it goes on").unwrap().unwrap();
         assert_eq!(deleted.rows_affected(), 2);
     });
 }

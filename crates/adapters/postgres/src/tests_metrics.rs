@@ -6,6 +6,7 @@ use std::time::Duration;
 use weft_domain::{ProjectId, Timestamp};
 use weft_ports::{KEPT_METRIC_MINUTES, MINUTE_MS, MetricRow, MetricStore, MetricStoreError};
 use weft_testkit::metric_store::row;
+use weft_testkit::time_that_ran::Limit;
 
 use super::{fresh, reconnect, run};
 use crate::PgStores;
@@ -98,7 +99,7 @@ fn an_old_minute_another_report_is_forgetting_is_left_to_it() {
         sqlx::query(locks).execute(&mut *other).await.unwrap();
         let day = KEPT_METRIC_MINUTES + 1;
         let kept = stores.record_projects(report("srv_a", day, 2), at(day));
-        tokio::time::timeout(Duration::from_secs(10), kept).await.expect("it waited for the other").unwrap();
+        Limit::of(Duration::from_secs(10)).wait_for(kept).await.expect("it waited for the other").unwrap();
         let old =
             |rows: Report| rows.iter().filter(|(_, r)| r.minute < at(day).as_millis() - MINUTE_MS).count();
         assert_eq!(old(all(&stores).await), 1, "the one that is held");

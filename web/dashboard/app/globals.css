@@ -123,6 +123,28 @@
     visibility: hidden;
   }
 
+  /* The demo's bar (`demo-bar.tsx`) is always in sight: in the header, or along the bottom edge of a narrow screen. No page
+     ends under it, and what is reached by keyboard is never there. */
+  html:has(header[data-demo]) {
+    @media (min-width: 64rem) {
+      scroll-padding-top: 4rem;
+
+      header {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+      }
+    }
+
+    @media (max-width: 63.99rem) {
+      scroll-padding-bottom: calc(4rem + env(safe-area-inset-bottom));
+
+      body {
+        padding-bottom: calc(4rem + env(safe-area-inset-bottom));
+      }
+    }
+  }
+
   button {
     cursor: pointer;
   }

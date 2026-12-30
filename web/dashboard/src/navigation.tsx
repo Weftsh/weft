@@ -9,9 +9,10 @@
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
-import { isDashboardPage, MARKETPLACE_HREF, NETWORKS_HREF, SERVERS_HREF, teamHref } from "./links.ts";
+import { inDemo, leftOut } from "./demo.ts";
+import { isDashboardPage } from "./links.ts";
 import { pageOpened } from "./page-opened.ts";
-import { preloadFor, tabsOf } from "./preload.ts";
+import { preloadFor } from "./preload.ts";
 
 /** Runs `then` once the browser has nothing else to do (soon after, where it cannot say); returns a way to cancel. */
 function whenIdle(then: () => void): () => void {
@@ -33,22 +34,28 @@ function pageOf(target: EventTarget | null): URL | undefined {
   return url.origin === window.location.origin && isDashboardPage(url.pathname) ? url : undefined;
 }
 
+/** Starts the reads of the page at `url`, but of one the demo has no samples of: it would refuse them. */
+function startReads(url: URL): void {
+  if (!inDemo() || !leftOut(url.pathname)) preloadFor(url);
+}
+
 export function Navigation() {
   const router = useRouter();
   useEffect(() => {
     // This page's own reads go out beside the sign-in check, not after it.
     const here = new URL(window.location.href);
-    preloadFor(here);
+    startReads(here);
     const cancel = whenIdle(() => {
-      for (const page of ["/", "/project/", SERVERS_HREF, NETWORKS_HREF, MARKETPLACE_HREF, teamHref()]) {
-        router.prefetch(page);
-      }
-      tabsOf(here);
+      // One that cannot be fetched is no loss: what it would have brought comes when it is opened.
+      import("./ahead.ts").then(
+        ({ fetchAhead }) => fetchAhead((page) => router.prefetch(page), here),
+        () => undefined,
+      );
     });
     const prefetch = (event: Event) => {
       const url = pageOf(event.target);
       if (!url) return;
-      preloadFor(url);
+      startReads(url);
       router.prefetch(url.pathname + url.search);
     };
     const click = (event: MouseEvent) => {

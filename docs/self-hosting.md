@@ -526,10 +526,39 @@ key's project. The e2e stack runs it against a stand-in with `WEFT_E2E_WEB_RISK=
 (`tools/e2e/webrisk.mjs`).
 
 `WEFT_DEMO=1` gives the control plane a demo team beside the real ones (decision 2431): made-up sample data in Weft's own
-code, which anyone may look at without signing in, and in which nothing can be changed. It reads no team's data and
+code, which anyone may look at without signing in, and in which nothing can be changed. The sign-in page then leads to it
+("Look around the demo", decision 2439). It reads no team's data and
 writes none. The control plane says as it starts that the demo is on. Each visitor's address may ask it 300 times a
 minute, so behind a proxy name that one (`WEFT_TRUSTED_PROXIES`), or all visitors share those. Unset, `0` or `false`,
 there is no demo; any other value than `1` or `true` stops the control plane as it starts, naming the setting.
+
+One person without a GitHub account, such as a marketplace's reviewer, can be given an email and a password for that demo
+(decision 2432). No page asks for them yet. The control plane is given the password's Argon2id digest, never the password.
+Make a password and its digest on the server, with nothing of either in your shell's history:
+
+```sh
+openssl rand -base64 24 | tee /dev/tty | weft-control-plane digest-password   # the password, and then its digest
+```
+
+For a password of your own, 16 characters to 256 bytes, never write it as an argument, which other programs can read:
+
+```sh
+IFS= read -rs PASSWORD && printf '%s\n' "$PASSWORD" | weft-control-plane digest-password; unset PASSWORD
+```
+
+Put both in `/etc/weft/control-plane.env`, the digest between single quotes, and restart the control plane:
+
+```sh
+WEFT_DEMO_REVIEWER_EMAIL=reviewer@example.com
+WEFT_DEMO_REVIEWER_DIGEST='$argon2id$v=19$m=19456,t=2,p=1$<salt>$<hash>'
+```
+
+systemd leaves a `$` in an `EnvironmentFile` as it is, with the quotes or without. A shell does not: unquoted or between
+double quotes it takes `$argon2id` and each `$` after it for variables, and leaves a broken digest, so there the single
+quotes are needed. The control plane does not start with one setting without the other, an email with no `@` or anything
+but an Argon2id digest, and names the setting without repeating its value. A digest made by another Argon2 tool is good
+too, if checking it takes at most 64 MiB (`m=65536`) and 16 passes. Two are checked at once, so set aside twice that memory.
+To change the password, put a new digest there and restart.
 
 ## When something goes wrong
 
@@ -663,6 +692,7 @@ its own and the wildcard is asked for again an hour later ([the guide](guide.md#
 | A cloud account's token | Make a new token at the provider, in the same account and, on Hetzner, the same project, `weft clouds connect` again with it (how the account is scaled is kept), then delete the old one there. A token that does not see the servers Weft made is refused |
 | The bucket's key | Make a new key at the provider, `weft storage connect` again with it, then delete the old one there |
 | The operator's token, or `WEFT_AGENT_TOKEN` | Write a new value (`openssl rand -hex 32`) in `/etc/weft/control-plane.env`, and the operator's in `/etc/weft/token` too, then `systemctl restart weft-control-plane`: apps keep serving while it restarts. An agent started by hand with `WEFT_AGENT_TOKEN` is started again with the new one; servers Weft installed call in with keys of their own |
+| The demo reviewer's password, or its digest | Make a new password and its digest ([A hosted control plane](#a-hosted-control-plane)), put the digest in `/etc/weft/control-plane.env` as `WEFT_DEMO_REVIEWER_DIGEST` and restart the control plane. It opens the demo's made-up samples and no team |
 | GitHub's OAuth secret, the GitHub App's key or the webhook secret | Make a new one in the app's settings on GitHub, put it in `/etc/weft/control-plane.env` (the App's key is the file `WEFT_GITHUB_APP_KEY` names), restart the control plane, then delete the old one on GitHub |
 | A key the operator gave the control plane (SMTP, Stripe, Web Risk, PostHog, Cloudflare, Route 53) | Make a new one with its provider, put it in `/etc/weft/control-plane.env`, restart the control plane, then delete the old one |
 | An app's own key (`WEFT_TOKEN` in an app) | Production's reaches only its own project's background jobs and files, and a preview's reaches neither (decisions 0057, 0058). `weft app-key rotate <project>` refuses production's at once and deploys production again with a new one; `weft app-key show <project>` says when production holds it (decision 0187) |

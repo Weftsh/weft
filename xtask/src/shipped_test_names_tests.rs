@@ -95,17 +95,29 @@ fn knows_the_names_the_rules_leave_out_and_no_others() {
         "**/stand_in*.rs",
         "crates/adapters/**/stand_in_*.rs",
         "crates/adapters/github/src/*tests.rs",
+        "crates/**/tests/**",
+        "crates/**/stand_in.rs",
         // Places, and files named whole.
         "crates/fuzz/**",
+        "crates/application/src/testing/**",
         "crates/adapters/*/src/**/*.rs",
         "**/*.rs",
         "crates/adapters/buildah/src/testing.rs",
     ] {
         assert!(knows(glob), "{glob}");
     }
-    for glob in
-        ["**/*_test.rs", "**/fake*.rs", "**/support.rs", "**/fixtures/**", "bins/router/src/*_cases.rs"]
-    {
+    for glob in [
+        "**/*_test.rs",
+        "**/fake*.rs",
+        "**/support.rs",
+        "**/fixtures/**",
+        "bins/router/src/*_cases.rs",
+        // The name in the middle, last, and after a `*` in its own part (#2534).
+        "crates/**/testing/**",
+        "crates/*/testing/**",
+        "crates/**/testing.rs",
+        "crates/*testing/**",
+    ] {
         assert!(!knows(glob), "{glob}");
     }
 }

@@ -9,8 +9,10 @@ import { useEffect, useState, type ComponentType } from "react";
 
 import { pathHere } from "./asked.ts";
 import { hostedLinksHere } from "./hosted-links.ts";
+import { DemoPart } from "./tab-code.ts";
 
-export function SignIn() {
+/** `offersDemo`: whether there is a demo to look around, once `auth.whoami` has said. */
+export function SignIn({ offersDemo = false }: { offersDemo?: boolean | undefined }) {
   const href = signInUrl(pathHere());
   const hosted = hostedLinksHere();
   // The picture's code comes after the page, as only somebody signed out sees it (decision 0042). Not with `later`,
@@ -40,6 +42,12 @@ export function SignIn() {
         <a href={href} className={`${buttonClass("primary")} mt-8 w-full sm:w-auto`}>
           Continue with GitHub
         </a>
+        {/* The hosted Weft has a demo, so the line has its room there before it is known. */}
+        {hosted || offersDemo ? (
+          <p className="mt-3 flex h-6 justify-center text-sm lg:justify-start">
+            {offersDemo ? <DemoPart part="way in" /> : null}
+          </p>
+        ) : null}
         {hosted ? (
           <p className="mt-3 text-sm text-muted-foreground">
             By signing in you agree to the{" "}

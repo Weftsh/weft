@@ -49,9 +49,6 @@ pub(crate) fn configured(
         .timeout_recv_response(Some(answers_within))
         // The endpoint alone: a redirect is never followed (decision 0111).
         .max_redirects(0)
-        // Each call on a connection of its own: a bucket may close one kept for the next just as that call is written
-        // on it (#2234).
-        .max_idle_connections(0)
 }
 
 /// A client with those settings that goes by `trust`.

@@ -1,6 +1,7 @@
 use proptest::prelude::*;
 
 use super::*;
+use crate::marketplace::{MarketplaceName, service_host};
 
 #[test]
 fn accepts_an_ordinary_project_name() {
@@ -66,7 +67,35 @@ fn scopes_two_projects_apart_from_their_ids() {
     assert_eq!(long, "k3vq9x2m");
 }
 
+#[test]
+fn scopes_a_service_by_what_follows_its_prefix() {
+    let scope = |id| service_scope(&ServiceId::parse(id).unwrap());
+    assert_eq!(scope("svc_k3vq9x2m7d4ha8nf"), "k3vq9x2m");
+    assert_ne!(scope("svc_1"), scope("svc_2"));
+    assert!(!scope("svc_1").starts_with("svc"));
+}
+
 proptest! {
+    /// Two teams may both have a service of this name.
+    #[test]
+    fn every_services_host_is_one_dns_label_of_its_own(
+        name in "[a-z]([a-z0-9]|-[a-z0-9]){0,14}[a-z0-9]?",
+        ids in ("[a-z0-9]{1,16}", "[a-z0-9]{1,16}"),
+    ) {
+        let name = MarketplaceName::parse(&name).unwrap();
+        let [one, other] = [&ids.0, &ids.1].map(|id| ServiceId::parse(&format!("svc_{id}")).unwrap());
+        let host = service_host(&name, &one, "weft.cx");
+        let label = host.strip_suffix(".weft.cx").unwrap();
+        prop_assert!(label.len() <= 63 && !label.contains('.'), "{}", label);
+        prop_assert!(label.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'));
+        prop_assert!(!label.starts_with('-') && !label.ends_with('-') && !label.contains(SEPARATOR));
+        prop_assert!(is_project_scope(&service_scope(&one)));
+        prop_assert_eq!(
+            host == service_host(&name, &other, "weft.cx"),
+            service_scope(&one) == service_scope(&other)
+        );
+    }
+
     #[test]
     fn every_branch_label_is_dns_safe(branch in ".{0,120}") {
         let label = BranchLabel::from_branch(&branch);

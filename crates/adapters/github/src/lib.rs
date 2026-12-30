@@ -17,10 +17,15 @@ const CALL_LIMIT: Duration = Duration::from_secs(15);
 /// What each client here calls GitHub with, each call on a connection of its own (#2234): whose word it takes for GitHub's
 /// certificate is `trust`'s to say (decision 2228).
 fn calling(trust: &Trust) -> ureq::Agent {
+    calling_within(trust, CALL_LIMIT)
+}
+
+/// The same, with each call given up on after `limit`.
+fn calling_within(trust: &Trust, limit: Duration) -> ureq::Agent {
     trust.agent(|config| {
         config
             .http_status_as_error(false)
-            .timeout_global(Some(CALL_LIMIT))
+            .timeout_global(Some(limit))
             // Its own host alone: a redirect is never followed (decision 0111).
             .max_redirects(0)
             .user_agent("weft-control-plane")
@@ -240,10 +245,12 @@ impl GitHubSignIn for GitHubOAuth {
 mod app;
 mod pages;
 mod pull_requests;
+mod repo_changes;
 mod rfc3339;
 
 pub use app::{AppKeyError, GitHubAppClient};
 pub use pull_requests::GitHubPullRequests;
+pub use repo_changes::GitHubRepoChanges;
 
 #[cfg(test)]
 mod closing_tests;

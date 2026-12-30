@@ -9,6 +9,7 @@ import type { Project } from "@weft/sdk";
 import { Badge, Notice, TabLinks } from "@weft/ui";
 
 import { mends } from "./api-error.ts";
+import { inDemo, leftOut } from "./demo.ts";
 import { Deployments } from "./deployments.tsx";
 import { projectHref, TABS, type Tab } from "./links.ts";
 import { LiveUrl } from "./live-url.tsx";
@@ -17,7 +18,18 @@ import { NotRead, Old, useUnanswered } from "./old-answer.tsx";
 import { PrivateAddress } from "./private-address.tsx";
 import { Shell } from "./session.tsx";
 import { stopMovesOn } from "./stop-moves-on.ts";
-import { Access, Domains, Jobs, Logs, Metrics, Settings, StoppedNotice, Uptime, Variables } from "./tab-code.ts";
+import {
+  Access,
+  DemoPart,
+  Domains,
+  Jobs,
+  Logs,
+  Metrics,
+  Settings,
+  StoppedNotice,
+  Uptime,
+  Variables,
+} from "./tab-code.ts";
 import { useAsked } from "./use-asked.ts";
 import { useOperation } from "./use-operation.ts";
 
@@ -66,6 +78,7 @@ function Header({ name, project }: { name: string; project: Project | undefined 
 
 /** The open tab, which needs the project. */
 function Tabbed({ project, tab, period, reload }: { project: Project; tab: Tab; period: Period; reload: () => void }) {
+  if (inDemo() && leftOut(tab)) return <DemoPart part={tab} />;
   switch (tab) {
     case "deployments":
       return <Deployments project={project} onProductionMoved={reload} />;

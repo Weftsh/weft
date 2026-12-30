@@ -55,10 +55,12 @@ pub(crate) fn catalog_item(item: &CatalogItem) -> MarketplaceCatalogItem {
         backup_restore: item.backup.restore,
         recommended: item.recommended,
         memory_mb: item.memory_mb,
+        backup_holds: item.backup_holds.map(str::to_owned),
     }
 }
 
-pub(crate) fn view(shown: &ShownService) -> MarketplaceServiceView {
+/// `platform_domain` is the one a service's own address is under.
+pub(crate) fn view(shown: &ShownService, platform_domain: &str) -> MarketplaceServiceView {
     MarketplaceServiceView {
         id: shown.service.id.to_string(),
         name: shown.service.name.to_string(),
@@ -77,6 +79,9 @@ pub(crate) fn view(shown: &ShownService) -> MarketplaceServiceView {
             .as_ref()
             .and_then(|to| to.schedule.as_ref())
             .map(ToString::to_string),
+        backup_holds: shown.backup_holds.map(str::to_owned),
+        address: shown.address(platform_domain),
+        newer_image: shown.newer_image,
         detail: shown.service.detail.clone(),
     }
 }
@@ -116,7 +121,8 @@ async fn list<S: Stores>(
     let shown = services.into_iter().map(|service| {
         let backups_to = backed.get(&service.id).cloned();
         let server_called = service.server.as_ref().and_then(|on| called.get(on)).copied();
-        view(&ShownService::of(service, &projects, backups_to, bucket.as_ref(), server_called, now))
+        let of = ShownService::of(service, &projects, backups_to, bucket.as_ref(), server_called, now);
+        view(&of, &state.domains.platform)
     });
     Ok(Json(shown.collect()))
 }
@@ -126,7 +132,7 @@ async fn show<S: Stores>(
     Team(team): Team,
     Path(service): Path<String>,
 ) -> Result<Json<MarketplaceServiceView>, Failure> {
-    Ok(Json(view(&state.marketplace().show(&team, &service).await?)))
+    Ok(Json(view(&state.marketplace().show(&team, &service).await?, &state.domains.platform)))
 }
 
 async fn provision<S: Stores>(
@@ -138,7 +144,7 @@ async fn provision<S: Stores>(
     let ProvisionMarketplaceService { template, name, server } = input;
     let market = state.marketplace();
     let shown = market.provision(&team, &template, &name, Default::default(), server.as_deref()).await?;
-    Ok((StatusCode::CREATED, Json(view(&shown))))
+    Ok((StatusCode::CREATED, Json(view(&shown, &state.domains.platform))))
 }
 
 async fn remove<S: Stores>(
@@ -239,7 +245,7 @@ async fn rewired<S: Stores>(
         redeploy(state, team, &did.project, &did.changed, dry_run).await
     };
     let answer = MarketplaceRewired {
-        service: view(&did.service),
+        service: view(&did.service, &state.domains.platform),
         project: did.project.name.to_string(),
         environments: did.changed.iter().map(ToString::to_string).collect(),
         dry_run,
@@ -304,6 +310,7 @@ async fn backup_config<S: Stores>(
                 },
             )
             .await?,
+        &state.domains.platform,
     )))
 }
 

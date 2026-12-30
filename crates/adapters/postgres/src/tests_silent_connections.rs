@@ -12,9 +12,10 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::tcp::{ReadHalf, WriteHalf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::{sleep, timeout};
 use weft_domain::TeamId;
 use weft_ports::{ChangeFeed, Heard};
+use weft_testkit::time_that_ran::Limit;
 
 use crate::shares::Shares;
 use crate::tests::{empty, run};
@@ -101,7 +102,7 @@ impl Silencer {
         let mut carried = self.carried.clone();
         let until = *carried.borrow() + bytes;
         let carries = async { carried.wait_for(|carried| *carried >= until).await.map(drop) };
-        timeout(SOON, carries).await.expect("nothing is carried").unwrap();
+        Limit::of(SOON).wait_for(carries).await.expect("nothing is carried").unwrap();
     }
 
     /// Silences each that is open now at its next ping, and returns how many were made until now, those that are gone too.
@@ -124,7 +125,7 @@ impl Silencer {
         self.first.send(first).unwrap();
         let silent =
             async { self.pass.clone().wait_for(|pass| pass.range(..first).next().is_none()).await.map(drop) };
-        timeout(SOON, silent).await.expect("a connection did not go silent").unwrap();
+        Limit::of(SOON).wait_for(silent).await.expect("a connection did not go silent").unwrap();
     }
 }
 
@@ -176,13 +177,14 @@ fn so_many_of_the_open_connections_go_silent_whatever_was_closed_before() {
         let gone = PgConnection::connect(&way.url).await.unwrap();
         gone.close().await.unwrap();
         let ended = async { way.pass.clone().wait_for(BTreeSet::is_empty).await.map(drop) };
-        timeout(SOON, ended).await.expect("a closed connection stays open").unwrap();
+        Limit::of(SOON).wait_for(ended).await.expect("a closed connection stays open").unwrap();
         let mut first = PgConnection::connect(&way.url).await.unwrap();
         let mut second = PgConnection::connect(&way.url).await.unwrap();
         way.silence(1).await;
+        // ast-grep-ignore: test-limit-counts-a-halt -- a moment in which nothing may come.
         let asked = timeout(Duration::from_millis(500), first.ping()).await;
         assert!(asked.is_err(), "the first of the open ones answered: {asked:?}");
-        timeout(SOON, second.ping()).await.expect("the second went silent too").unwrap();
+        Limit::of(SOON).wait_for(second.ping()).await.expect("the second went silent too").unwrap();
     });
 }
 
@@ -215,7 +217,7 @@ fn a_call_on_a_connection_that_just_went_silent_is_refused_in_time_and_the_next_
             let all = stores.shares.all();
             open_all(&stores).await;
             way.silence(all).await;
-            let asked = Instant::now();
+            let limit = Limit::of(times.gives_up * 2);
             let calls: Vec<_> = (0..all)
                 .map(|_| {
                     let stores = stores.clone();
@@ -229,11 +231,11 @@ fn a_call_on_a_connection_that_just_went_silent_is_refused_in_time_and_the_next_
                 })
                 .collect();
             for call in calls {
-                let refused = timeout(SOON, call).await.expect("a call hangs").unwrap();
+                let refused = Limit::of(SOON).wait_for(call).await.expect("a call hangs").unwrap();
                 let error = refused.expect_err("a silent connection answered").to_string();
                 assert_eq!(stores.trouble(&error), crate::Trouble::ConnectionRefused, "{error}");
             }
-            assert!(asked.elapsed() < times.gives_up * 2, "refused after {:?}", asked.elapsed());
+            assert!(!limit.is_over(), "refused after {:?}", limit.ran());
             // A place is free in time. How long another connection takes to open is the machine's to say.
             freed(&stores, all - 1, times.gives_up).await;
             quiet(&stores, stores.shares.kept()).await;
@@ -277,16 +279,16 @@ fn a_connection_that_goes_silent_between_an_answer_and_its_ping_is_replaced() {
         quiet(&stores, kept).await;
         let opened = stores.pool.size();
         let made = way.silence_at_ping();
-        let asked = Instant::now();
+        let (answers, replaces) = (Limit::of(times.gives_up / 4), Limit::of(times.gives_up));
         for _ in 0..opened {
             assert_eq!(read(&stores).await.unwrap(), 1);
         }
-        assert!(asked.elapsed() < times.gives_up / 4, "answered after {:?}: with the ping", asked.elapsed());
+        assert!(!answers.is_over(), "answered after {:?}: with the ping", answers.ran());
         assert_eq!(stores.pool.pool().num_idle(), 0, "a connection that did not answer is handed out again");
 
         // Nobody asks for one from here on.
         quiet(&stores, kept).await;
-        assert!(asked.elapsed() < times.gives_up, "replaced after {:?}", asked.elapsed());
+        assert!(!replaces.is_over(), "replaced after {:?}", replaces.ran());
         way.silence_first_made(made).await;
         for _ in 0..stores.shares.all() {
             assert_eq!(read(&stores).await.unwrap(), 1);
@@ -326,7 +328,7 @@ async fn listening(stores: &PgStores) -> Arc<Mutex<Vec<Heard>>> {
     let kept = Arc::clone(&heard);
     let feed = stores.change_feed();
     let listens = feed.listen(Arc::new(move |news| kept.lock().unwrap().push(news)));
-    let listens = timeout(SOON, listens).await.expect("it hangs as it starts").unwrap();
+    let listens = Limit::of(SOON).wait_for(listens).await.expect("it hangs as it starts").unwrap();
     tokio::spawn(listens);
     heard
 }
@@ -337,7 +339,7 @@ async fn hears(heard: &Mutex<Vec<Heard>>, news: &Heard) {
             sleep(Duration::from_millis(5)).await;
         }
     };
-    timeout(SOON, hears).await.unwrap_or_else(|_| panic!("never heard {news:?}"));
+    Limit::of(SOON).wait_for(hears).await.unwrap_or_else(|_| panic!("never heard {news:?}"));
 }
 
 /// The listener's own statements have no limit, so it is given no connection that was not just asked.
