@@ -13,13 +13,14 @@ Object.assign(process.env, { WALK_OUT: path.join(out, "walk"), WEFT_E2E: path.jo
 const { area, built, commit, DEPLOY_ENDS, deployFolder, lacks, put, SRV_A, step, W } = await import("./lib.mjs");
 area("lib", "What the areas share");
 
-/** The line a step that does `fn` leaves in the job's log, with a control plane that answers `routes` and what it was asked. */
+/** The line a step that does `fn` leaves in the job's log, with a control plane that answers `routes` (a function is asked each time) and what it was asked. */
 async function line(t, routes, fn) {
   const asked = [];
   const control = http.createServer((req, res) => {
     asked.push(req.url);
-    res.statusCode = routes[req.url] ? 200 : 404;
-    res.end(JSON.stringify(routes[req.url] ?? { code: "not_found" }));
+    const route = routes[req.url];
+    res.statusCode = route ? 200 : 404;
+    res.end(JSON.stringify((typeof route === "function" ? route() : route) ?? { code: "not_found" }));
   });
   await new Promise((yes) => control.listen(0, "127.0.0.1", yes));
   const log = t.mock.method(console, "log", () => {});
@@ -67,6 +68,22 @@ test("a wait for a deployment that does not end says its status, its error and w
   assert.match(await waits({ ...deployment(), ...printed() }), /; rev_one is building, its error: none, its build's output ends: nothing \(/);
   assert.match(await waits(deployment(), { id: "rev_two" }), /; in-one has no deployment rev_two \(/);
   assert.match(await waits({}), /not within 0\.1 s \(in-one's deployments: 404 .*\); what became of it is not known: in-one's deployments: 404/);
+});
+// The release walk 52664365542: a step asked production at its branch's preview, which is closed to strangers, for 90 s.
+test("a deployment that is ready and still to go live is waited for, and answered with production's address", async (t) => {
+  const [preview, production] = ["https://main--in-one-x.preview.example.com", "https://in-one-x.example.com"];
+  const one = { id: "rev_one", status: "ready", running: { site: true } };
+  const [going, live] = [{ ...one, production: false, going_live: true, url: preview }, { ...one, production: true, url: production }];
+  let reads = 0;
+  let found;
+  const { said } = await line(t, { [DEPLOYMENTS]: () => [(reads += 1) > 2 ? live : going] }, async (to) => (found = await built("in-one", to)));
+  assert.equal(found?.url, production, said);
+  const never = await line(t, { [DEPLOYMENTS]: [going], ...printed("done") }, (to) => built("in-one", { ...to, timeout: 100 }));
+  assert.match(never.said, /; rev_one is ready and still to go live, its error: none, its build's output ends: done \(/);
+});
+test("a deployment that failed is judged at once, with its status and its error", async (t) => {
+  const { said } = await line(t, { ...deployment({ status: "failed", error: "no room on m" }), ...printed("done") }, (to) => built("in-one", to));
+  assert.match(said, /in-one's deployment is failed, not ready: .*"error":"no room on m"/);
 });
 test("a list that holds the operator's server is told from one with a server whose id begins alike", () => {
   const listed = (id) => `ID                    AGENT  STATUS\n${id}  0.0.0  online\n`;

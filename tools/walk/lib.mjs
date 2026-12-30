@@ -31,11 +31,12 @@ async function became(project, { id, ...options }) {
   if (!one) return `${project} has no deployment${id ? ` ${id}` : ""}`;
   const said = await quietly(() => api("GET", `/v1/projects/${project}/deployments/${one.id}/logs`, soon));
   const output = said.status === 200 ? lastOf(said.json().lines.map((line) => line.text).join("\n")) : `${said.status} ${said.text.slice(0, 200)}`;
-  return `${one.id} is ${one.status}, its error: ${one.error ?? "none"}, its build's output ends: ${output}`;
+  return `${one.id} is ${one.status}${one.going_live ? " and still to go live" : ""}, its error: ${one.error ?? "none"}, its build's output ends: ${output}`;
 }
 /**
- * Waits for the newest deployment of `project` (or `id`) to be built, and answers it. Where the wait runs out, the failure
- * says what became of it, and the last lines of `logs`: what each is, and what reads it.
+ * Waits for the newest deployment of `project` (or `id`) to be built, and live where it goes live by itself, and answers
+ * it. Where the wait runs out, the failure says what became of it, and the last lines of `logs`: what each is, and what
+ * reads it.
  */
 export async function built(project, { logs = {}, ...options } = {}) {
   try {
@@ -62,7 +63,8 @@ async function ended(project, { id, status = "ready", timeout = DEPLOY_ENDS, ...
     async () => {
       const list = await deployments(project, options);
       const one = id ? list.find((d) => d.id === id) : list[0];
-      return one && ["ready", "failed", "superseded", "skipped", "canceled"].includes(one.status) ? one : false;
+      // Ready is written down before production moves to it, and until then its `url` is its branch's preview (specs/tla/GoingLive.tla).
+      return one && !one.going_live && ["ready", "failed", "superseded", "skipped", "canceled"].includes(one.status) ? one : false;
     },
     { timeout },
   );

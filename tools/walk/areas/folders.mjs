@@ -5,7 +5,7 @@
 // Covers: crates/domain/src/local_path
 import crypto from "node:crypto";
 import fs from "node:fs";
-import { api, area, ask, built, check, CP, deploy, done, equal, git, hostOf, includes, lacks, operator, put, quietly, run, SCRATCH, serves, sha256, step, visit, weft, write } from "../lib.mjs";
+import { address, api, area, ask, built, check, CP, deploy, done, equal, git, hostOf, includes, lacks, operator, put, quietly, run, SCRATCH, serves, sha256, step, visit, weft, write } from "../lib.mjs";
 
 area("folders", "Deploying a folder on this machine");
 const folder = `${SCRATCH}/laptop`;
@@ -116,9 +116,9 @@ t.close()`], { cwd: SCRATCH }));
   await ask(new URL(place.url, CP).href, { method: "PUT", body: bytes, headers: { ...mine, "content-type": "application/gzip", "content-length": bytes.length } });
   const ran = await weft(["deploy", "climb", "--upload", place.id ?? place.upload]);
   if (ran.code === 0) {
-    const one = await built("climb", { status: null });
+    const one = await built("climb");
     write(`its deployment is ${one.status}: ${one.error ?? ""}`);
-    const at = hostOf(one.url);
+    const at = await address("climb");
     await serves(at, "/", (a) => a.text.trim() === "front");
     for (const path of ["/passwd.txt", "/up/passwd", "/up/hostname"]) lacks((await visit(at, path)).text, "root:", path);
   }
