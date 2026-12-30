@@ -39,7 +39,11 @@ impl Network {
         let (links, kept) = (proxy.url.clone(), Arc::clone(&arrived));
         thread::spawn(move || {
             for stream in listener.incoming().flatten() {
-                kept.lock().unwrap().push(answer(stream, &links));
+                let call = read(&stream);
+                let asked = call.0.clone();
+                // Kept before it is answered: from then on the command may be over, and its test counts the calls.
+                kept.lock().unwrap().push(call);
+                answer(stream, &asked, &links);
             }
         });
         let folder = TempDir::new("cli-trust");
@@ -84,9 +88,9 @@ fn file() -> Vec<u8> {
     (0..3_000_000_u32).map(|n| u8::try_from(n % 251).unwrap()).collect()
 }
 
-/// Reads one call from `stream` and answers it, with links that lead to `links`.
-fn answer(mut stream: TcpStream, links: &str) -> Call {
-    let mut reader = BufReader::new(stream.try_clone().unwrap());
+/// Reads one call from `stream`.
+fn read(stream: &TcpStream) -> Call {
+    let mut reader = BufReader::new(stream);
     let mut head = String::new();
     while !head.ends_with("\r\n\r\n") {
         assert_ne!(reader.read_line(&mut head).unwrap(), 0, "cut off: {head}");
@@ -95,7 +99,11 @@ fn answer(mut stream: TcpStream, links: &str) -> Call {
     let length = lower.lines().find_map(|line| line.strip_prefix("content-length: ")?.parse().ok());
     let mut body = Vec::new();
     reader.take(length.unwrap_or(0)).read_to_end(&mut body).unwrap();
-    let call = head.split(' ').take(2).collect::<Vec<_>>().join(" ");
+    (head.split(' ').take(2).collect::<Vec<_>>().join(" "), body)
+}
+
+/// Answers `call`, a method and a path, with links that lead to `links`, and closes the connection.
+fn answer(mut stream: TcpStream, call: &str, links: &str) {
     let blob = |method: &str| {
         let url = format!("{links}/bucket/a.bin?X-Amz-Signature={SECRET}");
         format!(r#"{{"project":"shop","path":"a.bin","method":"{method}","url":"{url}","expires_at":0}}"#)
@@ -130,7 +138,6 @@ fn answer(mut stream: TcpStream, links: &str) -> Call {
     write!(stream, "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", said.len()).unwrap();
     // A client that hung up has nothing more to learn.
     let _ = stream.write_all(&said);
-    (call, body)
 }
 
 /// Each command that calls the bucket or a router by a link, and the call to them that it makes.
