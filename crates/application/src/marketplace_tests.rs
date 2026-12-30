@@ -17,6 +17,8 @@ use super::{ConfigureBackup, Marketplace, MarketplaceError, TeamMarketplace, pas
 
 #[path = "marketplace_backups_tests.rs"]
 mod backups;
+#[path = "marketplace_deleting_tests.rs"]
+mod deleting;
 #[path = "marketplace_schedule_tests.rs"]
 mod schedule;
 #[path = "marketplace_wiring_tests.rs"]
@@ -231,7 +233,7 @@ fn delete_unsets_linked_env_vars() {
     let vars = crate::EnvVars { store: &world.env, sealer: &world.sealer, clock: &world.clock };
     assert!(block_on(vars.values(&project.id, EnvTarget::Production)).unwrap().contains_key("DATABASE_URL"));
 
-    assert!(block_on(m.delete(&team(), "shop-db", false)).unwrap().is_some());
+    assert!(block_on(m.delete(&team(), "shop-db", true, false)).unwrap().is_some());
 
     assert!(!block_on(vars.values(&project.id, EnvTarget::Production)).unwrap().contains_key("DATABASE_URL"));
 }

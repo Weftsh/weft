@@ -15,6 +15,8 @@ use crate::check_storage;
 
 #[path = "marketplace_backups.rs"]
 mod marketplace_backups;
+#[path = "marketplace_deleting.rs"]
+mod marketplace_deleting;
 #[path = "marketplace_error.rs"]
 mod marketplace_error;
 #[path = "marketplace_running.rs"]
@@ -26,7 +28,8 @@ mod marketplace_types;
 #[path = "marketplace_wiring.rs"]
 mod marketplace_wiring;
 pub use marketplace_backups::WorkToRun;
-pub use marketplace_error::MarketplaceError;
+pub use marketplace_deleting::{Deleted, Lost};
+pub use marketplace_error::{MarketplaceError, NoLastBackup};
 pub use marketplace_running::{SaidOfService, ServerServices, ServiceToRun, WordOnService};
 pub use marketplace_schedule::BackupTurn;
 pub use marketplace_types::{CatalogItem, ConfigureBackup, ShownService};
@@ -105,7 +108,8 @@ where
             server,
             image: None,
             memory_mb: None,
-            port: entry.runtime.as_ref().map(|r| r.port),
+            // Its server says it, once it listens: one without a port never ran (`never_ran`).
+            port: None,
             work: None,
             sealed_password,
             links: Default::default(),

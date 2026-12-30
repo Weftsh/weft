@@ -6,6 +6,7 @@ use weft_domain::marketplace::{
 use weft_domain::{BucketError, CronError, EnvName, EnvTarget, ProjectSlug};
 use weft_ports::MarketplaceStoreError;
 
+use super::Lost;
 use crate::StorageCheckError;
 use crate::env_vars::EnvVarError;
 
@@ -59,12 +60,36 @@ pub enum MarketplaceError {
     CannotRestore { backup: String, why: CannotRestore },
     #[error("{name} {}", stands(.status))]
     NotNow { name: String, status: ServiceStatus },
+    #[error("{0} never ran: delete it with `weft marketplace delete {0}`, and provision it again")]
+    NeverRan(MarketplaceName),
+    #[error(
+        "{name} is not deleted, as it cannot be backed up first: {why}. To delete it all the same: `weft marketplace \
+         delete {name} --without-backup`. {lost}"
+    )]
+    CannotBackUp { name: MarketplaceName, why: NoLastBackup, lost: Lost },
     #[error("{0}")]
     Env(#[from] EnvVarError),
     #[error("the service password does not open: was WEFT_SECRET_KEY changed?")]
     Sealed,
     #[error("marketplace is unavailable right now: {0}")]
     Unavailable(String),
+}
+
+/// Why no last backup can be taken of a service that is to be deleted, and what to do so that one can.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum NoLastBackup {
+    #[error("Weft takes no backups of its app")]
+    NotOfItsApp,
+    #[error("it has no bucket for its backups. Give it one with `weft marketplace backup-config`")]
+    NoBucket,
+    #[error("it is being backed up. Wait until that ends")]
+    BackingUp,
+    #[error("it is being restored. Wait until that ends")]
+    Restoring,
+    #[error("it is stopped. Wait until it runs")]
+    Stopped,
+    #[error("it failed. Restore a backup into it first")]
+    Failed,
 }
 
 /// Why nothing can begin on a service that stands so, and what to do.

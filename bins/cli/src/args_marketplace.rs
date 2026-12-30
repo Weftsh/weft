@@ -27,6 +27,9 @@ pub enum MarketplaceCommand {
     Delete {
         /// The marketplace service's name
         service: String,
+        /// Delete it without a last backup: what was written since its newest complete one is lost
+        #[arg(long)]
+        without_backup: bool,
         /// Say what would change, and change nothing
         #[arg(long)]
         dry_run: bool,

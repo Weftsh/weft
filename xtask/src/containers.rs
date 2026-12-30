@@ -55,16 +55,26 @@ pub(crate) fn runner_variable() -> Result<String, String> {
 }
 
 /// Its snapshot tests, by the module they are in, as nextest and libtest name them.
-pub(crate) const SNAPSHOT_TESTS: &str = "snapshot::with_criu::";
+const SNAPSHOT_TESTS: &str = "snapshot::with_criu::";
 
 /// Its tests of the cgroup systemd hands an agent that is not root (decision 0078), by the module they are in.
-pub(crate) const DELEGATION_TESTS: &str = "delegation::on_systemd::";
+const DELEGATION_TESTS: &str = "delegation::on_systemd::";
 
 /// Its tests of containers gVisor's runsc makes (decision 0107), by the module they are in.
-pub(crate) const GVISOR_TESTS: &str = "with_runsc::";
+const GVISOR_TESTS: &str = "with_runsc::";
+
+/// Whether this machine has something, or what is missing.
+pub(crate) type Can = fn() -> Result<(), String>;
+
+/// Its tests that need more than runc and root: the module they are in, what they are, and whether they run here.
+pub(crate) const NEEDING_MORE: [(&str, &str, Can); 3] = [
+    (SNAPSHOT_TESTS, "snapshot tests", snapshots),
+    (DELEGATION_TESTS, "tests of cgroups systemd hands the agent", delegation),
+    (GVISOR_TESTS, "tests under gVisor", gvisor),
+];
 
 /// Whether gVisor's runsc is installed here, for its tests.
-pub(crate) fn gvisor() -> Result<(), String> {
+fn gvisor() -> Result<(), String> {
     if has_tool("runsc", &["--version"]) { Ok(()) } else { Err("gVisor's runsc is not installed".to_owned()) }
 }
 
@@ -73,7 +83,7 @@ const DELEGATING_SYSTEMD: u32 = 254;
 
 /// Whether systemd here hands a unit its cgroup as the install's agent unit asks: systemd 254 or later running the
 /// machine, on cgroup v2 with the controllers containers are held by.
-pub(crate) fn delegation() -> Result<(), String> {
+fn delegation() -> Result<(), String> {
     let init = std::fs::read_to_string("/proc/1/comm").unwrap_or_default();
     if init.trim() != "systemd" {
         return Err("systemd is not running this machine".to_owned());
@@ -106,7 +116,7 @@ const NEEDED: [(u32, &str); 4] =
 
 /// Whether CRIU can snapshot containers here: installed, and the capabilities it needs within root's reach
 /// (the bounding set, which root under sudo has too).
-pub(crate) fn snapshots() -> Result<(), String> {
+fn snapshots() -> Result<(), String> {
     if !has_tool("criu", &["--version"]) {
         return Err("CRIU is not installed".to_owned());
     }

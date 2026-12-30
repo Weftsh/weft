@@ -153,7 +153,7 @@ const SAYS_SOMETHING: &str = "
     pause_alerts_during_deploy payload per port prefix private production_branch promo_code protect
     provider range reach reason region repo report requests root_directory schedule scope secret
     secret_access_key sha256 size state template token uptime_alerts_enabled uptime_recovery_alerts
-    url user value vercel_project vercel_team vercel_token weft_logs who worker_only";
+    url user value vercel_project vercel_team vercel_token weft_logs who without_backup worker_only";
 
 #[test]
 fn an_operation_that_names_a_second_thing_has_a_row_where_it_is_anothers() {

@@ -79,6 +79,10 @@ pub struct UnlinkMarketplaceService {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DeleteMarketplaceService {
+    /// Delete it without a last backup: what was written since its newest complete one is lost. Left out, a service that has
+    /// run and cannot be backed up is not deleted.
+    #[serde(default)]
+    pub without_backup: bool,
     /// Say what would change, and change nothing.
     #[serde(default)]
     pub dry_run: bool,
@@ -154,6 +158,9 @@ pub struct MarketplaceServiceDeleted {
     pub service: String,
     /// Whether there was one to delete.
     pub deleted: bool,
+    /// What is lost with it, where `without_backup` was said and something is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loses: Option<String>,
     /// The projects whose variables it took away.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub projects: Vec<MarketplaceLetGo>,

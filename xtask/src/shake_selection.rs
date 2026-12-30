@@ -2,17 +2,52 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{Command, Stdio};
 
 use serde_json::Value;
 
-use super::{Test, by_a_macro};
+use super::edited::code;
+use super::{Test, function, tests_of};
 use crate::gates::{command, has_tool};
 use crate::metadata::{cargo, field};
 use crate::{Result, containers, images};
 
 /// How many names one filter of nextest's holds: the system takes no argument over 128 KiB.
 const NAMES: usize = 500;
+
+/// The tests of that name in any file; none when a file has the word and it is no test there.
+pub(super) fn named(root: &Path, name: &str) -> Result<BTreeSet<Test>> {
+    let name = function(name);
+    let files = Command::new("git")
+        .args(["ls-files", "--cached", "--others", "--exclude-standard", "-z", "*.rs"])
+        .current_dir(root)
+        .output()?;
+    let text = |file: &String| std::fs::read_to_string(root.join(file)).unwrap_or_default();
+    let files = String::from_utf8_lossy(&files.stdout);
+    // Only these are read as code, which takes seconds for all there are.
+    let files: Vec<String> =
+        files.split_terminator('\0').map(str::to_owned).filter(|file| text(file).contains(name)).collect();
+    let mut found = tests_of(root, &files)?;
+    found.retain(|(_, found)| found == name);
+    // In code: a build of every package is too much for a word in a comment.
+    let has_the_word = |file: &String| {
+        code(&text(file)).split(|c: char| c != '_' && !c.is_alphanumeric()).any(|word| word == name)
+    };
+    if found.is_empty() && !files.iter().any(has_the_word) {
+        return Err(format!("no Rust file has a test named {name}").into());
+    }
+    Ok(found)
+}
+
+/// Whether a macro names the test: `$case` is no name, and would be an end of line to nextest.
+pub(super) fn by_a_macro(name: &str) -> bool {
+    name.contains('$')
+}
+
+/// Whether the test nextest lists is the one found in a file.
+pub(super) fn is(listed: &Test, found: &Test) -> bool {
+    listed.0 == found.0 && function(&listed.1) == found.1
+}
 
 /// nextest's arguments for these tests, wherever in their package they are: a module's path does not follow its file's.
 pub(super) fn selection(tests: &[Test]) -> Vec<String> {
