@@ -13,6 +13,9 @@ in this order, every time. None is optional because a change feels small or urge
    what must eventually happen as properties. Keep a `must-fail` config of each naive or previous version
    (`<Name>MC.must-fail.cfg`, `<Name>MC.must-fail-<what>.cfg`) so the check has teeth. A race TLC finds becomes a test that fails for its reason before it is fixed. Say what
    it models, what was checked and what it claims beside it, in `specs/tla/<Name>.md` (`specs/README.md` shows how).
+   **An issue's "Model: no", or "exists, does not change", is a guess until you have looked.** No: nothing else may act on
+   the same thing meanwhile; that two at once "do no harm" is for a model to show. Does not change: find in the model the
+   step your code will take, with no guard that switches it off in the state your code takes it from. Else it changes first.
    **What a model leaves out, it passes.** Give it every state the code can be in, each act a second time, a stop
    between two writes that belong together, and a second one of whatever can be left behind (an answer, a server): where
    the only one is overwritten in the same step, a claim that the old one never shows holds whatever the design does.
