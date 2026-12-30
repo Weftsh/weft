@@ -827,3 +827,26 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   with `fine_test.sh: 1 file ran, 1 times each; stopped at 600.2 seconds`, though `fine` is only `true`. A Mac cannot make a
   pipe that is closed on exec from the start, so a program forked by another thread in that moment keeps it, and the first
   one's `spawn` waits until that one ends. Start programs from several threads with `tools_lib::start`, one at a time.
+- For a real systemd in the cloud sandbox (`systemctl is-system-running` says "offline", `systemd --test`
+  ends silently): in `unshare --mount --pid --net --cgroup --uts --ipc --fork --mount-proc`, mount a tmpfs on `/run` and
+  cgroup2 on `/sys/fs/cgroup`, then `SYSTEMD_UNIT_PATH=<your folder> exec /usr/lib/systemd/systemd --system --unit=<an
+  empty .target there>`; `nsenter -t <its pid> -m -p -n -C systemctl start <unit>`. Give each unit
+  `DefaultDependencies=no` ("Unit sysinit.target not found"). Never add the system's own unit folder: its
+  `systemd-tmpfiles` empties the real `/tmp`.
+- ssh hangs and sends no password when its `SSH_ASKPASS` script leaves something in the background (`sleep 1; kill
+  $PPID`, to cut ssh off): ssh reads the answer until its pipe is closed, and the background process holds that pipe on
+  a second descriptor too, so `>/dev/null 2>&1` is not enough. Write the script in Python: `subprocess.Popen([..],
+  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)`, then print the password.
+- A program started by `unshare --fork --kill-child`, with `--pid` or without, goes on after `unshare` is killed
+  (`postgres:16-alpine` run by hand): Linux forgets the signal that `--kill-child` asks for when the program changes its
+  user, as an image's entrypoint does. Kill the program itself, by its id.
+- A reader of sshd's lines finds nothing in what `sshd -E <file>` wrote (`maximum authentication attempts exceeded`):
+  sshd writes `error: ` in front only for syslog, not for a file or stderr. Run it without `-E`, and read a datagram
+  socket of your own at `/dev/log`.
+- `timeout 5 setsid -w ssh ..` ends, and `ssh` goes on and sends an empty password later (Ubuntu 25.10): where `setsid`
+  leads its process group it runs the program in a child, and `timeout` ends `setsid` alone. Write `setsid -w timeout 5
+  ssh ..`.
+- `Error: refusing to fall back to plain processes ... cannot tell which containers there are already`, in a trial whose
+  `runc` in front of the real one makes `list` fail: the agent asks up to five times within a second as it starts, and
+  ends when none is answered, as it should (decision 0207). Let the first `list` through and fail the later ones (count
+  them in a file); the second is the builds' own, whose failure is only a warning.
