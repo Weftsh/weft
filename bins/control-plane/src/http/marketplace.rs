@@ -53,6 +53,7 @@ pub(crate) fn catalog_item(item: &CatalogItem) -> MarketplaceCatalogItem {
         backup_scheduled: item.backup.scheduled,
         backup_restore: item.backup.restore,
         recommended: item.recommended,
+        memory_mb: item.memory_mb,
     }
 }
 

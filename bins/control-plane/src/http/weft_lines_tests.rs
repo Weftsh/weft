@@ -14,6 +14,7 @@ use weft_application::ServerKeys;
 use weft_domain::log_line::{FieldValue, LeavingLine, Program};
 use weft_domain::{ServerId, Standing, TeamId};
 use weft_ports::ServerStore as _;
+use weft_reach::Trust;
 use weft_testkit::{TracedEvent, traced_through};
 
 use super::posthog_logs_tests::{MARKER, posthog_that};
@@ -82,7 +83,7 @@ fn field<'a>(line: &'a LeavingLine, name: &str) -> Vec<&'a FieldValue> {
 async fn a_line_reaches_posthog_with_its_server_team_program_and_release() {
     let (state, app, kept) = sending().await;
     let (host, received) = posthog_here();
-    let loops = tokio::spawn(send_on(kept, PostHog::new(&host, "phc_test")));
+    let loops = tokio::spawn(send_on(kept, PostHog::new(&host, "phc_test", &Trust::default())));
     let mut said = batch("srv_1", [line("an app did not freeze")]);
     said["program"] = json!("router");
     said["lines"][0]["module"] = json!("weft_router::serve");
@@ -283,7 +284,8 @@ fn a_posthog_that_never_answers_holds_up_no_batch_and_no_claim() {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     runtime.block_on(async {
         let (_state, app, kept) = sending().await;
-        let loops = tokio::spawn(send_on(kept, PostHog::new(&posthog_that(None), "phc_test")));
+        let loops =
+            tokio::spawn(send_on(kept, PostHog::new(&posthog_that(None), "phc_test", &Trust::default())));
         let full: Vec<Value> = (0..100).map(|n| line(&n.to_string())).collect();
         // A full batch leaves at once: from here on the loop waits for an answer.
         post(&app, ROUTE, batch("srv_1", full.clone())).await;

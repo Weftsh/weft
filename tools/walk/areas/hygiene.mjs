@@ -2,10 +2,10 @@
 // and one that says too little; what the CLI, an agent and the dashboard say of each, and that none of it stops a deploy.
 // Covers: crates/*/src/hygiene crates/domain/src/hygiene_apt bins/agent/src/hygiene bins/control-plane/src/http/hygiene
 // Covers: crates/adapters/postgres/src/hygiene web/dashboard/src/server-hygiene
-// Covers: crates/domain/src/disk_floor bins/agent/src/disk_floor bins/cli/src/diagnose
+// Covers: crates/domain/src/disk_floor bins/agent/src/{disk_floor,filled} bins/cli/src/diagnose
 import fs from "node:fs";
 import path from "node:path";
-import { address, area, check, deploy, done, E, equal, includes, quietly, repo, run, step, until, write } from "../lib.mjs";
+import { address, area, check, deploy, done, E, equal, includes, quietly, repo, run, sleep, step, until, write } from "../lib.mjs";
 import { close, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
 import { agentWith } from "../over-mcp.mjs";
 import { newcomer, server } from "../team.mjs";
@@ -173,6 +173,56 @@ await step("a server whose disk fills is said to need attention before its agent
   const sent = await until("a second delivery", async () => { const list = await deliveries(); return list.length > 1 && list; }, { timeout: 30_000 });
   equal(sent.map((d) => [behind, kept].find((one) => d.msg_id.includes(one.id))?.id).sort(), [behind.id, kept.id].sort(), "the servers the webhook was told of");
 }, { timeout: 150_000 });
+/** Answers, and keeps a file of 1 MiB in its folder when asked for /keep. */
+const KEEPER = `import http.server, os
+class Keeper(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/keep":
+            with open("kept-%d" % len(os.listdir(".")), "wb") as kept: kept.write(b"x" * (1 << 20))
+        self.send_response(200); self.end_headers(); self.wfile.write(b"here")
+    def log_message(self, *said): pass
+http.server.ThreadingHTTPServer(("", int(os.environ["PORT"])), Keeper).serve_forever()
+`;
+/** Swaps what two paths name in one call (RENAME_EXCHANGE, which node has not): at no moment is either not there. */
+const EXCHANGE = `import ctypes, os, sys
+libc = ctypes.CDLL(None, use_errno=True)
+one, other = map(os.fsencode, sys.argv[1:])
+sys.exit(libc.renameat2(-100, one, -100, other, 2) and os.strerror(ctypes.get_errno()))
+`;
+await step("on a nearly full disk, an app that wrote nothing runs on after its server could not look at its folder once, and is stopped when it writes", async () => {
+  // Of the two servers with the most room, the one whose disk is its own is to take the app.
+  await nora.weft(["servers", "drain", shut.id], { code: 0 });
+  await repo("hy-keeper", { Procfile: "web: python3 server.py\n", "server.py": KEEPER });
+  await nora.weft("projects create hy-keeper --repo acme/hy-keeper", { code: 0 });
+  await deploy("hy-keeper", [], { token: nora.token, as: "hy-nora" });
+  const at = await address("hy-keeper", { token: nora.token, as: "hy-nora" });
+  const answers = (path = "/") => quietly(async () => (await kept.visit(at, path)).status);
+  await until("the app to answer", async () => (await answers()) === 200, { timeout: 30_000 });
+  // An agent that starts has measured nothing yet: what the app keeps before that is no growth to it.
+  await kept.stop(["running"]);
+  equal(await answers("/keep"), 200, "the app, asked to keep a file");
+  fs.rmSync(`${DISK}/filled`);
+  const { blocks, bavail, bsize } = fs.statfsSync(DISK);
+  const filled = await quietly(() => run("fallocate", ["-l", String((bavail - Math.floor(blocks * 0.05)) * bsize), `${DISK}/filled`]));
+  equal(filled.code, 0, `fallocate (${filled.out})`);
+  // A look that finds no folder counts nothing, and what is there at the next is growth: none may come upon it half
+  // swapped. So it is taken away while no agent looks, and put back in one call.
+  const [project] = fs.readdirSync(`${DISK}/builds`);
+  const [build] = fs.readdirSync(`${DISK}/builds/${project}`, { withFileTypes: true }).filter((one) => one.isDirectory());
+  const folder = `${DISK}/builds/${project}/${build.name}`;
+  // A file in its place cannot be opened as a folder, as on an I/O error; the app has its own open all along.
+  fs.renameSync(folder, `${DISK}/away`);
+  fs.writeFileSync(folder, "no folder");
+  await kept.starts();
+  await until("its agent to say that a look failed", async () => kept.said().includes("cannot tell what an app wrote in its folder"), { timeout: 60_000 });
+  const back = await quietly(() => run("python3", ["-c", EXCHANGE, `${DISK}/away`, folder]));
+  equal(back.code, 0, `the folder put back (${back.out})`);
+  // Time for a look or two, which must not stop it: on a slow machine there may be none yet, and that fails nothing.
+  await sleep(2500);
+  equal(await answers(), 200, "the app, which wrote nothing since");
+  // It writes until it is stopped: what it wrote before the first look that works is no growth.
+  await until("the app that wrote to be stopped", async () => { await answers("/keep"); return (await answers()) === 503; }, { timeout: 60_000, every: 2500 });
+}, { timeout: 240_000 });
 await close();
 for (const one of [behind, kept, shut]) await one?.die();
 await quietly(() => run("umount", ["--lazy", DISK]));

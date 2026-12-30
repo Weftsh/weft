@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use weft_domain::Timestamp;
 use weft_domain::log_line::{FieldValue, Level, LogLine, Origin, Program};
+use weft_reach::Trust;
 use weft_testkit::control_plane_log::line;
 
 use super::*;
@@ -43,7 +44,7 @@ fn posthog_answering(status: &'static str) -> (PostHog, Receiver<Sent>) {
             let _ = (&stream).write_all(answer.as_bytes());
         }
     });
-    (PostHog::new(&host, KEY), received)
+    (PostHog::new(&host, KEY, &Trust::default()), received)
 }
 
 /// The next request. It came in before its sender was answered, so one that is not here soon was never sent.
@@ -275,7 +276,9 @@ fn any_other_answer_is_not_taken_and_says_which() {
 fn says_when_nobody_answers_at_its_address() {
     run(async {
         let closed = weft_testkit::closed_port();
-        let why = why_not_taken(&PostHog::new(&format!("http://{}", closed.address()), KEY)).await;
+        let why =
+            why_not_taken(&PostHog::new(&format!("http://{}", closed.address()), KEY, &Trust::default()))
+                .await;
         assert!(why.to_ascii_lowercase().contains("refused"), "{why}");
     });
 }
@@ -285,9 +288,12 @@ fn gives_up_on_an_endpoint_that_never_answers() {
     run(async {
         let silent = TcpListener::bind("127.0.0.1:0").unwrap();
         let host = format!("http://{}", silent.local_addr().unwrap());
-        assert_eq!(PostHog::new(&host, KEY).limit, Duration::from_secs(10));
+        assert_eq!(PostHog::new(&host, KEY, &Trust::default()).limit, Duration::from_secs(10));
         let started = Instant::now();
-        let why = why_not_taken(&PostHog::new(&host, KEY).with_limit(Duration::from_millis(300))).await;
+        let why = why_not_taken(
+            &PostHog::new(&host, KEY, &Trust::default()).with_limit(Duration::from_millis(300)),
+        )
+        .await;
         assert!(why.contains("timeout"), "{why}");
         assert!(started.elapsed() < Duration::from_secs(5), "waited {:?}", started.elapsed());
     });
@@ -297,7 +303,7 @@ fn gives_up_on_an_endpoint_that_never_answers() {
 fn never_follows_a_redirect_off_its_host() {
     run(async {
         let vendor = weft_testkit::redirect::Redirecting::start();
-        let why = why_not_taken(&PostHog::new(&vendor.url, KEY)).await;
+        let why = why_not_taken(&PostHog::new(&vendor.url, KEY, &Trust::default())).await;
         assert!(why.contains("302"), "{why}");
         vendor.assert_nothing_followed();
     });

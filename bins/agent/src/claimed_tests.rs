@@ -103,7 +103,7 @@ pub(crate) fn agent_waiting(
     let config = Config { start_timeout, ..config(data, control_plane) };
     let procfile = "release: ./migrate\nworker: node jobs.js\n";
     let source = FixtureSource::new("acme/shop", &[("Procfile", procfile)]);
-    Agent::new(config, Box::new(source), Box::new(runner), Box::new(runtime)).with_disk(|_| None)
+    Agent::new(config, Box::new(source), Box::new(runner), Box::new(runtime)).unwrap().with_disk(|_| None)
 }
 
 /// The settings of an agent whose server is `srv_1`, with its data in `data` and its control plane at `control_plane`.

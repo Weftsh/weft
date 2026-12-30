@@ -6,10 +6,11 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use weft_ports::{ImportError, ImportedProject, ImportedVariable, Importer, MOST_ANSWER, read_at_most};
+use weft_reach::Trust;
 
 const CALL_LIMIT: Duration = Duration::from_secs(20);
 
-/// Where Vercel's API is, unless a client is made [`at`](VercelApi::at) another address.
+/// Where Vercel's own API is.
 pub const API: &str = "https://api.vercel.com";
 
 /// The most domains Vercel answers at a time.
@@ -30,12 +31,6 @@ pub struct VercelApi {
 impl std::fmt::Debug for VercelApi {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("VercelApi").field("base", &self.base).finish_non_exhaustive()
-    }
-}
-
-impl Default for VercelApi {
-    fn default() -> Self {
-        Self::at(API)
     }
 }
 
@@ -121,19 +116,17 @@ fn every_page(read: impl Fn(&str) -> Result<Domains, ImportError>) -> Result<Vec
 }
 
 impl VercelApi {
-    /// Vercel's API at another address: a stand-in in tests.
-    pub fn at(base: &str) -> Self {
-        let http = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .timeout_global(Some(CALL_LIMIT))
-            // Its own host alone: a redirect is never followed (decision 0111).
-            .max_redirects(0)
-            // Each call on a connection of its own: Vercel may close one kept for the next just as that call is
-            // written on it (#2234).
-            .max_idle_connections(0)
-            .user_agent("weft-import")
-            .build()
-            .into();
+    /// Vercel's API at `base`: its own [`API`], or a stand-in in tests.
+    pub fn at(base: &str, trust: &Trust) -> Self {
+        // Each call on a connection of its own (#2234), to a server whose certificate `trust` takes (decision 2228).
+        let http = trust.agent(|config| {
+            config
+                .http_status_as_error(false)
+                .timeout_global(Some(CALL_LIMIT))
+                // Its own host alone: a redirect is never followed (decision 0111).
+                .max_redirects(0)
+                .user_agent("weft-import")
+        });
         Self { base: base.trim_end_matches('/').to_owned(), http }
     }
 
@@ -240,3 +233,5 @@ impl Importer for VercelApi {
 mod closing_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod trust_tests;

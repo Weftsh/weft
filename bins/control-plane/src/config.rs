@@ -87,6 +87,8 @@ pub struct Config {
     /// Whether the operator's own servers are offered a wildcard certificate for previews, proved by DNS-01
     /// (decision 0101), where names are published and sign-up is closed: on unless `WEFT_PREVIEW_WILDCARD=0`.
     pub preview_wildcard: bool,
+    /// Whether anyone may look around a demo team of made-up samples (`WEFT_DEMO=1`, decision 2431); off unless set.
+    pub demo: bool,
 }
 
 /// Its secrets (tokens, keys, and the database's URL, which may hold a password) never show in a `{:?}`.
@@ -306,7 +308,6 @@ impl Config {
         if !(public_url.starts_with("http://") || public_url.starts_with("https://")) {
             return Err(ConfigError::BadPublicUrl);
         }
-        let mcp_url = mcp_url(get("WEFT_MCP_URL"))?;
         let (github_app, weft_app) =
             (crate::github_settings::github_app(&get)?, crate::github_settings::weft_app(&get)?);
         let open_sign_up = open_sign_up(get("WEFT_OPEN_SIGN_UP").as_deref())?;
@@ -320,7 +321,7 @@ impl Config {
             secret_key,
             github_webhook_secret,
             public_url,
-            mcp_url,
+            mcp_url: mcp_url(get("WEFT_MCP_URL"))?,
             github_app,
             weft_app,
             releases_url: get("WEFT_RELEASES_URL")
@@ -348,6 +349,7 @@ impl Config {
                 "WEFT_PREVIEW_WILDCARD",
                 get("WEFT_PREVIEW_WILDCARD").as_deref(),
             )?,
+            demo: switch("WEFT_DEMO", get("WEFT_DEMO").as_deref())?,
             posthog: get("WEFT_POSTHOG_KEY").filter(|key| !key.is_empty()).map(|key| PostHogSettings {
                 host: get("WEFT_POSTHOG_HOST").unwrap_or_else(|| "https://us.i.posthog.com".to_owned()),
                 key,

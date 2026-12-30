@@ -167,6 +167,23 @@ await step("a minute of who came to an app that its server cannot read at first 
   await until("the server to let go of it", () => !fs.existsSync(minute), { timeout: 60_000 });
 }, { guarded: true });
 
+await step("weft run on an app whose settings its server cannot read runs nothing and says which file, and runs once it can be read", async () => {
+  const project = (await quietly(() => bea.weft("--json projects get mw-gate", { code: 0 }))).json().id;
+  const kept = `${box.data}/builds/${project}/${gate.one.id}.deploy.json`;
+  // There, and no read of it works. Each is put there in one step, as the agent looks all the time.
+  fs.linkSync(kept, `${box.data}/settings.walk`);
+  fs.symlinkSync("/proc/self/mem", `${kept}.walk`);
+  fs.renameSync(`${kept}.walk`, kept);
+  try {
+    const refused = await bea.weft(["run", "mw-gate", "echo it ran"], { timeout: 60_000 });
+    check(refused.code !== 0, "a command ran on a build whose settings cannot be read");
+    includes(refused.all, `${gate.one.id}.deploy.json`, "why it did not run");
+    lacks(refused.all, "it ran\n", "what it printed");
+  } finally { fs.renameSync(`${box.data}/settings.walk`, kept); }
+  includes((await bea.weft(["run", "mw-gate", "echo it ran"], { code: 0, timeout: 60_000 })).all, "it ran", "what it printed once they can be read");
+  await answers(gate, "gate");
+}, { guarded: true });
+
 /** Takes a deployment's build off the server's disk, as when it was removed to make room. */
 const remove = (one) => {
   const folder = fs.readdirSync(`${box.data}/builds`).map((p) => `${box.data}/builds/${p}`).find((p) => fs.readdirSync(p).some((f) => f.startsWith(one.id)));

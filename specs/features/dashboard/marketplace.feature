@@ -1,8 +1,8 @@
 @browser
-Feature: The dashboard: marketplace catalog while Neon is Coming soon
-  A member finds the team's own services first, then the curated catalog. Everything in it is Coming soon until a server
-  can run it, so the page has no provision form, says that none of it can be installed yet, and shows nothing that works
-  only in a picture (decision 0214).
+Feature: The dashboard: the marketplace's catalog and the team's services
+  A member finds the team's own services first, then the curated catalog. While everything in it is Coming soon the page
+  has no form to install one, says that none of it can be installed yet, and shows nothing that works only in a picture.
+  An app that is available is installed from its line, and its card says how far it is (decision 0214).
 
   Background:
     Given octocat is a member of the team
@@ -88,5 +88,72 @@ Feature: The dashboard: marketplace catalog while Neon is Coming soon
     Given the team has the service "shop-db" linked to "ui"
     When I open the marketplace signed in as "octocat"
     Then "shop-db" leads to the variables of "ui"
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+
+  Scenario: A member installs an app on a server of their choice and sees it start
+    Given the page's timers run as the scenario says
+    And one app can be installed from the catalog, "Self-Hosted Neon"
+    And the servers that can run it are "srv_1, srv_2"
+    And the team has a project "shop" from "acme/shop"
+    When I open the marketplace signed in as "octocat"
+    Then I see "Runs on your own server and takes 512 MB of its memory."
+    When I press "Install Self-Hosted Neon"
+    Then the form offers the servers "The one with the most room, srv_1 (203.0.113.1), srv_2 (203.0.113.2)"
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+    And pictures are taken of the marketplace as "form"
+    When I name it "shop-db"
+    And I choose the server "srv_2 (203.0.113.2)"
+    And I install it
+    Then the control plane is asked for "shop-db" on "srv_2"
+    And the "Install Self-Hosted Neon" form closes, saying "shop-db is under"
+    And the card of "shop-db" says "Starting"
+    And the card of "shop-db" offers only to delete it
+    When "shop-db" is "provisioning" 3 seconds later, as its server says: "fetching its image"
+    Then the card of "shop-db" says "Starting: fetching its image"
+    And pictures are taken of the marketplace as "starting"
+    When "shop-db" is "running" 3 seconds later, as its server says: ""
+    Then the card of "shop-db" says "Running"
+    And the page does not read the services again by itself
+    And the first thing to do on the card of "shop-db" is "Link a project"
+    And "Nothing is backed up yet" stands beside "Choose a bucket for shop-db" on the card of "shop-db"
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+    And pictures are taken of the marketplace as "running"
+
+  Scenario: With one server that can run it there is nothing to choose, and a refusal keeps what was typed
+    Given one app can be installed from the catalog, "Self-Hosted Neon"
+    And the servers that can run it are "srv_1"
+    And the control plane refuses to install it: "the team already has a marketplace service named shop-db"
+    When I open the marketplace signed in as "octocat"
+    And I press "Install Self-Hosted Neon"
+    Then I see "It goes on srv_1 (203.0.113.1), the one server that can run it."
+    And the form asks for no server
+    When I name it "shop-db"
+    And I install it
+    Then the control plane is asked for "shop-db" on "srv_1"
+    And I see "the team already has a marketplace service named shop-db"
+    And the form still says "shop-db"
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+    And pictures are taken of the marketplace as "refused"
+
+  Scenario Outline: A service that <status> says why
+    Given one app can be installed from the catalog, "Self-Hosted Neon"
+    And the service "shop-db" is "<status>", as its server says: "<why>"
+    When I open the marketplace signed in as "octocat"
+    Then the card of "shop-db" says "<says>"
+
+    Examples:
+      | status  | why                               | says                                       |
+      | failed  | postgres:16-alpine was not found  | Failed: postgres:16-alpine was not found   |
+      | stopped | srv_1 has less than 5% disk free  | Stopped: srv_1 has less than 5% disk free  |
+
+  Scenario: A service whose server is offline says so
+    Given one app can be installed from the catalog, "Self-Hosted Neon"
+    And the server of "shop-db" has been offline for 5 minutes
+    When I open the marketplace signed in as "octocat"
+    Then the card of "shop-db" says "Its server, srv_1, is offline: nothing is known of it since 5 minutes ago."
     And axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone

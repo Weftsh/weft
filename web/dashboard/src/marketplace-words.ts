@@ -1,7 +1,15 @@
 // A team's marketplace services in words (decision 0214): where one stands, what a link or an unlink did, and what
-// deleting one or restoring it takes with it, which is also what a browser agent is told needs a person.
+// installing, deleting or restoring one does, which is also what a browser agent is told needs a person.
 
-import type { MarketplaceBackup, MarketplaceRewired, MarketplaceService } from "@weft/sdk";
+import type {
+  MarketplaceBackup,
+  MarketplaceCatalogItem,
+  MarketplaceRewired,
+  MarketplaceService,
+  Server,
+} from "@weft/sdk";
+
+import { ago } from "./when.ts";
 
 const STANDING: Readonly<Record<string, string>> = {
   provisioning: "Starting",
@@ -18,16 +26,60 @@ function listed(names: readonly string[]): string {
   return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${last}` : last;
 }
 
-/** Where `service` stands, with why when it failed. */
-export function standing(service: MarketplaceService): string {
-  const words = STANDING[service.status] ?? service.status;
-  return service.detail ? `${words}: ${service.detail}` : words;
+/** Where `service` stands, with what its server says of it: how far it is as it starts, or why it failed or stopped. While
+ * that server is offline, that is how it was. */
+export function standing(service: MarketplaceService, now = Date.now()): string {
+  const { status, detail, server, server_silent_since: since } = service;
+  const words = STANDING[status] ?? status;
+  // A server says "starting" itself, with what holds it up, once it has the image.
+  const further = status === "provisioning" ? detail?.replace(/^starting(: |$)/, "") : detail;
+  const said = further ? `${words}: ${further}` : words;
+  if (since === undefined) return said;
+  return `${said.replace(/\.$/, "")}. Its server, ${server}, is offline: nothing is known of it since ${ago(since, now)}.`;
+}
+
+/** How long until the services are read again: while one starts, until it runs or has failed. */
+export function untilStarted(services: readonly MarketplaceService[] | undefined): number | undefined {
+  return services?.some(({ status }) => status === "provisioning") ? 3000 : undefined;
+}
+
+/** Whether `service` has never run, so that there is nothing to link, back up or restore. */
+export function neverRan({ status, port }: MarketplaceService): boolean {
+  return status === "provisioning" || (status === "failed" && port === null);
+}
+
+/** Whether something answers for `service`, so that a project may be linked to it. */
+export function answers({ status }: MarketplaceService): boolean {
+  return status === "running" || status === "backing_up" || status === "restoring";
+}
+
+/** What an app of the catalog takes, before it is installed. */
+export function takes({ memory_mb: memory }: MarketplaceCatalogItem): string {
+  return memory === undefined
+    ? "Runs on your own server."
+    : `Runs on your own server and takes ${memory} MB of its memory.`;
+}
+
+/** What installing `app` does. */
+export function installing({ name, memory_mb: memory }: MarketplaceCatalogItem): string {
+  const of = memory === undefined ? "" : ` and takes ${memory} MB of its memory`;
+  return `${name} starts on one of the team's servers${of} until it is deleted.`;
+}
+
+/** Whether a service can be put on `server`, if it has the memory: that it has not is the API's to say. */
+export function runsServices({ status, runs_services: runs }: Server): boolean {
+  return status === "online" && runs === true;
+}
+
+/** `server` as a choice of one. */
+export function serverWords({ id, address }: Server): string {
+  return address ? `${id} (${address})` : id;
 }
 
 /** Where the backups of `service` go now; or, once the team has another bucket than the one they went to, that none do. */
 export function backedUpTo(service: MarketplaceService): string {
   const { has_backup_config: kept, backup_bucket: bucket, own_bucket: teams, bucket_changed: changed } = service;
-  if (!kept) return "None chosen, so nothing is backed up";
+  if (!kept) return "Nothing is backed up yet";
   if (changed) return `Nothing is backed up: ${bucket} is not the team's bucket any more. Choose a bucket again.`;
   if (teams) return `The team's bucket, ${bucket}`;
   return bucket ? `${bucket}, a bucket you chose` : "A bucket you chose";

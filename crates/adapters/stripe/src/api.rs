@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 use weft_ports::{BillingError, MOST_ANSWER, MOST_PAGES, text_at_most};
+use weft_reach::Trust;
 
 const CALL_LIMIT: Duration = Duration::from_secs(30);
 
@@ -79,18 +80,16 @@ impl Call<'_> {
 }
 
 impl Api {
-    pub(crate) fn at(base: &str, key: &str, plan_price: &str) -> Self {
-        let http = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .timeout_global(Some(CALL_LIMIT))
-            // Its own host alone: a redirect is never followed (decision 0111).
-            .max_redirects(0)
-            // Each call on a connection of its own: Stripe may close one kept for the next just as that call is
-            // written on it (#2234).
-            .max_idle_connections(0)
-            .user_agent("weft-control-plane")
-            .build()
-            .into();
+    pub(crate) fn at(base: &str, key: &str, plan_price: &str, trust: &Trust) -> Self {
+        // Each call on a connection of its own (#2234), to a server whose certificate `trust` takes (decision 2228).
+        let http = trust.agent(|config| {
+            config
+                .http_status_as_error(false)
+                .timeout_global(Some(CALL_LIMIT))
+                // Its own host alone: a redirect is never followed (decision 0111).
+                .max_redirects(0)
+                .user_agent("weft-control-plane")
+        });
         let base = base.trim_end_matches('/').to_owned();
         Self { base, key: key.to_owned(), plan_price: plan_price.to_owned(), http }
     }

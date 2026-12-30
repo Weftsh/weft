@@ -11,6 +11,7 @@ use weft_adapter_fakes::{FakeStripe, ManualClock, PLAN_PRICE};
 use weft_domain::TeamId;
 use weft_domain::billing::STRIPE_EVENT_LEASE;
 use weft_ports::BillingStore;
+use weft_reach::Trust;
 
 use super::super::router;
 use super::super::tests::{State, authed, state};
@@ -65,7 +66,7 @@ async fn answered_by(api: Router) -> State {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, api).await });
-    let stripe = weft_adapter_stripe::Stripe::at(&base, "sk_test_stand_in", PLAN_PRICE);
+    let stripe = weft_adapter_stripe::Stripe::at(&base, "sk_test_stand_in", PLAN_PRICE, &Trust::default());
     state().with_stripe(Arc::new(stripe), SECRET, PLAN_PRICE)
 }
 

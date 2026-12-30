@@ -311,10 +311,13 @@ Some networks open every HTTPS connection and show a certificate of their own. O
 - GitHub's, for sign-in, Weft's GitHub App and pull request comments
 - Cloudflare's, Route 53's or DigitalOcean's, where it publishes Weft's names in DNS
 - DigitalOcean's, Hetzner's and Vultr's, for servers in a team's own cloud account
+- Stripe's, for billing, and Vercel's, for projects imported from there
+- Web Risk's, for checks of apps' addresses, and PostHog's, for analytics, errors and its own log lines
 
 **Name only an authority you trust with every team on this control plane.** Whoever runs that proxy can read the codes
-people sign in with, the GitHub app's secret, people's and the App's tokens, your DNS key and teams' cloud tokens. They can
-change the answers too, so who GitHub says is signing in.
+people sign in with, the GitHub app's secret, people's and the App's tokens, your DNS key and teams' cloud tokens, your
+keys for Stripe and Web Risk, and the Vercel token of whoever imports a project. They can change the answers too, so who
+GitHub says is signing in and what Stripe says is paid.
 
 Put the authority behind a copy of the system's bundle (Debian's and Ubuntu's is below), in a file that the
 `weft-control-plane` user can read and only root can write. Not in `/etc/weft`, which that user cannot enter once this
@@ -333,8 +336,7 @@ but webhooks, uptime checks and custom domains' certificates are checked against
 system's bundle changes. A file that yields no certificate stops the control plane's start. It logs the file as it starts,
 and warns once when a call to a vendor first needed it.
 
-The other vendors do not go by the file yet, so the proxy must leave their certificates as they are: Stripe, Vercel, Web
-Risk and PostHog. So must it for teams' buckets. The mail relay's authority goes in `WEFT_SMTP_CA`, and a server's agent
+Teams' buckets do not go by the file, so the proxy must leave their certificates as they are. The mail relay's authority goes in `WEFT_SMTP_CA`, and a server's agent
 has [a line of its own](#releases-and-agent-updates).
 
 The addresses teams name (their buckets' endpoints, their servers over SSH, their productions, which it checks from
@@ -522,6 +524,12 @@ every half hour in its first week and daily after, and one Google lists as phish
 taken down at once; one the operator restored is left alone. Web Risk bills each lookup past its free tier to the
 key's project. The e2e stack runs it against a stand-in with `WEFT_E2E_WEB_RISK=1 tools/e2e/up.sh`
 (`tools/e2e/webrisk.mjs`).
+
+`WEFT_DEMO=1` gives the control plane a demo team beside the real ones (decision 2431): made-up sample data in Weft's own
+code, which anyone may look at without signing in, and in which nothing can be changed. It reads no team's data and
+writes none. The control plane says as it starts that the demo is on. Each visitor's address may ask it 300 times a
+minute, so behind a proxy name that one (`WEFT_TRUSTED_PROXIES`), or all visitors share those. Unset, `0` or `false`,
+there is no demo; any other value than `1` or `true` stops the control plane as it starts, naming the setting.
 
 ## When something goes wrong
 

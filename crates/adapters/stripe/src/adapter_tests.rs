@@ -23,7 +23,7 @@ fn an_answer_that_did_not_arrive_whole_is_stripe_unreached_not_a_price_that_is_w
         "HTTP/1.1 200 OK\r\ncontent-length: 900\r\n\r\n{\"id\": \"price_plan\", \"curr",
         "HTTP/1.1 200 OK\r\ncontent-length: 26\r\nconnection: close\r\n\r\n{\"id\": \"price_plan\", \"curr",
     ] {
-        let said = run(Stripe::at(&answering(cut), KEY, PLAN).price(PLAN));
+        let said = run(Stripe::at(&answering(cut), KEY, PLAN, &Trust::default()).price(PLAN));
         // The control plane starts when Stripe cannot be reached, and refuses to for a price that is not the plan.
         assert!(matches!(said, Err(weft_ports::BillingError::Unreachable(_))), "{said:?}");
     }
@@ -55,7 +55,7 @@ fn keeps_the_plans_own_quantity_when_the_operator_adds_another_item() {
 fn says_stripe_refused_a_key_it_does_not_know_and_never_says_the_key() {
     run(async {
         let base = serve(Shared::default()).await;
-        let stripe = Stripe::at(&base, "sk_test_someone_elses", PLAN);
+        let stripe = Stripe::at(&base, "sk_test_someone_elses", PLAN, &Trust::default());
         let error = stripe.price(PLAN).await.unwrap_err();
         assert_eq!(error, weft_ports::BillingError::Refused(api::SETTINGS.to_owned()));
         assert!(!format!("{stripe:?}").contains("sk_test"), "the key stays out of Debug");
@@ -66,7 +66,7 @@ fn says_stripe_refused_a_key_it_does_not_know_and_never_says_the_key() {
 #[test]
 fn a_403_is_a_refusal_in_wefts_words_to_a_call_of_the_billing_provider() {
     let no = "HTTP/1.1 403 Forbidden\r\ncontent-length: 33\r\nconnection: close\r\n\r\n{\"error\": {\"message\": \"Not you\"}}";
-    let said = run(Stripe::at(&answering(no), KEY, PLAN).subscription("sub_1"));
+    let said = run(Stripe::at(&answering(no), KEY, PLAN, &Trust::default()).subscription("sub_1"));
     assert_eq!(said, Err(weft_ports::BillingError::Refused(api::SETTINGS.to_owned())));
 }
 
@@ -74,7 +74,7 @@ fn a_403_is_a_refusal_in_wefts_words_to_a_call_of_the_billing_provider() {
 #[test]
 fn a_404_that_is_not_stripes_is_not_a_subscription_gone() {
     let page = "HTTP/1.1 404 Not Found\r\ncontent-length: 14\r\nconnection: close\r\n\r\n<h1>Oops.</h1>";
-    let said = run(Stripe::at(&answering(page), KEY, PLAN).subscription("sub_1"));
+    let said = run(Stripe::at(&answering(page), KEY, PLAN, &Trust::default()).subscription("sub_1"));
     assert!(matches!(said, Err(weft_ports::BillingError::Unreachable(_))), "{said:?}");
 }
 
@@ -104,7 +104,7 @@ fn refuses_an_id_that_is_not_one_stripe_gives_before_sending_it() {
 #[test]
 fn says_stripe_could_not_be_reached() {
     run(async {
-        let stripe = Stripe::at("http://127.0.0.1:9", KEY, PLAN);
+        let stripe = Stripe::at("http://127.0.0.1:9", KEY, PLAN, &Trust::default());
         assert!(matches!(stripe.price(PLAN).await, Err(weft_ports::BillingError::Unreachable(_))));
     });
 }
@@ -113,7 +113,7 @@ fn says_stripe_could_not_be_reached() {
 fn never_follows_a_redirect_off_its_api() {
     run(async {
         let vendor = weft_testkit::redirect::Redirecting::start();
-        assert!(Stripe::at(&vendor.url, KEY, PLAN).price("price_plan").await.is_err());
+        assert!(Stripe::at(&vendor.url, KEY, PLAN, &Trust::default()).price("price_plan").await.is_err());
         vendor.assert_nothing_followed();
     });
 }
@@ -122,7 +122,7 @@ fn never_follows_a_redirect_off_its_api() {
 fn reads_no_more_of_an_answer_without_end_than_its_most() {
     run(async {
         let vendor = weft_testkit::endless::Endless::start();
-        assert!(Stripe::at(&vendor.url, KEY, PLAN).price(PLAN).await.is_err());
+        assert!(Stripe::at(&vendor.url, KEY, PLAN, &Trust::default()).price(PLAN).await.is_err());
         vendor.assert_cut_off_at(weft_ports::MOST_ANSWER);
     });
 }

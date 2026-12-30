@@ -13,6 +13,7 @@ use weft_testkit::TempDir;
 use crate::Agent;
 use crate::claimed::beside_a_job::stays;
 use crate::config::{Config, RuntimeChoice};
+use crate::kept_file::tests::{there_and_unreadable, unreadable};
 use crate::work::Worked;
 
 /// The limit of a run that is not about the limit: far past what it takes on a busy machine.
@@ -65,6 +66,7 @@ fn built_with_limit(data: &TempDir, spec: &DeploySpec, limit: Duration) -> Agent
         Box::new(weft_adapter_process::ShellRunner),
         Box::new(Arc::new(MemoryRuntime::default())),
     )
+    .unwrap()
     .with_disk(|_| None)
 }
 
@@ -257,17 +259,21 @@ fn a_command_begins_once_the_build_under_deletion_is_gone_and_is_refused() {
     assert_eq!(worked.exit_code, None);
 }
 
+/// Shop's cron that runs `command`, its time come.
+fn due(command: &str) -> weft_application::DueCron {
+    weft_application::DueCron {
+        project: "prj_1".to_owned(),
+        revision: "rev_1".to_owned(),
+        host: "shop.weft.localhost".to_owned(),
+        task: weft_domain::CronTask::Command(command.to_owned()),
+    }
+}
+
 #[test]
 fn a_cron_begins_once_the_build_under_deletion_is_gone_and_is_refused() {
     let data = TempDir::new("agent-cron-deleted");
     let agent = built(&data, &procfile());
-    let due = weft_application::DueCron {
-        project: "prj_1".to_owned(),
-        revision: "rev_1".to_owned(),
-        host: "shop.weft.localhost".to_owned(),
-        task: weft_domain::CronTask::Command("ls".to_owned()),
-    };
-    deleted_as(&agent, || agent.one_off().run_cron(&due, "ls", "cron-1"));
+    deleted_as(&agent, || agent.one_off().run_cron(&due("ls"), "ls", "cron-1"));
     let lines = agent.apps.build_logs.collect(&BTreeMap::new(), 0).lines;
     let [said] = lines.as_slice() else { panic!("one line: {lines:?}") };
     assert!(refused(&said.text), "{said:?}");
@@ -282,4 +288,38 @@ fn a_command_is_refused_on_what_is_left_of_a_build_whose_deletion_was_cut_short(
     let (outcome, code, lines) = ran(&agent, "ls");
     assert!(refused(&outcome.unwrap_err()));
     assert_eq!((code, lines), (None, Vec::new()));
+}
+
+/// It ran as if the build had no settings: at the top of the build whatever its root directory, and on the server where
+/// the app has an image.
+#[test]
+fn a_command_is_not_run_on_a_build_whose_settings_cannot_be_read_and_says_which_file_and_why() {
+    for cannot_be_read in [unreadable, there_and_unreadable] {
+        let data = TempDir::new("agent-run-unread");
+        let agent = built(&data, &procfile());
+        let kept = data.path().join("builds/prj_1/rev_1.deploy.json");
+        cannot_be_read(&kept);
+        let says_why = |said: &str| said.contains(&*kept.to_string_lossy()) && said.contains("os error");
+
+        let (outcome, code, lines) = ran(&agent, "touch ../../ran");
+        let said = outcome.unwrap_err();
+        assert!(says_why(&said), "{said}");
+        assert_eq!((code, lines), (None, Vec::new()));
+
+        let command = "touch ../../ran";
+        agent.one_off().run_cron(&due(command), command, "cron-1");
+        let lines = agent.apps.build_logs.collect(&BTreeMap::new(), 0).lines;
+        let [line] = lines.as_slice() else { panic!("one line: {lines:?}") };
+        assert!(
+            line.text.starts_with("could not run `touch ../../ran`: ") && says_why(&line.text),
+            "{line:?}"
+        );
+
+        let (one_off, copy) = (agent.one_off(), data.path().join("runs/job_8"));
+        let begun = one_off.begin("prj_1", "rev_1", |_, _| Ok(())).unwrap();
+        let log = copy.with_extension("log");
+        assert!(one_off.run_in_copy("prj_1", "rev_1", command, &begun, &copy, &log).is_err());
+        assert!(!copy.exists(), "no copy of the build is made");
+        assert!(!data.path().join("ran").exists());
+    }
 }

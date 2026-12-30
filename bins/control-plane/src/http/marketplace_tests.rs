@@ -276,3 +276,16 @@ async fn a_service_is_backed_up_to_the_teams_own_bucket_or_another_and_never_to_
         }
     }
 }
+
+#[tokio::test]
+async fn the_catalog_says_what_memory_an_app_with_a_template_takes() {
+    let (_, catalog) = authed(&router(state()), Method::GET, "/v1/marketplace/catalog", None).await;
+    let takes: Vec<_> = catalog
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|app| Some((app["id"].as_str()?, app.get("memory_mb")?.as_u64()?)))
+        .collect();
+    // Of the rest nothing is known until each has a template, so none is guessed at.
+    assert_eq!(takes, [("neon", 512)]);
+}

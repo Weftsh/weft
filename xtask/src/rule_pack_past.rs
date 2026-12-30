@@ -3,8 +3,9 @@
 //! the tests has none: as tests these three printed that they were passed over, and were green there from the day each
 //! was written (#1865).
 
+use super::macros::Opened;
 use super::spellings::{Rule, WAYS, copy, held, tested};
-use super::{attributes, found, mended};
+use super::{PACK, attributes, found_in_either, mended};
 use crate::Result;
 use crate::temp_folder::TempFolder;
 
@@ -32,15 +33,21 @@ fn refused(look: Result, parts: &[&str], others: &[&str]) -> Result {
     Err(format!("it was to say {parts:?} and none of {others:?}, and says: {said}").into())
 }
 
-/// An entry put as `""` leaves no file out, in either layout of the list.
+/// An entry put as `""` leaves no file out, in either layout of the list, and one whose only such line is what a macro is
+/// given is not mended.
 fn files_under_an_issue(program: &str) -> Result {
     let folder = TempFolder::made("listed")?;
     std::fs::write(folder.join("held.rs"), "fn f() { g(); }\n")?;
+    std::fs::write(folder.join("asserted.rs"), "fn f() { assert!(g()); }\n")?;
     std::fs::write(folder.join("mended.rs"), "fn f() {}\n")?;
-    for ignores in ["[held.rs, mended.rs] # #1396", "\n  # #1396\n  - held.rs\n  - mended.rs"] {
+    let opened = Opened::of(&folder, &["held.rs", "asserted.rs", "mended.rs"].map(str::to_owned), PACK)?;
+    for ignores in [
+        "[held.rs, asserted.rs, mended.rs] # #1396",
+        "\n  # #1396\n  - held.rs\n  - asserted.rs\n  - mended.rs",
+    ] {
         let rule = format!("id: x\nlanguage: Rust\nrule:\n  pattern: g()\nignores: {ignores}\n");
-        let look = |whole: &str, files: &[String]| found(&folder, program, whole, files);
-        let left_out = look(&rule, &["held.rs".to_owned()])?;
+        let look = |whole: &str, files: &[String]| found_in_either(&folder, &opened, program, whole, files);
+        let left_out = look(&rule, &["held.rs", "asserted.rs"].map(str::to_owned))?;
         if !left_out.is_empty() {
             return Err(format!("it was to be left out, and is read: {left_out:?}\n{rule}").into());
         }

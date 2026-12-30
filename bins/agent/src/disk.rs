@@ -4,7 +4,7 @@
 //! took it is sent at once, and every five minutes all of it, so the control plane's word on it stays fresh.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::ErrorKind;
+use std::io::{Error, ErrorKind};
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -155,13 +155,34 @@ pub(crate) fn walk(
                         count(&parts, meta.size);
                     }
                 }
-                Err(error) => unread = Some(error),
+                Err(error) => {
+                    unread = Some(match unread.take() {
+                        Some(kept) => graver(kept, error),
+                        None => error,
+                    });
+                }
             },
             _ => {}
         }
         Ok(Next::In)
     });
-    looked.and(unread.map_or(Ok(()), Err))
+    match (looked, unread) {
+        (Err(ended), Some(unread)) => Err(graver(ended, unread)),
+        (looked, unread) => looked.and(unread.map_or(Ok(()), Err)),
+    }
+}
+
+/// Whether what an app did or put in its own folder can bring `error` about as that is opened or walked: a folder gone or
+/// moved, one closed to the agent, which is not root, or more of them than Weft goes through (`weft_folders`' own errors
+/// have no number of the system's). Any other is the system's: an I/O error, no file descriptor left.
+pub(crate) fn is_the_apps_doing(error: &Error) -> bool {
+    error.raw_os_error().is_none()
+        || matches!(error.kind(), ErrorKind::NotFound | ErrorKind::PermissionDenied)
+}
+
+/// The system's one of two errors of a walk, so that no app hides it behind one of its own.
+fn graver(one: Error, other: Error) -> Error {
+    if is_the_apps_doing(&one) { other } else { one }
 }
 
 /// What was found, none where it is gone by now. That it cannot be told is an error, never none.

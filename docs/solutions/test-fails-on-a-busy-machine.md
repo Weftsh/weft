@@ -89,7 +89,8 @@ cd crates/features && WEFT_FEATURE=moves.feature <program> run::every_user_promi
 sleep 10; kill -STOP $p; sleep 62; kill -CONT $p; wait $p
 ```
 
-**What fixed it.** `Limit` in `crates/features/src/steps/time_that_ran.rs` counts the time that ran: a thread notes ten times a
-second that the process runs, and what is above a second between two notes is left out. The pack's rule
-`step-limit-counts-a-halt` refuses the clock itself in a step. The product's own limits still count a halt, and are right to:
+**What fixed it.** `Limit` in `crates/testkit/src/time_that_ran.rs` counts the time that ran: a thread notes ten times a
+second that the process runs, and what is above a second between two notes is left out. The pack's rules
+`step-limit-counts-a-halt` and `test-limit-counts-a-halt` refuse the clock itself in a step and in the tests of `bins` and
+`crates`. The product's own limits still count a halt, and are right to:
 a router that says "This app is starting" after 30 s can still fail such a run.

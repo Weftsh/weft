@@ -173,6 +173,9 @@ pub enum Caller {
     },
     /// An app's own key (`WEFT_TOKEN`, decision 0057): its team, project and environment.
     App(AppKey),
+    /// Whoever looks around Weft's demo team (decision 2431): nobody in particular. It is answered from samples where the
+    /// caller is found out, and never goes on to anything of a team's, so each rule here gives it nothing.
+    Demo,
 }
 
 impl Caller {
@@ -183,7 +186,7 @@ impl Caller {
             Self::Operator | Self::Member(_) => Reach::Production,
             Self::Agent { scope, .. } => scope.reach,
             Self::App(key) if key.environment == EnvTarget::Production => Reach::Production,
-            Self::Reader { .. } | Self::App(_) => Reach::Previews,
+            Self::Reader { .. } | Self::App(_) | Self::Demo => Reach::Previews,
         }
     }
 
@@ -195,6 +198,7 @@ impl Caller {
             Self::Agent { scope, .. } => scope.project == project.name,
             Self::Reader { reads, .. } => reads.reaches(&project.id),
             Self::App(key) => key.project == project.name,
+            Self::Demo => false,
         }
     }
 
@@ -208,6 +212,7 @@ impl Caller {
             Self::Reader { id, .. } => format!("reader:{id}"),
             // Its team too: two teams may each have a project of the same name.
             Self::App(key) => format!("app:{}:{}:{}", key.team, key.project, key.environment.as_str()),
+            Self::Demo => "demo".to_owned(),
         }
     }
 
@@ -221,6 +226,7 @@ impl Caller {
             Self::Agent { id, name, of: None, .. } => format!("agent token {name} ({id}) of the operator"),
             Self::Reader { id, client, of, .. } => format!("{client:?} ({id}), which only reads for {of}"),
             Self::App(key) => format!("{}'s app ({})", key.project, key.environment.as_str()),
+            Self::Demo => "somebody in Weft's demo".to_owned(),
         }
     }
 }
