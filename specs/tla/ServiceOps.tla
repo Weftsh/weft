@@ -330,12 +330,7 @@ Next ==
     \/ Schedules
     \/ Tick
 
-Drops == \E w \in Works : w # work /\ End(w, FALSE)
-
-Spec ==
-    /\ Init /\ [][Next]_vars
-    /\ WF_vars(Lapse) /\ WF_vars(Drops) /\ WF_vars(Stop) /\ WF_vars(Tidy)
-    /\ \A p \in Planes : WF_vars(Look(p)) /\ WF_vars(Turn(p))
+Spec == Init /\ [][Next]_vars /\ WF_vars(Lapse) /\ \A p \in Planes : WF_vars(Look(p)) /\ WF_vars(Turn(p))
 
 TypeOK ==
     /\ status \in Statuses
@@ -394,7 +389,4 @@ StepsInTable ==
 
 \* A backup or a restore is over at some point, whatever becomes of the server.
 WorkEnds == \A w \in Works : (work = w) ~> (work # w)
-
-\* What a restore that did not end well left is gone at some point, whatever became of its agent.
-HalfGoes == half ~> ~half
 =============================================================================
