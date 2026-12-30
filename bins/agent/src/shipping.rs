@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::PoisonError;
 
 use weft_application::{redact, secrets};
 use weft_contracts::{ACCESS_LOG_DIR, ACCESS_PROCESS, AgentLogLine, ErrorCode, MOST_AT_ONCE, SentLine};
@@ -82,14 +82,9 @@ const SAY_UNREAD_EVERY_MS: u64 = 60_000;
 
 /// The oldest minutes of the access log the router left beside the agent (decision 0059): each file with its lines, of
 /// the process `access` whatever it says. A file that is not a minute's lines is sent as nothing and removed with the
-/// rest. One that cannot be read stays for the next turn, and takes no other's place in this one; `said` is when that
-/// was last said, in milliseconds as `now_ms` is.
-fn access_minutes(
-    data_dir: &Path,
-    said: &Mutex<Option<u64>>,
-    now_ms: u64,
-) -> Vec<(PathBuf, Vec<AgentLogLine>)> {
-    let Ok(entries) = std::fs::read_dir(data_dir.join(ACCESS_LOG_DIR)) else { return Vec::new() };
+/// rest. One that cannot be read stays for the next turn, and takes no other's place in this one.
+fn access_minutes(apps: &Apps, now_ms: u64) -> Vec<(PathBuf, Vec<AgentLogLine>)> {
+    let Ok(entries) = std::fs::read_dir(apps.data_dir.join(ACCESS_LOG_DIR)) else { return Vec::new() };
     let mut files: Vec<PathBuf> = entries
         .filter_map(Result::ok)
         .map(|entry| entry.path())
@@ -105,7 +100,10 @@ fn access_minutes(
     });
     let lines = |file: &Path, held: Option<Vec<u8>>| {
         let Some(minute) = held.and_then(|b| serde_json::from_slice::<Vec<AgentLogLine>>(&b).ok()) else {
-            tracing::warn!(path = %file.display(), "a file is not a minute of the access log: it is removed unsent");
+            let path = file.display().to_string();
+            if apps.is_to_say(&["removed unsent", &path]) {
+                tracing::warn!(%path, "a file is not a minute of the access log: it is removed unsent");
+            }
             return Vec::new();
         };
         minute.into_iter().map(|line| AgentLogLine { process: ACCESS_PROCESS.to_owned(), ..line }).collect()
@@ -124,7 +122,7 @@ fn access_minutes(
         }
     }
     // One line a minute, of the oldest: a turn comes each second, and a line in each would bury the rest of the journal.
-    let mut said = said.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut said = apps.said_unread.lock().unwrap_or_else(PoisonError::into_inner);
     let lately = said.is_some_and(|at| now_ms.abs_diff(at) < SAY_UNREAD_EVERY_MS);
     if let Some((file, error)) = unread.first().filter(|_| !lately) {
         *said = Some(now_ms);
@@ -173,7 +171,7 @@ impl Apps {
         for build in builds.done {
             collected.mark(Mark::BuildDone(build));
         }
-        for (file, lines) in access_minutes(&self.data_dir, &self.said_unread, now_ms) {
+        for (file, lines) in access_minutes(self, now_ms) {
             collected.lines.extend(lines);
             collected.mark(Mark::Access(file));
         }
@@ -191,7 +189,9 @@ impl Apps {
     /// project's whole log on this server (decision 0085), and none of them is sent again.
     pub(crate) fn taken(&self, collected: &mut Collected, count: usize) {
         let lines = collected.lines.get(collected.taken..count).unwrap_or_default();
-        if let Err(error) = super::whole_log::keep(&self.data_dir, lines, self.now()) {
+        if let Err(error) = super::whole_log::keep(&self.data_dir, lines, self.now())
+            && self.is_to_say(&["whole log", &error.to_string()])
+        {
             tracing::warn!(
                 %error,
                 "a project's whole log on this server lacks lines the control plane took"
@@ -207,8 +207,11 @@ impl Apps {
                 }
                 Mark::BuildDone(key) => builds.push(key),
                 Mark::Access(file) => {
-                    if let Err(error) = std::fs::remove_file(&file) {
-                        tracing::warn!(path = %file.display(), %error, "a minute of the access log was sent but stays");
+                    let path = file.display().to_string();
+                    if let Err(error) = std::fs::remove_file(&file)
+                        && self.is_to_say(&["sent but stays", &path, &error.to_string()])
+                    {
+                        tracing::warn!(%path, %error, "a minute of the access log was sent but stays");
                     }
                 }
             }
@@ -308,8 +311,10 @@ impl crate::Agent {
                     self.apps.say_refused(collected.lines.get(batch).unwrap_or_default(), &refused.message);
                 }
                 Err(error) => {
-                    // Of a call that holds what the apps printed.
-                    tracing::warn!(reason = %error.message, "logs not sent, trying again next turn");
+                    if self.apps.is_to_say(&["logs not sent", &error.message]) {
+                        // Of a call that holds what the apps printed.
+                        tracing::warn!(reason = %error.message, "logs not sent, trying again next turn");
+                    }
                     return;
                 }
             }

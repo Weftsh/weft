@@ -280,21 +280,27 @@ impl Agent {
             if self.apps.builds(&key) || self.apps.build_logs.printing(project, revision) {
                 continue;
             }
-            match remove_build(data, project, revision) {
-                Ok(()) => {
-                    removed = true;
-                    tracing::info!(
-                        project,
-                        revision,
-                        "the disk is nearly full: removed a build, which nothing here runs"
-                    );
-                }
-                Err(error) => {
+            removed |= self.removed_to_free(&key, project, revision);
+        }
+        removed
+    }
+
+    /// Removes the build `key`, of `project`'s `revision`. Whether it is gone; one that is not is tried again each look.
+    fn removed_to_free(&self, key: &str, project: &str, revision: &str) -> bool {
+        let gone = remove_build(&self.config.data_dir, project, revision);
+        match &gone {
+            Ok(()) => tracing::info!(
+                project,
+                revision,
+                "the disk is nearly full: removed a build, which nothing here runs"
+            ),
+            Err(error) => {
+                if self.apps.is_to_say(&["build not removed", key, &error.to_string()]) {
                     tracing::error!(project, revision, %error, "could not remove a build to free the disk");
                 }
             }
         }
-        removed
+        gone.is_ok()
     }
 }
 

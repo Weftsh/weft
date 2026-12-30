@@ -66,6 +66,7 @@ mod router_lines;
 mod runtime_service;
 mod runtime_update;
 mod runtimes;
+mod said;
 mod screenshot;
 mod sealed;
 mod sending;
@@ -367,7 +368,8 @@ impl Agent {
     /// for it to be sent.
     fn keep_to(&self, fetched: Result<RoutingTable, ApiError>) -> Result<(), ApiError> {
         let fetched = self.table_for_a_turn(fetched);
-        for problem in self.apps.keep_routed(fetched.is_ok() && !self.owes_what_no_table_routes()) {
+        let problems = self.apps.keep_routed(fetched.is_ok() && !self.owes_what_no_table_routes());
+        for problem in self.apps.not_said_lately(problems) {
             tracing::error!(reason = %problem, "an app here is not run as its route says");
         }
         fetched?;
