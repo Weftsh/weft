@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 # In parts: `cargo xtask check` refuses a bare host written out under tools/.
@@ -107,6 +108,16 @@ class Env(unittest.TestCase):
         # The mark is left when it does ask.
         self.assert_hosts({f"site{FREE}": f"site-k3vq9x2m{FREE}"})
         self.assertEqual(asked.read_text(), "--json projects list\n")
+
+    def test_the_machines_own_cloud_keys_are_gone(self):
+        # As a cloud session sets them: the CLI takes them over a secret that is piped in (decision 0046).
+        keys = {"AWS_ACCESS_KEY_ID": "proxy-injected", "AWS_SECRET_ACCESS_KEY": "proxy-injected"}
+        with mock.patch.dict(os.environ, keys):
+            left = self.run_in_env("compgen -e | grep ^AWS_ || true")
+            # One that is given to a command still reaches it, as the flows in docs/e2e/ do.
+            given = self.run_in_env("AWS_SECRET_ACCESS_KEY=x printenv AWS_SECRET_ACCESS_KEY")
+        self.assertEqual([key for key in keys if key in left], [])
+        self.assertEqual(given, ["x"])
 
     def test_r_asks_for_the_address(self):
         said = self.run_in_env(f"r site{FREE} /about -i")
