@@ -2,6 +2,7 @@ use std::sync::mpsc::channel;
 
 use serde_json::{Value, json};
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
 use super::*;
 use crate::Agent;
@@ -247,11 +248,11 @@ fn a_control_plane_that_never_answers_a_batch_holds_up_no_job() {
     weft_testkit::heard_by(subscriber(lines.clone()), || {
         agent.run_once().unwrap();
         (0..WAITING * 2).for_each(|n| tracing::info!(n, "more than fit"));
-        asks.recv_timeout(SOON).expect("a full batch goes at once");
-        let began = Instant::now();
+        Limit::of(SOON).recv(&asks).expect("a full batch goes at once");
+        let limit = Limit::of(SOON);
         let done = agent.run_once().unwrap().unwrap();
         assert!(done.reported && done.outcome.is_ok(), "{done:?}");
-        assert!(began.elapsed() < SOON, "the job took {:?} beside a call that takes 10 s", began.elapsed());
+        assert!(!limit.is_over(), "the job took {:?} beside a call that takes 10 s", limit.ran());
     });
     assert!(asks.try_recv().is_err(), "one call at a time");
     soon("the lines past those that fit are counted", || !dropped(&lines).is_empty());

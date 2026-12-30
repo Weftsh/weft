@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use weft_adapter_fakes::ScriptedRunner;
 use weft_contracts::ServiceState;
 use weft_ports::Runtime;
+use weft_testkit::time_that_ran::Limit;
 use weft_testkit::traced::{TracedEvent, traced};
 
 use super::*;
@@ -297,9 +298,9 @@ impl Beside {
     }
 
     fn until(&mut self, seen: impl Fn(&Self) -> bool) {
-        let asked = Instant::now();
+        let limit = Limit::of(Duration::from_secs(20));
         while !seen(self) {
-            assert!(asked.elapsed() < Duration::from_secs(20), "{:?}", self.plane.sent(SAYS));
+            assert!(!limit.is_over(), "{:?}", self.plane.sent(SAYS));
             self.looks(1);
             std::thread::sleep(Duration::from_millis(5));
         }

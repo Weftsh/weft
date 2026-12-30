@@ -14,6 +14,7 @@ use weft_ports::{
     CommandError, CommandOutcome, CommandRunner, CommandSpec, ProcessSpec, ProcessStatus, Runtime,
 };
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
 use super::tests::{agent_of, agent_on, answering};
 use crate::Agent;
@@ -30,7 +31,7 @@ struct Held {
 impl CommandRunner for Held {
     fn run(&self, _spec: &CommandSpec<'_>) -> Result<CommandOutcome, CommandError> {
         self.started.send(()).unwrap();
-        self.ends.lock().unwrap().recv_timeout(SOON * 2).unwrap();
+        Limit::of(SOON * 2).recv(&self.ends.lock().unwrap()).unwrap();
         let output_tail = String::new();
         Ok(CommandOutcome { succeeded: true, exit_code: Some(0), timed_out: false, output_tail })
     }
@@ -75,9 +76,9 @@ pub(crate) fn assigned(revision: &str) -> Value {
 
 /// Waits until `seen`, or says it never was.
 pub(crate) fn soon(what: &str, seen: impl Fn() -> bool) {
-    let asked = Instant::now();
+    let limit = Limit::of(SOON);
     while !seen() {
-        assert!(asked.elapsed() < SOON, "{what}");
+        assert!(!limit.is_over(), "{what}");
         std::thread::sleep(Duration::from_millis(5));
     }
 }
@@ -85,6 +86,7 @@ pub(crate) fn soon(what: &str, seen: impl Fn() -> bool) {
 /// Whether `so` holds for a tenth of a second: what waits for a turn that is not given never makes it untrue.
 pub(crate) fn stays(so: impl Fn() -> bool) -> bool {
     let since = Instant::now();
+    // ast-grep-ignore: test-limit-counts-a-halt (a real time, in which it stays so)
     while so() && since.elapsed() < Duration::from_millis(100) {
         std::thread::yield_now();
     }
@@ -127,7 +129,7 @@ fn a_long_build_holds_up_neither_a_rollback_nor_a_crashed_apps_restart_and_its_o
     let url = answering(move |first, _| {
         if first.contains("/report ") {
             reporting.send(()).unwrap();
-            answered.lock().unwrap().recv_timeout(SOON * 2).unwrap();
+            Limit::of(SOON * 2).recv(&answered.lock().unwrap()).unwrap();
             *served.lock().unwrap() = routing("rev_2", None);
         }
         (200, served.lock().unwrap().to_string())
@@ -141,7 +143,7 @@ fn a_long_build_holds_up_neither_a_rollback_nor_a_crashed_apps_restart_and_its_o
 
     std::thread::scope(|scope| {
         let working = scope.spawn(|| agent.do_claimed(&job("rev_2")));
-        starts.recv_timeout(SOON).unwrap();
+        Limit::of(SOON).recv(&starts).unwrap();
         *table.lock().unwrap() = routing("rev_0", None);
         soon("the rollback never reached the router while a build ran", || routed(&agent, "rev_0"));
         a_pass_runs(&agent, &runtime);
@@ -151,7 +153,7 @@ fn a_long_build_holds_up_neither_a_rollback_nor_a_crashed_apps_restart_and_its_o
         assert_eq!(running(&runtime), ["rev_0"], "a crashed app waited for the build");
 
         end.send(()).unwrap();
-        reported.recv_timeout(SOON).unwrap();
+        Limit::of(SOON).recv(&reported).unwrap();
         a_pass_runs(&agent, &runtime);
         assert_eq!(running(&runtime), ["rev_0", "rev_2"], "the new app was stopped before it was routed");
         answer.send(()).unwrap();
@@ -191,7 +193,7 @@ fn a_rollback_to_a_revision_with_no_build_here_costs_no_visitor_an_answer() {
 
     std::thread::scope(|scope| {
         let working = scope.spawn(|| agent.do_claimed(&job("rev_2")));
-        starts.recv_timeout(SOON).unwrap();
+        Limit::of(SOON).recv(&starts).unwrap();
         // The preview's branch is deleted in the same breath, and nothing keeps it.
         *table.lock().unwrap() = routing("rev_0", None);
         soon("the rollback was never read while a build ran", || asked("rev_0") && routed(&agent, "rev_1"));
@@ -205,7 +207,7 @@ fn a_rollback_to_a_revision_with_no_build_here_costs_no_visitor_an_answer() {
 
     std::thread::scope(|scope| {
         let working = scope.spawn(|| agent.run_once());
-        starts.recv_timeout(SOON).expect("rev_0 was never asked for");
+        Limit::of(SOON).recv(&starts).expect("rev_0 was never asked for");
         a_pass_runs(&agent, &runtime);
         assert!(routed(&agent, "rev_1"));
         assert_eq!(running(&runtime), ["rev_1"], "production went down while rev_0 was built");
@@ -232,7 +234,7 @@ fn a_job_that_panics_ends_its_turn() {
         let _ended = ended;
         let _ = agent.do_claimed(&job("rev_2"));
     });
-    let left = ends.recv_timeout(SOON);
+    let left = Limit::of(SOON).recv(&ends);
     assert_eq!(left, Err::<(), _>(std::sync::mpsc::RecvTimeoutError::Disconnected), "the turn goes on");
     assert!(working.join().is_err());
 }
@@ -260,7 +262,7 @@ fn a_move_goes_on_while_a_job_runs() {
 
     std::thread::scope(|scope| {
         let working = scope.spawn(|| agent.do_claimed(&job("rev_2")));
-        starts.recv_timeout(SOON).unwrap();
+        Limit::of(SOON).recv(&starts).unwrap();
         *table.lock().unwrap() = leaving;
         // The router holds the app's visitors from here until this server says nothing of it runs.
         soon("the move never reached the router while a build ran", || {

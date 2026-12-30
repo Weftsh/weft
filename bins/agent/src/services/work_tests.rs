@@ -9,6 +9,7 @@ use weft_contracts::ServiceWorkEnd;
 use weft_domain::FreeDisk;
 use weft_ports::{CommandOutcome, ObjectStore, Runtime};
 use weft_testkit::block_on;
+use weft_testkit::time_that_ran::Limit;
 use weft_testkit::traced::traced;
 
 use super::*;
@@ -156,9 +157,9 @@ impl Backed {
 
     /// Looks until the work `id` is said to have ended.
     pub(crate) fn ended(&mut self, id: &str) -> ServiceWorkEnd {
-        let asked = Instant::now();
+        let limit = Limit::of(Duration::from_secs(20));
         while self.word()["ended"]["id"] != id {
-            assert!(asked.elapsed() < Duration::from_secs(20), "it does not end: {}", self.word());
+            assert!(!limit.is_over(), "it does not end: {}", self.word());
             self.looks(1);
             std::thread::sleep(Duration::from_millis(1));
         }
@@ -185,9 +186,9 @@ impl Backed {
 
     /// Waits until `seen`, with no look meanwhile.
     pub(crate) fn soon(&self, seen: impl Fn(&Self) -> bool) {
-        let asked = Instant::now();
+        let limit = Limit::of(Duration::from_secs(20));
         while !seen(self) {
-            assert!(asked.elapsed() < Duration::from_secs(20));
+            assert!(!limit.is_over());
             std::thread::sleep(Duration::from_millis(1));
         }
     }

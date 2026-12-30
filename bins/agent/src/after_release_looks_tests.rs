@@ -1,5 +1,7 @@
 //! The apps looked at again after a release: when, for how long, and what of them the agent's calls say.
 
+use weft_testkit::time_that_ran::Limit;
+
 use super::*;
 
 /// What the next call says of its apps.
@@ -159,16 +161,18 @@ fn a_router_that_never_answers_holds_up_no_claim_and_the_agent_leaves_all_the_sa
     let mut agent = crate::tests::started_on(&data, Arc::new(MemoryRuntime::default()), &control_plane)
         .with_clock(Arc::clone(&clock));
     agent.config.router.clone_from(&router.url);
-    let (stop, started) = (AtomicBool::new(false), Instant::now());
+    let (stop, limit) = (AtomicBool::new(false), Limit::of(Duration::from_secs(20)));
     std::thread::scope(|scope| {
         scope.spawn(|| agent.run_until(&stop).unwrap());
         while router.asked.lock().unwrap().is_empty() {
-            assert!(started.elapsed() < Duration::from_secs(20), "the apps were never asked");
+            assert!(!limit.is_over(), "the apps were never asked");
             std::thread::sleep(Duration::from_millis(5));
         }
-        let (asked, before) = (Instant::now(), claims.load(Ordering::SeqCst));
+        let (limit, before) = (Limit::of(ANSWER_LIMIT), claims.load(Ordering::SeqCst));
         while claims.load(Ordering::SeqCst) < before + 3 {
-            assert!(asked.elapsed() < ANSWER_LIMIT, "no claim while the apps are asked");
+            // ast-grep-ignore: one-deadline-for-several-waits (for all three: that long are the apps asked)
+            let over = limit.is_over();
+            assert!(!over, "no claim while the apps are asked");
             std::thread::sleep(Duration::from_millis(5));
         }
         stop.store(true, Ordering::SeqCst);
