@@ -1,6 +1,7 @@
 //! `weft-agent`: claim and run jobs until stopped, or until it has taken a release (decision 0069), for systemd to
 //! start it; or, as `weft-agent runtime`, the runtime service beside an agent that is not root (decision 0132); or, as
-//! `weft-agent ssh-keys-only`, what root runs as `weft-ssh-keys-only` (decision 2034).
+//! `weft-agent ssh-keys-only` and `weft-agent ssh-guard`, what root runs as `weft-ssh-keys-only` (decision 2034) and
+//! `weft-ssh-guard` (decision 2042).
 //!
 //! Ctrl-C or SIGTERM finishes the job under way and exits, leaving the apps running for the next agent to take
 //! over (an upgrade or a restart keeps them serving, decision 0034); a second signal exits at once, and the next
@@ -18,9 +19,12 @@ static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 fn main() -> anyhow::Result<()> {
     let mut words = std::env::args().skip(1);
     let first = words.next();
-    // A command, not a service: it says what it did and ends.
+    // Commands, not services: each says what it did and ends.
     if first.as_deref() == Some("ssh-keys-only") {
         std::process::exit(weft_agent::ssh_keys_only::on_this_server(&words.collect::<Vec<_>>()));
+    }
+    if first.as_deref() == Some("ssh-guard") {
+        std::process::exit(weft_agent::ssh_guard::command::on_this_server(&words.collect::<Vec<_>>()));
     }
     // What the agent says of each job, in its span (decision 0172).
     let lines = LinesLeaving::default();

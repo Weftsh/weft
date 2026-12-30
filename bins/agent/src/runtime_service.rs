@@ -31,7 +31,7 @@ pub fn serve_runtime(get: impl Fn(&str) -> Option<String>) -> Result<(), String>
     // Root: raise hard/soft if needed, and write LimitNOFILE drop-ins for units installed before 0204.
     crate::nofile_limit::raise_for_this_process();
     crate::nofile_limit::reconcile_systemd_units();
-    crate::ssh_keys_only::leave_command();
+    crate::ssh_keys_only::leave_commands();
     let data = path("WEFT_DATA_DIR", "/var/lib/weft");
     let home = path("WEFT_RUNTIME_HOME", "/var/lib/weft-runtime");
     let socket = path("WEFT_RUNTIME_SOCKET", SOCKET);

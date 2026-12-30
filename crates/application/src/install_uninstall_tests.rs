@@ -147,7 +147,7 @@ fn leaves_weft_uninstall_behind_which_takes_it_all_off_again() {
              /etc/systemd/system/weft-router.service \
              /etc/systemd/system/weft-firewall.service /etc/systemd/system/weft-edge.service \
              /etc/systemd/system/weft-edge.path /usr/local/bin/weft-agent /usr/local/bin/weft-router \
-             /usr/local/lib/weft /usr/local/bin/weft-ssh-keys-only",
+             /usr/local/lib/weft /usr/local/bin/weft-ssh-keys-only /usr/local/bin/weft-ssh-guard",
             "systemctl daemon-reload",
             "userdel weft",
             "rmdir /etc/weft",

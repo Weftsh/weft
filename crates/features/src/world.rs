@@ -117,6 +117,8 @@ pub(crate) struct Weft {
     pub(crate) ssh: Option<weft_adapter_fakes::FakeServers>,
     /// The connected server root runs `weft-ssh-keys-only` on.
     pub(crate) ssh_server: Option<weft_testkit::ssh_server::SshServer>,
+    /// The server root runs `weft-ssh-guard` on, with its runtime service.
+    pub(crate) ssh_guarded: Option<crate::steps::ssh_guard::GuardedServer>,
     /// The memory the scenario's real agent reports, when the scenario gives one.
     pub(crate) server_memory_mb: Option<u64>,
     /// The scenario's real agent has nothing to build a Dockerfile with, as a server without buildah.

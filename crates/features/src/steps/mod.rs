@@ -112,6 +112,7 @@ mod sign_up;
 mod smoke;
 mod spreads;
 mod spreads_roll;
+pub(crate) mod ssh_guard;
 mod ssh_keys;
 mod ssh_keys_given_up;
 mod ssh_keys_only;
