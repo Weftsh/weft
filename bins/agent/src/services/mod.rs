@@ -1,10 +1,12 @@
 //! A team's marketplace services on this server (decisions 0214 and 2051). One thread asks what is to run here when
 //! the routing table says that it changed (`told`), and says how each service stands until that is heard (`saying`).
 //! Whoever runs a service (`running`, a thread for each) waits for neither call, and starts it again as one rule says
-//! (`restarting`). Beside that it backs the service up, or restores it, when it is asked to (`work`), and once it is not to
-//! run any more it stops it, and removes a deleted one (`stopping`). One that fills the disk is stopped too (`filling`).
+//! (`restarting`). Beside that it backs the service up, or restores it, when it is asked to (`work`), by
+//! starting it anew where it reads a backup only then (`starting_anew`). Once it is not to run any more it stops it, and
+//! removes a deleted one (`stopping`). One that fills the disk is stopped too (`filling`).
 
 mod backing_up;
+mod doing;
 mod filling;
 mod folders;
 #[cfg(test)]
@@ -16,6 +18,7 @@ mod restarting;
 mod restoring;
 mod running;
 pub(crate) mod saying;
+mod starting_anew;
 mod stopping;
 pub(crate) mod told;
 mod work;

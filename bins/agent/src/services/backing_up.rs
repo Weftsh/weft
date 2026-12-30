@@ -12,10 +12,10 @@ use std::path::{Path, PathBuf};
 use rustix::fs::OFlags;
 use weft_adapter_crypto::{sha256_hex, sha256_of};
 
+use super::doing::Doing;
 use super::folders::ServiceFolder;
 use super::running::DUMPS;
 use super::saying::WorkEnd;
-use super::work::Doing;
 
 /// The most S3 takes as one object, as `weft-adapter-s3` sends each.
 const LARGEST: u64 = 5 << 30;
@@ -31,6 +31,11 @@ impl Dump {
         // An id is whatever the control plane says: its digest names a file, and nothing else.
         let name = sha256_hex(work.as_bytes());
         Self { written: folder.dumps().join(&name), sending: folder.sending().join(name) }
+    }
+
+    /// The dump of a restore that the service reads at `path` as it starts.
+    pub(super) fn read_at(folder: &ServiceFolder, work: &str, path: PathBuf) -> Self {
+        Self { written: path, sending: folder.sending().join(sha256_hex(work.as_bytes())) }
     }
 
     /// Where the command writes it, on the server.

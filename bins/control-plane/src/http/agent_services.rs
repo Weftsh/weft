@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Extension, Query, State};
-use weft_application::{GoneByItsLast, SaidOfService, ServiceToRun, WordOnService, WorkToRun};
+use weft_application::{GoneByItsLast, SaidOfService, ServiceToRun, WordOnService, WorkDoes, WorkToRun};
 use weft_contracts::{
     AgentBucket, AgentService, AgentServices, AssignedServiceWork, EndedServiceWork, RoutesFor, ServiceCheck,
     ServiceLimits, ServiceState, ServiceTask, ServiceWorkEnd, ServicesReport, StartStep,
@@ -81,14 +81,20 @@ fn told(one: &ServiceToRun) -> AgentService {
 }
 
 fn assigned(work: &WorkToRun) -> AssignedServiceWork {
-    let (command, place) = (work.command.clone(), work.place.clone());
+    let place = work.place.clone();
+    let said = |dump: &Dump| (dump.bytes, dump.sha256.as_str().to_owned());
     AssignedServiceWork {
         id: work.id.to_string(),
         until: work.until.as_millis(),
-        task: match &work.restores {
-            None => ServiceTask::BackUp { command },
-            Some(Dump { bytes, sha256 }) => {
-                ServiceTask::Restore { command, bytes: *bytes, sha256: sha256.as_str().to_owned() }
+        task: match &work.does {
+            WorkDoes::BackUp(command) => ServiceTask::BackUp { command: command.clone() },
+            WorkDoes::Restore(command, dump) => {
+                let (bytes, sha256) = said(dump);
+                ServiceTask::Restore { command: command.clone(), bytes, sha256 }
+            }
+            WorkDoes::StartAnew(backup_at, dump) => {
+                let (bytes, sha256) = said(dump);
+                ServiceTask::StartAnew { backup_at: (*backup_at).to_owned(), bytes, sha256 }
             }
         },
         object: work.object.clone(),

@@ -4,9 +4,9 @@
 use std::fmt;
 
 use weft_domain::marketplace::{
-    BackupKey, BackupRecord, BackupState, Dump, MarketplaceBackupConfig, MarketplaceName, MarketplaceService,
-    NewWork, Pattern, RestoreBy, ServiceStatus, ServiceTemplate, ServiceWork, WorkEnd, catalog_entry,
-    same_bucket,
+    BackupKey, BackupRecord, BackupState, Dump, Dumps, MarketplaceBackupConfig, MarketplaceName,
+    MarketplaceService, NewWork, Pattern, RestoreBy, ServiceStatus, ServiceTemplate, ServiceWork, WorkEnd,
+    catalog_entry, same_bucket,
 };
 use weft_domain::{BackupId, BucketPlace, ServiceWorkId, TeamId, Timestamp};
 use weft_ports::{
@@ -23,14 +23,32 @@ use crate::storage::secret_context;
 pub struct WorkToRun {
     pub id: ServiceWorkId,
     pub until: Timestamp,
-    /// What a restore's object has to be, and `None` for a backup.
-    pub restores: Option<Dump>,
-    /// The template's, with `{path}` where the server puts the dump.
-    pub command: Vec<String>,
+    pub does: WorkDoes,
     pub object: String,
     pub place: BucketPlace,
     pub access_key: String,
     pub secret: String,
+}
+
+/// What a backup or a restore is, as the service's template says it. `{path}` in a command is where the server puts the
+/// dump, and what a restore's object has to be is beside it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WorkDoes {
+    BackUp(Vec<String>),
+    Restore(Vec<String>, Dump),
+    /// It starts on an empty data folder with the dump at this path in its container.
+    StartAnew(&'static str, Dump),
+}
+
+impl WorkDoes {
+    pub(super) fn of(dumps: &Dumps, restores: Option<Dump>) -> Self {
+        let words = |words: &[Pattern]| words.iter().map(|Pattern(word)| (*word).to_owned()).collect();
+        match (restores, dumps.restore) {
+            (None, _) => Self::BackUp(words(dumps.write)),
+            (Some(dump), RestoreBy::Run(restore)) => Self::Restore(words(restore), dump),
+            (Some(dump), RestoreBy::StartAnew { backup_at }) => Self::StartAnew(backup_at, dump),
+        }
+    }
 }
 
 /// Without its bucket's key.
@@ -39,7 +57,7 @@ impl fmt::Debug for WorkToRun {
         f.debug_struct("WorkToRun")
             .field("id", &self.id)
             .field("until", &self.until)
-            .field("restores", &self.restores)
+            .field("does", &self.does)
             .field("object", &self.object)
             .field("place", &self.place)
             .finish_non_exhaustive()
@@ -233,8 +251,8 @@ where
         bucket: SealedBucket,
     ) -> Result<WorkToRun, String> {
         let (backup, restoring) = (&work.backup, service.status == ServiceStatus::Restoring);
-        let command =
-            command(service, restoring).ok_or("Weft's catalog does not say how this service does it")?;
+        let dumps = catalog_entry(&service.template).and_then(|entry| entry.runtime.as_ref()?.dumps);
+        let dumps = dumps.ok_or("Weft's catalog does not say how this service does it")?;
         let record = record.ok_or_else(|| {
             format!("the record of the backup {backup} is gone, or does not say its size and SHA-256")
         })?;
@@ -250,26 +268,17 @@ where
         Ok(WorkToRun {
             id: work.id.clone(),
             until: work.until,
-            restores: match record.state {
-                BackupState::Complete { dump, .. } if restoring => Some(dump),
-                _ => None,
-            },
-            command,
+            does: WorkDoes::of(
+                &dumps,
+                match record.state {
+                    BackupState::Complete { dump, .. } if restoring => Some(dump),
+                    _ => None,
+                },
+            ),
             object: record.object_key,
             place: bucket.place,
             access_key: bucket.access_key,
             secret,
         })
     }
-}
-
-/// What the service's template runs in it to back it up, or to restore it.
-fn command(service: &MarketplaceService, restores: bool) -> Option<Vec<String>> {
-    let dumps = catalog_entry(&service.template)?.runtime.as_ref()?.dumps?;
-    let words = match dumps.restore {
-        _ if !restores => dumps.write,
-        RestoreBy::Run(words) => words,
-        RestoreBy::StartAnew { .. } => return None,
-    };
-    Some(words.iter().map(|Pattern(word)| (*word).to_owned()).collect())
 }

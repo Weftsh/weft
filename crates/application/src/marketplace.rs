@@ -30,7 +30,7 @@ mod marketplace_schedule;
 mod marketplace_types;
 #[path = "marketplace_wiring.rs"]
 mod marketplace_wiring;
-pub use marketplace_backups::WorkToRun;
+pub use marketplace_backups::{WorkDoes, WorkToRun};
 pub use marketplace_deleting::{Deleted, GoneByItsLast, HowToDelete, LastBackup, LetGo, Lost};
 pub use marketplace_error::{MarketplaceError, NoLastBackup};
 pub use marketplace_placing::CannotRun;

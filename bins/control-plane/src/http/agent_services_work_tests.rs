@@ -1,10 +1,14 @@
 //! Which server is told of the backup or restore in hand, and which of its words end it (`specs/tla/ServiceOps.tla`).
 
+use weft_application::WorkDoes;
 use weft_application::marketplace::backup_secret_context;
-use weft_domain::marketplace::{BackupKey, MarketplaceBackupConfig, ServiceChange, WORK_LASTS};
+use weft_domain::marketplace::{
+    BackupKey, Dump, MarketplaceBackupConfig, ServiceChange, Sha256Hex, WORK_LASTS,
+};
 use weft_domain::{BucketPlace, CronSchedule};
 use weft_ports::MarketplaceStore;
 
+use super::super::assigned;
 use super::*;
 
 pub(super) const BUCKET_SECRET: &str = "made-up-bucket-secret";
@@ -192,4 +196,19 @@ async fn why_it_failed_is_kept_cut_to_a_length_and_none_is_done_without_a_size_a
         says(&app, &own, "srv_1", json!([running("svc_db")])).await;
         begins(&app, "db", "backups", None).await;
     }
+}
+
+/// No template of the catalog says so yet.
+#[tokio::test]
+async fn a_server_is_told_to_start_a_service_anew_with_the_path_of_its_backup_and_no_command() {
+    let (state, _, _) = a_backup_in_hand().await;
+    let (team, on) = (TeamId::parse(OURS).unwrap(), server("srv_1"));
+    let its_own = state.marketplace().on_server(&team, &on).await.unwrap();
+    let mut work = its_own.to_run.into_iter().find_map(|one| one.work).unwrap();
+    let dump = Dump { bytes: 42, sha256: Sha256Hex::parse(SHA).unwrap() };
+    work.does = WorkDoes::StartAnew("/data/dump.rdb", dump);
+    assert_eq!(
+        serde_json::to_value(assigned(&work).task).unwrap(),
+        json!({"kind": "start_anew", "backup_at": "/data/dump.rdb", "bytes": 42, "sha256": SHA})
+    );
 }

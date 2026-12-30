@@ -18,12 +18,13 @@ use weft_folders::Folder;
 
 use super::Again;
 use super::backing_up;
+use super::doing::Doing;
 use super::filling::all_in;
 use super::folders::ServiceFolder;
 use super::restarting::{quoted, said_with};
 use super::running::Running;
 use super::saying::{Stands, WorkEnd};
-use super::work::{Doing, END_CAME};
+use super::work::END_CAME;
 use crate::disk_floor::FloorWatch;
 use crate::shelf::Held;
 
@@ -37,13 +38,14 @@ pub(super) struct Expected {
     pub(super) sha256: String,
 }
 
-#[expect(clippy::needless_pass_by_value, reason = "its dump is off the disk before there is an end to tell")]
-pub(super) fn restored(
-    doing: Doing,
+/// Fetches the dump to where nothing of the service reads it, and answers how long the work may still take once it is what
+/// the control plane said.
+pub(super) fn fetched(
+    doing: &Doing,
     expected: &Expected,
     folder: &ServiceFolder,
     floor: &FloorWatch,
-) -> Result<WorkEnd, String> {
+) -> Result<Duration, String> {
     let began = Instant::now();
     has_room(expected.bytes, folder, floor)?;
     let dump = doing.dump.coming()?;
@@ -65,8 +67,18 @@ pub(super) fn restored(
             expected.bytes, expected.sha256
         )));
     }
+    Ok(doing.limit.saturating_sub(began.elapsed()))
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "its dump is off the disk before there is an end to tell")]
+pub(super) fn restored(
+    doing: Doing,
+    expected: &Expected,
+    folder: &ServiceFolder,
+    floor: &FloorWatch,
+) -> Result<WorkEnd, String> {
+    let left = fetched(&doing, expected, folder, floor)?;
     doing.dump.handed_over()?;
-    let left = doing.limit.saturating_sub(began.elapsed());
     if left.is_zero() || !doing.begins() {
         return Err(END_CAME.to_owned());
     }

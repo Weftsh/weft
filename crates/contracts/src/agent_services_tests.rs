@@ -85,7 +85,7 @@ fn a_word_of_a_later_release_costs_one_service_and_not_the_whole_message() {
     let mut said = told();
     let known = said["services"][0].clone();
     said["services"][0]["check"] = json!({ "by": "grpc", "port": 1, "name": "health" });
-    said["services"][0]["work"]["task"] = json!({ "kind": "start_anew", "backup_at": "/dump" });
+    said["services"][0]["work"]["task"] = json!({ "kind": "copy_from", "service": "svc_9" });
     said["services"].as_array_mut().unwrap().push(known.clone());
     let services = read::<AgentServices>(said).services;
     assert_eq!(services[0].check, ServiceCheck::Unknown);

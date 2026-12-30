@@ -1,14 +1,14 @@
 use std::time::Duration;
 
 use weft_domain::marketplace::{
-    BackupKey, BackupRecord, BackupState, Dump, MarketplaceBackupConfig, MarketplaceName, MarketplaceService,
-    NewWork, ServiceStatus, Sha256Hex, WORK_LASTS, WorkEnd,
+    BackupKey, BackupRecord, BackupState, Dump, Dumps, MarketplaceBackupConfig, MarketplaceName,
+    MarketplaceService, NewWork, Pattern, RestoreBy, ServiceStatus, Sha256Hex, WORK_LASTS, WorkEnd,
 };
 use weft_domain::{BackupId, ServerId, ServiceWorkId, TeamId};
 use weft_ports::{Clock, MarketplaceStore};
 use weft_testkit::block_on;
 
-use super::super::{BackupBucket, ConfigureBackup, GivenBucket, MarketplaceError, WorkToRun};
+use super::super::{BackupBucket, ConfigureBackup, GivenBucket, MarketplaceError, WorkDoes, WorkToRun};
 use super::{AT_ONCE, World, team};
 
 pub(super) fn bucket(name: &str) -> ConfigureBackup {
@@ -162,7 +162,7 @@ fn work_is_handed_out_until_it_ended_or_is_past_its_end() {
     let begun = block_on(m.backup(&team(), "shop-db")).unwrap();
     let work = told(&world).expect("a backup");
     assert_eq!((&work.id, work.until), (&work_of(&world, "shop-db"), world.clock.now().plus(WORK_LASTS)));
-    assert_eq!((work.command[0].as_str(), &work.restores), ("pg_dump", &None));
+    assert!(matches!(&work.does, WorkDoes::BackUp(words) if words[0] == "pg_dump"), "{work:?}");
     assert_eq!((&work.object, &work.place), (&begun.object_key, &begun.place));
     assert_eq!((work.access_key.as_str(), work.secret.as_str()), ("AKIAEXAMPLE", "secret-key-value"));
     let WorkEnd::BackedUp(dump) = dumped() else { panic!("a dump") };
@@ -171,11 +171,26 @@ fn work_is_handed_out_until_it_ended_or_is_past_its_end() {
 
     block_on(m.restore(&team(), "shop-db", begun.id.as_str())).unwrap();
     let work = told(&world).expect("a restore");
-    assert_eq!((work.command[0].as_str(), work.restores, work.object), ("sh", Some(dump), begun.object_key));
+    assert!(
+        matches!(&work.does, WorkDoes::Restore(words, its) if words[0] == "sh" && *its == dump),
+        "{work:?}"
+    );
+    assert_eq!(work.object, begun.object_key);
     world.clock.advance(WORK_LASTS - Duration::from_millis(1));
     assert!(told(&world).is_some());
     world.clock.advance(Duration::from_millis(1));
     assert_eq!(told(&world), None, "past its end");
+}
+
+/// No template of the catalog says so yet.
+#[test]
+fn a_restore_of_a_template_that_starts_anew_has_the_backups_path_and_no_command() {
+    let WorkEnd::BackedUp(dump) = dumped() else { panic!("a dump") };
+    let write = &[Pattern("valkey-cli"), Pattern("--rdb"), Pattern("{path}")];
+    let dumps = Dumps { write, restore: RestoreBy::StartAnew { backup_at: "/data/dump.rdb" } };
+    assert_eq!(WorkDoes::of(&dumps, Some(dump.clone())), WorkDoes::StartAnew("/data/dump.rdb", dump));
+    let words = ["valkey-cli", "--rdb", "{path}"].map(str::to_owned).to_vec();
+    assert_eq!(WorkDoes::of(&dumps, None), WorkDoes::BackUp(words), "it is backed up as any other");
 }
 
 fn change_config(world: &World, change: impl Fn(&mut MarketplaceBackupConfig)) {

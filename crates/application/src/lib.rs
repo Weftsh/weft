@@ -227,7 +227,7 @@ pub use logs::{Logs, LogsError, redact, redact_cut, secrets};
 pub use marketplace::{
     BackupBucket, BackupTurn, CannotRun, CatalogItem, ConfigureBackup, GivenBucket, GoneByItsLast,
     HeardOfServices, HowToDelete, LastBackup, Marketplace, MarketplaceError, Rewired, SaidOfService,
-    ServerServices, ServiceToRun, ShownService, TeamMarketplace, WordOnService, WorkToRun,
+    ServerServices, ServiceToRun, ShownService, TeamMarketplace, WordOnService, WorkDoes, WorkToRun,
 };
 pub use memory_answers::{MemoryAnswers, ShortApp};
 pub use memory_set::TooMuchMemory;

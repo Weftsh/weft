@@ -9,7 +9,7 @@
 (*   AnyEnd   the last backup deletes the service however it ended                                                     *)
 (*   Adopts   a delete takes a backup that is under way for the last one                                               *)
 (*   Lingers  the mark does not say which work it is of, so it counts for whichever ends next                          *)
-EXTENDS ServiceOps
+EXTENDS ServiceOpsClaims
 
 CONSTANTS AnyEnd, Adopts, Lingers
 

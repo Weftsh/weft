@@ -9,29 +9,30 @@
 
 use std::io::ErrorKind;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use weft_contracts::agent_services::ServiceWhy;
-use weft_contracts::{AgentBucket, AgentService, AssignedServiceWork, ServiceTask};
+use weft_contracts::{AgentService, AssignedServiceWork, ServiceTask};
 use weft_domain::marketplace::WORK_LASTS;
 use weft_domain::{ObjectKey, Timestamp};
 use weft_folders::Folder;
 
 use super::Again;
 use super::backing_up::{self, Dump};
-use super::restarting::{quoted, said_with};
+use super::doing::{Command, Doing};
 use super::restoring::{self, Expected};
 use super::running::Running;
 use super::saying::{Stands, WorkEnd, clean, fit};
-use crate::apps::Apps;
-use crate::shelf::Opener;
+use super::starting_anew;
 
 /// Holds the id of the work that was begun last.
 const BEGUN: &str = "work";
 /// How long before the work's end its command is stopped: by the end, nothing of it runs.
 const SPARE: Duration = Duration::from_secs(10);
+/// The same for a restore that starts the service anew: that may take a minute to stop, and is to run on its old data then.
+const SPARE_ANEW: Duration = Duration::from_secs(90);
 /// Stops the command under way or left in a service, which has one at a time (decision 2063), and does nothing itself.
 const STOPS: &str = "true";
 const STOPS_WITHIN: Duration = Duration::from_secs(30);
@@ -54,6 +55,8 @@ pub(super) struct Works {
     stuck: Option<String>,
     /// When what a restore left is removed again, after that failed.
     pub(super) tidies: Again,
+    /// When the service is to have one folder again, after that failed.
+    pub(super) settles: Again,
 }
 
 struct UnderWay {
@@ -66,102 +69,20 @@ struct UnderWay {
     end: Receiver<WorkEnd>,
     /// Why it is over before its thread said how it ended.
     stopped: Option<String>,
+    /// Whether it is a restore that starts the service anew, and whether that has begun.
+    anew: bool,
+    begun: bool,
+    /// How it ended, while the service has two folders yet.
+    over: Option<WorkEnd>,
 }
 
-impl UnderWay {
-    fn is_restore(&self) -> bool {
-        is_restore(&self.service)
-    }
-}
+/// The words of a work's command, what a restore's dump has to be, and where a service that starts anew reads that.
+type Asked<'a> = (&'a [String], Option<Expected>, Option<PathBuf>);
 
 fn is_restore(told: &AgentService) -> bool {
-    told.work.as_ref().is_some_and(|work| matches!(work.task, ServiceTask::Restore { .. }))
-}
-
-/// How far a work's command is. Whoever stops the work and the thread that does it agree on it here: a command that was
-/// yet to begin then never does.
-#[derive(Debug, Default)]
-pub(super) struct Command(Mutex<CommandIs>);
-
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-enum CommandIs {
-    #[default]
-    ToBegin,
-    Running,
-    Over,
-}
-
-impl Command {
-    fn held(&self) -> MutexGuard<'_, CommandIs> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Whether it may begin now, and so has.
-    fn begins(&self) -> bool {
-        let mut is = self.held();
-        let may = *is == CommandIs::ToBegin;
-        if may {
-            *is = CommandIs::Running;
-        }
-        may
-    }
-
-    fn ended(&self) {
-        *self.held() = CommandIs::Over;
-    }
-
-    fn is_over(&self) -> bool {
-        *self.held() == CommandIs::Over
-    }
-
-    /// Has one that is yet to begin never do so. Whether it runs now.
-    fn let_go(&self) -> bool {
-        let mut is = self.held();
-        if *is == CommandIs::ToBegin {
-            *is = CommandIs::Over;
-        }
-        *is == CommandIs::Running
-    }
-}
-
-/// One work, as the thread that does it knows it. What does the work takes it whole, so its dump is off the disk before
-/// anybody can be told how the work ended.
-pub(super) struct Doing {
-    service: AgentService,
-    pub(super) bucket: AgentBucket,
-    pub(super) object: ObjectKey,
-    /// Its command, with the dump's path in it.
-    pub(super) words: Vec<String>,
-    /// How long the command may run, from when the work begins.
-    pub(super) limit: Duration,
-    pub(super) dump: Dump,
-    command: Arc<Command>,
-    apps: Arc<Apps>,
-    pub(super) buckets: Opener,
-}
-
-impl Doing {
-    /// Whether its command may begin now, and so has: never once the work was let go of.
-    pub(super) fn begins(&self) -> bool {
-        self.command.begins()
-    }
-
-    /// Runs its command, which has begun, for at most `limit`.
-    pub(super) fn ran(&self, limit: Duration) -> Result<(), String> {
-        let ran = self.apps.runtime().run_in(&self.service.id, &self.words, limit);
-        self.command.ended();
-        let ran = ran.map_err(|e| e.to_string())?;
-        if ran.timed_out {
-            return Err(END_CAME.to_owned());
-        }
-        if !ran.succeeded {
-            let how = ran
-                .exit_code
-                .map_or_else(|| "was killed".to_owned(), |code| format!("exited with code {code}"));
-            return Err(said_with(format!("its command {how}"), &quoted(&self.service, ran.output_tail)));
-        }
-        Ok(())
-    }
+    told.work
+        .as_ref()
+        .is_some_and(|work| matches!(work.task, ServiceTask::Restore { .. } | ServiceTask::StartAnew { .. }))
 }
 
 impl Works {
@@ -174,6 +95,18 @@ impl Works {
     pub(super) fn let_go(&self) -> bool {
         self.under_way.as_ref().is_none_or(|work| !work.command.let_go())
     }
+
+    /// Whether a restore starts the service anew now.
+    pub(super) fn starts_anew(&self) -> bool {
+        self.under_way.as_ref().is_some_and(|work| work.begun)
+    }
+}
+
+/// An agent that stops goes on with no work: what is under way then ends where it is.
+impl Drop for Works {
+    fn drop(&mut self) {
+        self.let_go();
+    }
 }
 
 impl Running {
@@ -181,7 +114,16 @@ impl Running {
     /// where it does not, no command runs in it either.
     pub(super) fn tend_work(&mut self, service: &AgentService, runs: bool, now: Instant) {
         if let Some(mut work) = self.works.under_way.take() {
-            match self.followed(service, &mut work, runs, now) {
+            if work.over.is_none() {
+                work.over = self.followed(service, &mut work, runs, now);
+            }
+            let over = work.over.clone();
+            let end = if work.anew {
+                over.and_then(|over| self.ended_anew(service, &work.id, over, now))
+            } else {
+                over
+            };
+            match end {
                 Some(end) => {
                     self.tidy_after(&work.service, &end, runs, now);
                     self.work_ended(service, &work.service, work.id, end);
@@ -203,8 +145,13 @@ impl Running {
         if self.works.ended.as_ref().is_some_and(|(id, _)| *id == work.id) {
             return;
         }
-        match self.begin(service, work, runs, now) {
-            Ok(under_way) => self.works.under_way = under_way,
+        let took = self.folder.took(&work.id);
+        match took
+            .and_then(|took| if took { Ok(None) } else { self.begin(service, work, runs, now).map(Some) })
+        {
+            Ok(Some(under_way)) => self.works.under_way = under_way,
+            // The agent before this one did it, and may not have been heard on it.
+            Ok(None) => self.work_ended(service, service, work.id.clone(), WorkEnd::Restored),
             Err(why) => self.work_ended(service, service, work.id.clone(), WorkEnd::Failed { why }),
         }
     }
@@ -223,8 +170,10 @@ impl Running {
             work.stopped = if now >= work.ends || !is_asked {
                 Some(END_CAME.to_owned())
             } else if !work.command.is_over() {
-                self.floor.refusal().or_else(|| backing_up::too_large(&work.dump))
-            } else if work.is_restore() {
+                // Where a service starts anew, the dump is among its own files.
+                let too_large = || if work.anew { None } else { backing_up::too_large(&work.dump) };
+                self.floor.refusal().or_else(too_large)
+            } else if is_restore(&work.service) {
                 None
             } else {
                 // Its dump is on its way, and takes room until it is there.
@@ -239,8 +188,13 @@ impl Running {
         if let Some(why) = &work.stopped {
             // A command that had yet to reach the runtime runs after what stops it: it is over once its own call is.
             let is_running = work.command.let_go();
-            let is_over = self.cleared(runs && is_running) && work.command.is_over();
-            return is_over.then(|| WorkEnd::Failed { why: why.clone() });
+            let is_over = self.cleared(runs && is_running && !work.anew) && work.command.is_over();
+            // One whose time ran out as it started anew says what the service printed until then.
+            let own = || work.end.try_recv().ok().filter(|_| work.anew && why == END_CAME);
+            return is_over.then(|| own().unwrap_or_else(|| WorkEnd::Failed { why: why.clone() }));
+        }
+        if work.command.lets_begin() {
+            work.begun = true;
         }
         match work.end.try_recv() {
             Ok(end) => Some(end),
@@ -262,17 +216,12 @@ impl Running {
         }
         // The server's clock is read once: one that is set meanwhile moves no end.
         let left = Timestamp::from_millis(work.until).since(self.apps.now()).min(WORK_LASTS);
-        let limit = left.saturating_sub(SPARE);
+        let anew = matches!(work.task, ServiceTask::StartAnew { .. });
+        let limit = left.saturating_sub(if anew { SPARE_ANEW } else { SPARE });
         if limit.is_zero() {
             return Err(END_CAME.to_owned());
         }
-        let (words, expected) = match &work.task {
-            ServiceTask::BackUp { command } => (command, None),
-            ServiceTask::Restore { command, bytes, sha256 } => {
-                (command, Some(Expected { bytes: *bytes, sha256: sha256.clone() }))
-            }
-            ServiceTask::Unknown => return Err(NOT_KNOWN.to_owned()),
-        };
+        let (words, expected, read_at) = self.asked(service, &work.task)?;
         if self.upkeep.is_given_up() {
             return Err(NOT_RUNNING.to_owned());
         }
@@ -283,7 +232,11 @@ impl Running {
             return Err(full);
         }
         let object = ObjectKey::parse(&work.object).map_err(|e| format!("its object has no name: {e}"))?;
-        let dump = Dump::of(&self.folder, &work.id);
+        let spec = read_at.is_some().then(|| self.spec_anew(service)).transpose()?;
+        let dump = match read_at {
+            Some(path) => Dump::read_at(&self.folder, &work.id, path),
+            None => Dump::of(&self.folder, &work.id),
+        };
         let command = Arc::<Command>::default();
         if expected.is_none() {
             // A backup has nothing to do before it.
@@ -299,6 +252,7 @@ impl Running {
             dump,
             command: Arc::clone(&command),
             apps: Arc::clone(&self.apps),
+            services: Arc::clone(&self.services),
             buckets: Arc::clone(&self.buckets),
         };
         Folder::open(self.folder.path())
@@ -309,23 +263,49 @@ impl Running {
         let its_command = Arc::clone(&command);
         let thread = std::thread::Builder::new()
             .spawn(move || {
-                let ended = match &expected {
-                    None => backing_up::backed_up(doing),
-                    Some(expected) => restoring::restored(doing, expected, &folder, &floor),
+                let ended = match (&expected, &spec) {
+                    (None, _) => backing_up::backed_up(doing),
+                    (Some(expected), None) => restoring::restored(doing, expected, &folder, &floor),
+                    (Some(expected), Some(spec)) => {
+                        starting_anew::started_anew(doing, expected, spec, &folder, &floor)
+                    }
                 };
-                its_command.ended();
                 // Nobody listens any more once it was let go of.
                 drop(tell.send(ended.unwrap_or_else(|why| WorkEnd::Failed { why })));
+                its_command.ended();
             })
             .map_err(|e| format!("it has no thread to run on: {e}"))?;
         self.beside.hold([thread]);
         tracing::info!(service = self.id, work = work.id, "a backup or a restore of a service begins");
         let (service, id) = (service.clone(), work.id.clone());
-        Ok(Some(UnderWay { service, id, ends: now + left, command, dump: path, end, stopped: None }))
+        Ok(Some(UnderWay {
+            service,
+            id,
+            ends: now + left,
+            command,
+            dump: path,
+            end,
+            stopped: None,
+            anew,
+            begun: false,
+            over: None,
+        }))
+    }
+
+    fn asked<'a>(&self, service: &AgentService, task: &'a ServiceTask) -> Result<Asked<'a>, String> {
+        let expected = |bytes: u64, sha256: &String| Some(Expected { bytes, sha256: sha256.clone() });
+        Ok(match task {
+            ServiceTask::BackUp { command } => (command, None, None),
+            ServiceTask::Restore { command, bytes, sha256 } => (command, expected(*bytes, sha256), None),
+            ServiceTask::StartAnew { backup_at, bytes, sha256 } => {
+                (&[], expected(*bytes, sha256), Some(self.folder.backup_at(service, backup_at)?))
+            }
+            ServiceTask::Unknown => return Err(NOT_KNOWN.to_owned()),
+        })
     }
 
     /// The id of the work that was begun last, by whichever agent.
-    fn begun(&self) -> Result<Option<String>, String> {
+    pub(super) fn begun(&self) -> Result<Option<String>, String> {
         match std::fs::read(self.folder.path().join(BEGUN)) {
             Ok(id) => Ok(Some(String::from_utf8_lossy(&id).into_owned())),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
