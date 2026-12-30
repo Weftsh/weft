@@ -1,9 +1,12 @@
 //! Static check: a script under `tools/` that makes or changes a git repository first forgets the variables that name
 //! another. Git heeds `GIT_DIR` and `GIT_INDEX_FILE` before the folder it runs in, `git -C` included, and a commit hook
 //! sets them, as `git rebase -x` does in a linked worktree: `tools/walk.sh` made 15 commits on its caller's branch
-//! (#1541). A script's own test is left out: `super::command` starts it with none of them.
+//! (#1541). A script's own test is left out: `super::command` starts it with none of them. A write in quotes is only text,
+//! but where `sh -c`, `eval` or `trap` is given it (`tools_lib_quotes.rs`).
 
 use regex_lite::Regex;
+
+use super::quotes;
 
 /// What makes a script reach only the repositories in the folders it names, on a line of its own.
 const FORGETS: &str = "unset $(git rev-parse --local-env-vars)";
@@ -30,7 +33,8 @@ pub(super) fn refused(rel: &str, text: &str) -> Option<String> {
         Ok(writes) => writes,
         Err(error) => return Some(format!("what writes to a repository is no pattern: {error}")),
     };
-    let found = writes.find(text)?;
+    let text = quotes::code(text, "git");
+    let found = writes.find(&text)?;
     // The match may begin with the end of the line before.
     let at = found.start() + found.as_str().find("git")?;
     let above = text.get(..at)?;

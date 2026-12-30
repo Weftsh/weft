@@ -23,6 +23,9 @@ mod git;
 #[path = "tools_lib_python_waits.rs"]
 mod python_waits;
 
+#[path = "tools_lib_quotes.rs"]
+mod quotes;
+
 #[path = "tools_lib_waits.rs"]
 mod waits;
 
@@ -134,6 +137,8 @@ fn refused_lines(root: &Path, dir: &Path) -> Vec<String> {
                     number + 1
                 ));
             }
+        }
+        for (number, line) in quotes::code(&text, "wait").lines().enumerate() {
             if rel != WAITS_FOR_ANY && is_wait_n(line) {
                 problems.push(format!(
                     "{rel}:{}: `wait -n` can come back without a job though one has ended (bash 5.2): wait for each by \
@@ -146,7 +151,8 @@ fn refused_lines(root: &Path, dir: &Path) -> Vec<String> {
     problems
 }
 
-/// Whether a command on `line` is `wait` with the option `n`, alone or among others (`-fn`, `-p pid -n`).
+/// Whether a command on `line`, a line of `quotes::code`, is `wait` with the option `n`, alone or among others (`-fn`,
+/// `-p pid -n`).
 fn is_wait_n(line: &str) -> bool {
     line.split([';', '&', '|', '(', ')', '`']).any(|part| {
         let mut words = part.split_whitespace().skip_while(|word| *word != "wait").skip(1);

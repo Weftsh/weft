@@ -80,6 +80,48 @@ fn refuses_a_flock_that_gives_up_in_under_a_minute() {
     }
 }
 
+/// The first two are what the review of #2405 found.
+#[test]
+fn lets_by_a_flock_that_is_only_text() {
+    for passes in [
+        r#"grep -qx 'flock -w 10 9' "$tmp/calls""#,
+        r#"echo "flock -w 10 gave up""#,
+        r#"[ "$(grep -c 'flock -w 10 9' "$tmp/calls")" = 1 ]"#,
+        r#"echo "$(date) flock -w 10 gave up""#,
+        "echo \"it said:\n  flock -w 10 9\"",
+        r#"echo $'it\'s flock -w 10 9'"#,
+        r#"echo "${said:-flock -w 10 9}""#,
+    ] {
+        assert_eq!(refused("tools/a_test.sh", passes), Vec::<String>::new(), "{passes}");
+    }
+}
+
+/// None of the quotes and brackets before it hides a `flock`, nor do the quotes around a line that a shell is given.
+#[test]
+fn refuses_a_flock_that_runs_whatever_text_stands_before_it() {
+    for flock in [
+        r#"echo "don't"; flock -w 10 9"#,
+        r#"echo don\'t; flock -w 10 9"#,
+        r#"echo $'don\'t'; flock -w 10 9"#,
+        r#"x=${y#\'} z="${y:-don't}"; flock -w 10 9"#,
+        r#"said="$(echo "a b"; flock -w 10 9 || echo "no")""#,
+        r#"said="`flock -w 10 9`""#,
+        "cat <<EOF\ndon't\nEOF\nflock -w 10 9",
+        "cat <<-'E F' >\"$tmp/x\"\n\tdon't\n\tE F\nflock -w 10 9",
+        "echo $((1 << 2)) $(((1 << 2) + 1))\nflock -w 10 9",
+        "cat <<<don\\'t\nflock -w 10 9",
+        r#"sh -c 'flock -w 10 9'"#,
+        r#"/bin/bash -euc "cd x && flock -w 10 9""#,
+        r#"trap 'flock -w 10 9' EXIT"#,
+        r#"eval "flock -w 10 9""#,
+    ] {
+        let found = refused("tools/a_test.sh", flock);
+        let line = flock.lines().count();
+        assert_eq!(found.len(), 1, "{flock}: {found:?}");
+        assert!(found[0].starts_with(&format!("tools/a_test.sh:{line}: ")), "{flock}: {found:?}");
+    }
+}
+
 /// What stands for the count of the loop.
 const TIMES: [&str; 11] = [
     "$(seq 100)",
@@ -96,7 +138,7 @@ const TIMES: [&str; 11] = [
 ];
 
 /// What the loop does, with a tenth of a second at each round, or six seconds where a round starts a process.
-const BODIES: [&str; 51] = [
+const BODIES: [&str; 59] = [
     r#"[ ! -e "$tmp/port" ] || break; sleep 0.1"#,
     r#"[ ! -f "$tmp/port" ] || break; sleep .1s"#,
     r#"[ -e "$tmp/port" ] && break; sleep 0.1"#,
@@ -152,6 +194,16 @@ const BODIES: [&str; 51] = [
     r#"echo x && sleep 0.1"#,
     r#"[ ! -e "$tmp/port" ] || break"#,
     "sleep 0.1",
+    // The first two are what the review of #2405 found: a bracket that is only text opens nothing.
+    r#"x=${y#(}; [ -e "$tmp/port" ] && break; sleep 0.1"#,
+    "\n  : <<EOF\n(\nEOF\n  [ -e \"$tmp/port\" ] && break\n  sleep 0.1\n",
+    r#"x=${y#(}; [ -e "$tmp/port" ] && break; case $x in a) ;; esac; sleep 0.1"#,
+    "\n  : <<-'E F'\n\tdon't (\n\tE F\n  [ -e \"$tmp/port\" ] && break\n  case $pid in a) ;; esac\n  sleep 0.1\n",
+    r#"x="$(echo "(")"; [ -e "$tmp/port" ] && break; sleep 6"#,
+    r#"x="${y:-"("}"; [ -e "$tmp/port" ] && break; sleep 0.1"#,
+    // Nor does a word that is only text leave the loop.
+    "\n  : <<EOF\nbreak\nEOF\n  sleep 0.1\n",
+    "\n  x=\"a\n  $(echo \"b\n  break\")\"\n  sleep 6\n",
 ];
 
 /// Bash itself says which of the loops wait for something, and how long: each is run with the file and without it, and with
@@ -206,7 +258,7 @@ fn refuses_what_bash_waits_less_than_a_minute_with() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-    assert_eq!(waits, 11 + 40 * 2);
+    assert_eq!(waits, 11 + 46 * 2);
 }
 
 #[test]

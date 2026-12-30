@@ -7,10 +7,13 @@
 //! written in numbers is refused too, and so is each `for ((...))` or `{1..100..2}` that waits.
 //!
 //! It does not see a `while`, a way out or a `sleep` in a function that the loop calls, a `sleep` in a loop inside the one
-//! that counts, one that a command which is no test of a file lets run (`kill -0 "$pid" && sleep 1`), nor `timeout`. What a
-//! Python test waits for is `tools_lib_python_waits.rs`'s.
+//! that counts, one that a command which is no test of a file lets run (`kill -0 "$pid" && sleep 1`), nor `timeout`. A
+//! `flock` in quotes is only text, but where `sh -c`, `eval` or `trap` is given it: that of `ssh host 'flock -w 10 9'` goes
+//! unseen. What a Python test waits for is `tools_lib_python_waits.rs`'s.
 
 use regex_lite::Regex;
+
+use super::quotes;
 
 /// How long a wait goes on at the least, in seconds.
 const AT_LEAST: f64 = 60.0;
@@ -55,7 +58,8 @@ pub(super) fn refused(rel: &str, text: &str) -> Vec<String> {
             Some(Times::Counted(times)) => Some(times),
             Some(Times::Unread) | None => None,
         };
-        let body = body(after);
+        let after = quotes::words(after);
+        let body = body(&after);
         let sleeps = sleeps(&body);
         if !sleeps.is_empty() && (is_left(&body) || stops_sleeping(&body)) {
             waits.push((
@@ -64,7 +68,7 @@ pub(super) fn refused(rel: &str, text: &str) -> Vec<String> {
             ));
         }
     }
-    for found in flocks.captures_iter(text) {
+    for found in flocks.captures_iter(&quotes::code(text, "flock")) {
         let Some((line, after)) = after(&found) else { continue };
         waits.extend(flock_limit(after).map(|seconds| (line, seconds)));
     }

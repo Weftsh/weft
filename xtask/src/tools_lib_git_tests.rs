@@ -60,6 +60,37 @@ fn lets_by_what_only_reads_or_is_no_command() {
     }
 }
 
+#[test]
+fn lets_by_what_only_names_a_write() {
+    for line in [
+        r#"echo "run git commit""#,
+        "echo 'then: git add -A'",
+        r#"say "$(date): git clone failed""#,
+        "echo \"next:\n  git commit -m x\"",
+        r#"echo "${1:-git init}""#,
+    ] {
+        assert_eq!(refused("tools/a.sh", line), None, "{line}");
+    }
+}
+
+#[test]
+fn refuses_a_write_that_quotes_stand_around_or_before() {
+    for line in [
+        "x=$(git commit)",
+        r#"x="$(git commit)""#,
+        r#"echo "made $(git -C "$a b" commit -m "x y")""#,
+        r#"echo "don't"; git commit"#,
+        "cat <<EOF\ndon't\nEOF\ngit commit",
+        "bash -c 'cd x && git commit'",
+        "trap 'git commit' EXIT",
+    ] {
+        let problem = refused("tools/a.sh", line).expect(line);
+        assert!(problem.starts_with(&format!("tools/a.sh:{}: ", line.lines().count())), "{line}: {problem}");
+        let quoted = format!("echo \"\n{FORGETS}\n\"\n{line}");
+        assert!(refused("tools/a.sh", &quoted).is_some(), "{quoted}");
+    }
+}
+
 /// As `cargo xtask check` asks: of every folder below `tools/`, without the comments.
 #[test]
 fn is_asked_of_every_script_under_tools_without_its_comments() {

@@ -102,7 +102,9 @@ fn only_stack_sh_waits_for_whichever_job_ends_next() {
     std::fs::write(root.join("tools/factory/stack.sh"), format!("{line}\n")).unwrap();
     std::fs::write(
         root.join("tools/walk/named.sh"),
-        format!("# Not `{line}`\nwait \"$pid\" # nor wait -n\nwait\n"),
+        format!(
+            "# Not `{line}`\nwait \"$pid\" # nor wait -n\nwait\necho \"x; wait -n\" 'or (wait -n)'\necho \"or\n  wait -n\"\n"
+        ),
     )
     .unwrap();
     assert_eq!(shape(&root), Vec::<String>::new());
@@ -113,6 +115,15 @@ fn only_stack_sh_waits_for_whichever_job_ends_next() {
     assert_eq!(found.len(), 2, "{found:?}");
     assert!(found[0].starts_with("tools/top.sh:1: `wait -n`"), "{found:?}");
     assert!(found[1].starts_with("tools/walk/any.sh:2: `wait -n`"), "{found:?}");
+
+    // Quotes before it, or around what holds it, do not hide it.
+    let run =
+        ["echo \"don't\"; wait -n", "x=\"$(wait -n)\"", "trap 'x; wait -n' EXIT", "echo 'a\nb'; wait -n"];
+    std::fs::write(root.join("tools/top.sh"), run.join("\n")).unwrap();
+    std::fs::remove_file(root.join("tools/walk/any.sh")).unwrap();
+    let found = shape(&root);
+    let lines: Vec<_> = found.iter().filter_map(|problem| problem.split(':').nth(1)).collect();
+    assert_eq!(lines, ["1", "2", "3", "5"], "{found:?}");
     let _ = std::fs::remove_dir_all(&root);
 }
 
