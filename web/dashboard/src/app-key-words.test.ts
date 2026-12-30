@@ -60,7 +60,7 @@ const rotated: AppKeyRotated = {
 test("a rotation says the old key is refused and production is deployed again", () => {
   assert.equal(
     afterRotation(rotated),
-    "Rotated shop's production key: the old key is refused from now on. Deploying production again so its app is given the new key. Jobs already queued are still delivered.",
+    "Rotated shop's production key: the old key is refused from now on. Jobs already queued are still delivered.\nDeploying production again so its app is given the new key.",
   );
 });
 
@@ -69,7 +69,7 @@ test("a rotation that deployed nothing says why, and that production's app is re
   const kept = { ...rotated, redeploys: [], kept: [why] };
   assert.equal(
     afterRotation(kept),
-    `Rotated shop's production key: the old key is refused from now on. ${why}. Until production is deployed again, shop's app's key is refused. Jobs already queued are still delivered.`,
+    `Rotated shop's production key: the old key is refused from now on. Jobs already queued are still delivered.\n${why}.\nUntil production is deployed again, shop's app's key is refused.`,
   );
 });
 

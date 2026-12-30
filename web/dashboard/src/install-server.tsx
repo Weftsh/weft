@@ -136,12 +136,7 @@ export function InstallServer({
           </Button>
         </form>
       ) : null}
-      {/* The API's reasons can run to several lines: a list of what the server lacks, or the script's output. */}
-      {known?.state === "refused" ? (
-        <div className="whitespace-pre-line">
-          <Notice tone="error">{known.why}</Notice>
-        </div>
-      ) : null}
+      {known?.state === "refused" ? <Notice tone="error">{known.why}</Notice> : null}
       {installCommand && byHand ? (
         <Command
           caption="Or run this where you ran `weft login`. It installs Weft over your own SSH."

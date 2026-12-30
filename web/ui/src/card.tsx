@@ -35,7 +35,8 @@ export function Card({
 
 /**
  * Something the person should read: an error from the API, or a note. Errors are announced as they appear; text
- * between backticks, as the API writes commands and names, is drawn as code.
+ * between backticks, as the API writes commands and names, is drawn as code. What it says of several things has a line
+ * for each, such as each step left to do by hand: a line break in its text is drawn as one.
  */
 export function Notice({ tone = "note", children }: { tone?: "note" | "error"; children: ReactNode }) {
   const error = tone === "error";
@@ -43,7 +44,7 @@ export function Notice({ tone = "note", children }: { tone?: "note" | "error"; c
     <div
       role={error ? "alert" : "status"}
       className={cx(
-        "rounded-md border px-3 py-2 text-sm",
+        "whitespace-pre-line rounded-md border px-3 py-2 text-sm",
         error ? "border-danger/40 bg-danger/10 text-danger" : "border-border bg-muted text-foreground",
       )}
     >

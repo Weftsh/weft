@@ -11,8 +11,9 @@ type Behind = NonNullable<Deployment["moving_over"]>;
 
 /** What visitors get until each of production's servers that is `behind` has the build of the deployment production
  * points at (decision 0036), named by its branch and commit, as its row is, for no row shows its id; and why a server's
- * last build failed. Servers that say the same are told of together. It is only those servers' visitors where another of
- * the `servers` production runs on serves the new one, or where the servers behind say different things. */
+ * last build failed. Servers that say the same are told of together, the others on a line of their own. It is only those
+ * servers' visitors where another of the `servers` production runs on serves the new one, or where the servers behind
+ * say different things. */
 export function movingOver(
   behind: readonly Behind[],
   deployments: readonly Pick<Deployment, "id" | "branch" | "commit">[],
@@ -25,10 +26,7 @@ export function movingOver(
   }
   const elsewhere = servers.some((on) => serves(on) && !behind.some((over) => over.server === on.server));
   const everyone = alike.size === 1 && !elsewhere;
-  return [...alike.values()]
-    .map((group) => stillOnTheOneBefore(group, deployments, everyone))
-    .map((said, at, all) => (at < all.length - 1 && !said.endsWith(".") ? `${said}.` : said))
-    .join(" ");
+  return [...alike.values()].map((group) => stillOnTheOneBefore(group, deployments, everyone)).join("\n");
 }
 
 /** The words for servers that serve the same deployment meanwhile, and whose last build failed for the same reason. */

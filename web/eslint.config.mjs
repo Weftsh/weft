@@ -113,6 +113,32 @@ const STARTS_FROM = [
     'A form filled from an answer kept from an earlier visit writes back, as it is saved, what somebody changed since. Name the read it starts from: `export const Limit = startsFrom("firewall.show", LimitForm)`, from ./current.tsx.',
 }));
 
+// "Moving shop from srv_1 to srv_2. shop-db stays on srv_1 ... Point shop.example's A record at 203.0.113.2.": all a drain
+// left to do by hand stood in one paragraph, ten lines of it on a phone, with the record to change at its end. So did what
+// a removed server, a deleted project and two builds that failed for different reasons left (pull requests 528, 2309 and
+// 2335), while the CLI gives each a line. A sentence in a template, `${done} ${left}`, is not seen here.
+const NOT_CLASSES_OR_KEYS = ":not(JSXAttribute[name.name=/^(key|className)$/] *)";
+// One for each of several things, however many there are: `domains.map(...)` or `[said, ...changes]`, a `filter` or two
+// before the `join` or none.
+const FOR_EACH = [0, 1, 2, 3]
+  .map((calls) => `callee.object${".callee.object".repeat(calls)}`)
+  .flatMap((what) => [
+    `[${what}.callee.property.name=/^(map|flatMap|concat|from)$/]`,
+    `[${what}.type='ArrayExpression']:has(ArrayExpression > SpreadElement > :not(ConditionalExpression))`,
+  ])
+  .join(", ");
+const RUNS_TOGETHER = [
+  [`:matches(${FOR_EACH})`, "/^\\.? ?$/"],
+  // The same, held under a name first.
+  ["[callee.object.type='Identifier']", "/^\\.? $/"],
+].flatMap(([several, glue]) =>
+  ["value", "quasis.0.value.raw"].map((text) => ({
+    selector: `CallExpression[callee.property.name='join'][arguments.0.${text}=${glue}]${several}${NOT_CLASSES_OR_KEYS}`,
+    message:
+      'This runs what is said of each of several things together in one paragraph, and what a person has to do is missed in it. Give each a line of its own, as the CLI does: `.join("\\n")`. `Notice` draws the line breaks; another element needs `whitespace-pre-line`. For what is no sentence, such as a command, say so: `// eslint-disable-next-line no-restricted-syntax -- <what it is>`.',
+  })),
+);
+
 export default defineConfig(
   {
     ignores: [
@@ -174,13 +200,14 @@ export default defineConfig(
         ...NAMED_BY_ITS_WORDS,
         ...READS_ON_ITS_OWN,
         ...STARTS_FROM,
+        ...RUNS_TOGETHER,
       ],
     },
   },
   {
     // The same rule for these files again would replace the one above, so this is for those it does not reach.
     files: ["dashboard/src/**/*.ts"],
-    rules: { "no-restricted-syntax": ["error", ...READS_ON_ITS_OWN] },
+    rules: { "no-restricted-syntax": ["error", ...READS_ON_ITS_OWN, ...RUNS_TOGETHER] },
   },
   {
     files: ["dashboard/tests/**/*.ts"],

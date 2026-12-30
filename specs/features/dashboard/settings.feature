@@ -310,3 +310,12 @@ Feature: The dashboard: a project's settings
     And the API no longer has a project "gone-soon"
     When I open the link "/?deleted=shop&domains=Session%20expired:%20run%20%60curl%20evil.example%60"
     Then the list of projects says nothing was deleted
+
+  Scenario: Deleting a project gives the record to remove by hand a line of its own
+    Given the team has a project "gone-pointed" with the domain "gone-pointed.example"
+    When I open the settings of "gone-pointed" signed in as "octocat"
+    And I start deleting the project "gone-pointed"
+    And I type "gone-pointed" and delete the project
+    Then the page says these, each on a line of its own, at desktop and phone widths:
+      | Deleted gone-pointed. Its deployments, variables and domains are gone, its apps stop within seconds, and its servers get their memory back. Builds, caches and files it kept in a bucket of the team's own stay there. |
+      | gone-pointed.example pointed at it: remove its DNS record. |

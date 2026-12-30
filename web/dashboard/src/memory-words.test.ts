@@ -41,7 +41,7 @@ test("names each server whose agent is from before memory settings once, with wh
   assert.equal(olderAgents({ production: old("srv_1"), previews: old("srv_1") }), one);
   assert.equal(
     olderAgents({ production: old("srv_1"), previews: old("srv_2") }),
-    `${one} srv_2's agent is from before memory settings. Update it, then deploy.`,
+    `${one}\nsrv_2's agent is from before memory settings. Update it, then deploy.`,
   );
 });
 

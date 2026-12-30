@@ -1,7 +1,8 @@
 // The lints that keep the page's frame from hiding what is too wide for it, a long word from being told not to wrap,
 // a refusal from squeezing the text beside it, a button from keeping one name while its words change, a page from reading itself again on a timer of its own, a scenario from
 // firing every timer of minutes in turn, a step from a clock the page's timers do not follow or
-// from looking what is in view on a page it reloaded or at a page that is not drawn yet, and a form from starting from an answer that may be old
+// from looking what is in view on a page it reloaded or at a page that is not drawn yet, a form from starting from an answer that may be old,
+// and what is said of several things from running together in one paragraph
 // (eslint.config.mjs): on the text that made each necessary, and on what they must leave alone.
 
 import assert from "node:assert/strict";
@@ -350,4 +351,49 @@ test("a form filled with what the page itself knows is left alone", async () => 
 }
 `;
   assert.deepEqual(await saidOf(session, "dashboard/src/session.tsx"), [], session);
+});
+
+test("what is said of each of several things may not run together in one paragraph", async () => {
+  for (const words of [
+    // A drain, a server removed and edge mode turned off, before pull request 2335.
+    'return [began, ...staying(id, done.services ?? []), ...changes].join(" ");',
+    'return [said, ...changes].join(" ");',
+    // A project deleted, two servers whose builds failed for different reasons, and a variable set.
+    'const left = domains.map((domain) => ` ${domain} pointed at it: remove its DNS record.`).join("");',
+    'return groups.map((group) => one(group)).map((said, at) => (at ? said : `${said}.`)).join(" ");',
+    'return [set, then, ...kept].filter((part) => part !== undefined).join(" ");',
+    "return [...said].join(' ');",
+    // Other ways to write the same.
+    "return [said, ...changes].join(` `);",
+    'return domains.flatMap(records).filter(Boolean).join(". ");',
+    'return [said].concat(changes).join(" ");',
+    'return Array.from(domains, record).join(" ");',
+    'return changes.join(" ");',
+    'return domains\n  .map(record)\n  // Each its own.\n  .join(" ");',
+    'return domains?.map(record).join(" ");',
+    'return `${said} ${domains.map(record).join(" ")}`;',
+  ]) {
+    const text = `export function words() {\n${words}\n}\n`;
+    for (const file of ["dashboard/src/server-words.ts", "dashboard/src/servers-page.tsx"]) {
+      const [message, ...more] = await saidOf(text, file);
+      assert.match(message ?? "", /one paragraph.*a line of its own.*`\.join\("\\n"\)`.*Notice/, `${file}: ${words}`);
+      assert.deepEqual(more, [], words);
+    }
+  }
+});
+
+test("a line for each, and a list that is one sentence, a command or a class, are left alone", async () => {
+  for (const words of [
+    'return [said, ...changes].join("\\n");',
+    'return domains.map((domain) => domain.name).join(", ");',
+    'return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;',
+    'return [deployment.branch, deployment.commit, deployment.id].filter(Boolean).join(" ");',
+    'return [`Set ${names.map(quoted).join(", ")}.`, then].join(" ");',
+    'return [`weft tokens create ${name}`, ...(production ? ["--reach production"] : [])].join(" ");',
+  ]) {
+    assert.deepEqual(await saidOf(`export function words() {\n${words}\n}\n`, "dashboard/src/words.ts"), [], words);
+  }
+  for (const element of ['<li key={projects.join(" ")}>{wide}</li>', '<p className={classes.join(" ")}>{wide}</p>']) {
+    assert.deepEqual(await said(element), [], element);
+  }
 });

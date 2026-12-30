@@ -101,7 +101,7 @@ test("where more than one of production's servers is behind, each is named, and 
       list,
       both,
     ),
-    "srv_a could not build it, and tries again. Until it can, srv_a's visitors get main@707f7f3. Why: no network. " +
+    "srv_a could not build it, and tries again. Until it can, srv_a's visitors get main@707f7f3. Why: no network\n" +
       "Not built on srv_b yet. Until it is, srv_b's visitors get main@2fc4c41.",
     "each with what it serves and why",
   );
