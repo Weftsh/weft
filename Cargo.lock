@@ -5044,6 +5044,7 @@ dependencies = [
  "weft-contracts",
  "weft-domain",
  "weft-ports",
+ "weft-reach",
  "weft-testkit",
 ]
 

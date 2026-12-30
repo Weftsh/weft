@@ -12,6 +12,7 @@ use serde::Serialize;
 use weft_contracts::{ApiError, BlobList, BlobRemoved, ErrorCode, SignedBlob, UploadBlob};
 use weft_domain::PROJECT_VARIABLE;
 use weft_ports::{MOST_REFUSAL, Unread, copy_at_most, text_at_most};
+use weft_reach::Trust;
 
 use crate::Done;
 use crate::args::BlobsCommand;
@@ -59,13 +60,13 @@ pub(crate) fn execute(
             // Before the control plane is asked. A relative path is the shell's: from the folder the command runs in.
             let (file, size) = to_send(&folder.join(file))?;
             let signed: SignedBlob = client.post(&route(&project), &UploadBlob { path })?;
-            BlobsDone::Put(put(&project, &signed, file, size)?)
+            BlobsDone::Put(put(client.trust(), &project, &signed, file, size)?)
         }
         BlobsCommand::Get { project, path, out } => {
             let project = named(project)?;
             let signed: SignedBlob =
                 client.get(&format!("{}/url?path={}", route(&project), segment(&path)))?;
-            let mut got = get(&project, &signed, &folder.join(&out), LARGEST)?;
+            let mut got = get(client.trust(), &project, &signed, &folder.join(&out), LARGEST)?;
             got.out = Some(out.display().to_string()); // where it was written, as it was typed
             BlobsDone::Got(got)
         }
@@ -106,13 +107,13 @@ pub(crate) fn time_for(size: u64) -> Duration {
 
 /// A client for the bucket alone, for one call that moves up to `size` bytes: it carries no token, as the signed URL is
 /// all the bucket needs.
-pub(crate) fn bucket(size: u64) -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .timeout_connect(Some(ANSWERS_WITHIN))
-        .timeout_global(Some(time_for(size)))
-        .build()
-        .into()
+pub(crate) fn bucket(trust: &Trust, size: u64) -> ureq::Agent {
+    trust.agent(|config| {
+        config
+            .http_status_as_error(false)
+            .timeout_connect(Some(ANSWERS_WITHIN))
+            .timeout_global(Some(time_for(size)))
+    })
 }
 
 /// The refusal of `what`, larger than the `most` moved in one piece: by its size, where that is known.
@@ -165,9 +166,9 @@ fn to_send(from: &Path) -> Result<(File, u64), ApiError> {
     Ok((file, size))
 }
 
-fn put(project: &str, signed: &SignedBlob, file: File, size: u64) -> Result<Moved, ApiError> {
+fn put(trust: &Trust, project: &str, signed: &SignedBlob, file: File, size: u64) -> Result<Moved, ApiError> {
     let mut answer =
-        bucket(size).put(&signed.url).send(file).map_err(|error| unreachable(&signed.url, &error))?;
+        bucket(trust, size).put(&signed.url).send(file).map_err(|error| unreachable(&signed.url, &error))?;
     let status = answer.status().as_u16();
     if !(200..300).contains(&status) {
         let body = text_at_most(answer.body_mut().as_reader(), MOST_REFUSAL).unwrap_or_default();
@@ -178,9 +179,10 @@ fn put(project: &str, signed: &SignedBlob, file: File, size: u64) -> Result<Move
 }
 
 /// Fetches the file into `out`, refused when it is over `most` bytes (`LARGEST`, or fewer in a test).
-fn get(project: &str, signed: &SignedBlob, out: &Path, most: u64) -> Result<Moved, ApiError> {
+fn get(trust: &Trust, project: &str, signed: &SignedBlob, out: &Path, most: u64) -> Result<Moved, ApiError> {
     // How much there is to wait for is known once the bucket has begun to answer, which is soon whatever the size.
-    let asked = bucket(most).get(&signed.url).config().timeout_recv_response(Some(ANSWERS_WITHIN)).build();
+    let asked =
+        bucket(trust, most).get(&signed.url).config().timeout_recv_response(Some(ANSWERS_WITHIN)).build();
     let mut answer = asked.call().map_err(|error| unreachable(&signed.url, &error))?;
     let status = answer.status().as_u16();
     if status == 404 {
