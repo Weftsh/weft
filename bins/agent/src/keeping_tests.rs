@@ -2,10 +2,11 @@ use std::path::Path;
 
 use weft_domain::{BucketArea, CommitNote, ConfigKind, DeploySpec, ObjectKey};
 use weft_ports::{ObjectStore, StoreOperation};
-use weft_testkit::{TempDir, block_on};
+use weft_testkit::{TempDir, block_on, traced};
 
 use super::{Keeping, again, note, seal_anew};
 use crate::archive::Made;
+use crate::kept_file::tests::{there_and_unreadable, unreadable, warned_of};
 use crate::sealed::TeamBucket;
 use crate::sealed::tests::Sealing;
 use crate::shelf;
@@ -199,4 +200,37 @@ fn waiting_builds_are_sent_again_once_a_minute() {
     assert!(keeping.due(1_000));
     assert!(!keeping.due(60_999));
     assert!(keeping.due(61_000));
+}
+
+/// It was sent as one made from nothing known, and its note removed.
+#[test]
+fn a_waiting_build_whose_note_cannot_be_read_waits_on_and_keeps_no_other_from_being_sent() {
+    for cannot_be_read in [unreadable, there_and_unreadable] {
+        let (data, bucket) = (TempDir::new("keeping-unread"), Sealing::default());
+        built(data.path());
+        let builds = data.path().join("builds/prj_1");
+        std::fs::create_dir_all(builds.join("rev_2")).unwrap();
+        std::fs::copy(builds.join("rev_1.deploy.json"), builds.join("rev_2.deploy.json")).unwrap();
+        let made =
+            Made { commit: Some("abc123".to_owned()), note: Some(CommitNote::new("Fix the cart", "Ada")) };
+        for revision in ["rev_1", "rev_2"] {
+            super::wait(data.path(), "prj_1", revision, &made).unwrap();
+        }
+        let (note, aside) = (note(data.path(), "prj_1", "rev_1"), data.path().join("aside"));
+        std::fs::rename(&note, &aside).unwrap();
+        cannot_be_read(&note);
+
+        let (sent, events) = traced(|| again(&bucket, data.path()));
+        assert_eq!(sent, [("prj_1".to_owned(), "rev_2".to_owned())]);
+        assert!(!in_bucket(&bucket), "sent with an empty note");
+        assert!(note.is_symlink(), "its note is gone");
+        assert_eq!(warned_of(&events, &note), 1, "{events:?}");
+        // So it is neither removed to make room, nor noted anew with less than it says.
+        assert!(super::waits(data.path(), "prj_1", "rev_1"));
+        assert!(!seal_anew(&bucket, data.path(), "prj_1", "rev_1"));
+
+        std::fs::rename(&aside, &note).unwrap();
+        assert_eq!(again(&bucket, data.path()), [("prj_1".to_owned(), "rev_1".to_owned())]);
+        assert_eq!(made_in_bucket(&bucket, data.path()), made);
+    }
 }

@@ -9,6 +9,7 @@ use weft_contracts::Update;
 use weft_testkit::{TempDir, traced};
 
 use super::*;
+use crate::kept_file::tests::{there_and_unreadable, unreadable, warned_of};
 use crate::releases::tests::{Server, server};
 
 /// What an app does when the router is asked for it.
@@ -128,7 +129,7 @@ fn write_table(data: &TempDir, table: &Value) {
 }
 
 fn note(data: &TempDir) -> Option<Note> {
-    read(&path(data.path()))
+    read(&path(data.path())).unwrap()
 }
 
 /// Which projects the note there names, of revision `rev_1`.
@@ -242,7 +243,7 @@ fn a_release_it_cannot_take_leaves_the_note_of_the_one_it_runs() {
     route(&server.data, &[("shop", "rev_1")]);
     let agent = agent(&server.data, &router, &clock()).with_releases(server.releases());
     let of_this_one = Note::before(VERSION, 1, []);
-    agent.answers.replace(Some(&of_this_one));
+    agent.answers.replace(Some(&of_this_one)).unwrap();
     assert!(!agent.move_agent(&take(&server, "1.4.0")), "nothing is published");
     assert_eq!(note(&server.data), Some(of_this_one));
     // Taken, the next release has a note of its own.
@@ -273,6 +274,37 @@ fn the_note_is_gone_once_the_server_went_back() {
     assert!(agent_now().move_agent(&take(&server, "1.4.0")));
     let _ = agent_now();
     assert_eq!(note(&server.data), None);
+}
+
+/// It was taken for none, or for one of another release: written over as a release was taken, removed as the agent
+/// started or went back.
+#[test]
+fn a_note_that_cannot_be_read_is_neither_written_over_nor_removed_and_a_release_is_taken_all_the_same() {
+    for cannot_be_read in [unreadable, there_and_unreadable] {
+        let server = server();
+        route(&server.data, &[("shop", "rev_1")]);
+        let releases = server.data.path().join("releases");
+        std::fs::create_dir_all(&releases).unwrap();
+        let note = releases.join("answered");
+        cannot_be_read(&note);
+        let router = both(FINE, FINE);
+
+        let start = || agent(&server.data, &router, &clock()).with_releases(server.releases());
+        let (agent, events) = traced(start);
+        assert!(note.is_symlink(), "removed as the agent started");
+        assert_eq!(warned_of(&events, &note), 1, "{events:?}");
+
+        assert!(!agent.move_agent(&take(&server, "1.4.0")), "nothing is published");
+        assert!(note.is_symlink(), "gone after a release that was not taken");
+        agent.answers.called_in(1);
+        agent.look_at_answers(&NOT_STOPPING);
+        assert_eq!(agent.client.hello().apps_silent, None);
+        server.publish("1.4.0");
+        assert!(agent.move_agent(&take(&server, "1.4.0")), "the release is taken");
+        assert!(note.is_symlink(), "written over as a release was taken");
+        assert!(agent.move_agent(&Update::GoBack));
+        assert!(note.is_symlink(), "removed as the server went back");
+    }
 }
 
 #[path = "after_release_looks_tests.rs"]

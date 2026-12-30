@@ -15,7 +15,7 @@ pub(crate) fn read_if_there(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use weft_testkit::TempDir;
+    use weft_testkit::{TempDir, TracedEvent};
 
     use super::*;
 
@@ -23,6 +23,21 @@ pub(crate) mod tests {
     pub(crate) fn unreadable(path: &Path) {
         let _ = std::fs::remove_file(path);
         std::os::unix::fs::symlink(path, path).unwrap();
+    }
+
+    /// The same, of a file that is there for whoever asks only that (`stat`).
+    pub(crate) fn there_and_unreadable(path: &Path) {
+        let _ = std::fs::remove_file(path);
+        std::os::unix::fs::symlink("/proc/self/mem", path).unwrap();
+    }
+
+    /// The warnings of `events` that the file at `path` cannot be read, each with why.
+    pub(crate) fn warned_of(events: &[TracedEvent], path: &Path) -> usize {
+        let field = |event: &TracedEvent, name: &str| event.fields.get(name).cloned().unwrap_or_default();
+        let of = events
+            .iter()
+            .filter(|event| event.level == "WARN" && field(event, "path") == path.to_string_lossy());
+        of.filter(|event| field(event, "error").contains("os error")).count()
     }
 
     #[test]
@@ -34,5 +49,7 @@ pub(crate) mod tests {
         assert_eq!(read_if_there(&path).unwrap().as_deref(), Some(b"what happened".as_slice()));
         unreadable(&path);
         assert!(read_if_there(&path).is_err());
+        there_and_unreadable(&path);
+        assert!(path.is_file() && read_if_there(&path).is_err());
     }
 }
