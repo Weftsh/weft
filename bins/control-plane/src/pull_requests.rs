@@ -10,7 +10,7 @@ use std::sync::{Arc, Once};
 
 use weft_application::{PreviewComments, PreviewNote};
 use weft_contracts::url_of;
-use weft_domain::{KeptComment, Project, ProjectId, RepoRef, RepoToken, Revision, TeamId};
+use weft_domain::{KeptComment, Project, ProjectId, RepoRef, RepoToken, Revision, RevisionStatus, TeamId};
 use weft_ports::{PullRequestError, PullRequests};
 
 use crate::state::{AppState, Stores};
@@ -81,8 +81,17 @@ impl OperatorsToken {
     }
 }
 
+/// What a branch's comment goes by (`kept` in `specs/tla/PreviewComment.tla`).
+#[derive(PartialEq, Eq)]
+struct Stands {
+    /// The branch's newest deployment.
+    latest: Option<Revision>,
+    /// Where that one was skipped, the one before it that answers for the branch still: no other comment speaks of it.
+    before: Option<Revision>,
+}
+
 impl<S: Stores> AppState<S> {
-    /// Brings the comment on `branch`'s open pull requests up to date with its newest deployment, on the side.
+    /// Brings the comment on `branch`'s open pull requests up to date with its deployments, on the side.
     /// Nothing happens when no code host was given.
     pub(crate) fn tell_pull_requests(&self, project: &ProjectId, branch: &str) {
         if self.pull_requests.is_none() && self.app_pull_requests.is_none() {
@@ -173,35 +182,40 @@ impl<S: Stores> AppState<S> {
         })
     }
 
-    /// Writes the comment, and again for as long as the deployment has changed meanwhile: nothing orders those who write
+    /// Writes the comment, and again for as long as what it goes by has changed meanwhile: nothing orders those who write
     /// it, in this control plane or another, and GitHub may take the older words last. Whoever writes last sees that
     /// they are old, so there is no number of times at which it stops (`specs/tla/PreviewComment.tla`).
     async fn update_comment(&self, held: Held, project: &Project, branch: &str) -> Result<(), String> {
         // A private project's preview has no public address to link to (decision 0167).
         let url = (!project.access.private).then(|| url_of(project, branch, false, &self.domains));
-        let mut latest = self.newest_of(&project.id, branch).await?;
+        let mut stands = self.stands(&project.id, branch).await?;
         loop {
             let note = PreviewNote {
                 id: &project.id,
                 project: &project.name,
                 branch,
                 url: url.as_deref(),
-                latest: latest.as_ref(),
+                latest: stands.latest.as_ref(),
+                before: stands.before.as_ref(),
             };
             let told = PreviewComments { pull_requests: &held }.tell(&project.repo, &note).await;
             // Also when it failed: what GitHub did not answer it may have written all the same.
-            let now = self.newest_of(&project.id, branch).await?;
-            if now == latest {
+            let now = self.stands(&project.id, branch).await?;
+            if now == stands {
                 return told.map(|_| ()).map_err(|e| e.to_string());
             }
-            latest = now;
+            stands = now;
         }
     }
 
-    /// The newest deployment of `branch`, which its pull request's comment speaks of.
-    async fn newest_of(&self, project: &ProjectId, branch: &str) -> Result<Option<Revision>, String> {
+    /// What the comment of `branch` goes by, all of it in one read.
+    async fn stands(&self, project: &ProjectId, branch: &str) -> Result<Stands, String> {
         let list = self.deployments().list(project).await.map_err(|e| e.to_string())?;
-        Ok(list.revisions.into_iter().find(|r| r.branch == branch && r.promoted_from.is_none()))
+        let mut own = list.revisions.into_iter().filter(|r| r.branch == branch && r.promoted_from.is_none());
+        let latest = own.next();
+        let skipped = latest.as_ref().is_some_and(|r| r.status == RevisionStatus::Skipped);
+        let before = if skipped { own.find(Revision::answers_for_its_branch) } else { None };
+        Ok(Stands { latest, before })
     }
 }
 

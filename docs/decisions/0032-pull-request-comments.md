@@ -63,3 +63,16 @@ the other's comment on a repository both build.
   comment to a pull request it brings up to date. This release then edits the first it finds, and the other stays as it
   was last written until someone deletes it. Taken as it is: it is one stale comment on a pull request open across the
   change, and looking for more to delete would ask GitHub to remove what a person may have quoted.
+
+## Changed 30 December 2026: an address is given only where something answers
+
+A push that the project's rules skip (decision 0068) was told beside the preview's address, also on a branch where nothing
+was ever deployed (#2512).
+
+- **Newest skipped, nothing before it answers** (`Revision::answers_for_its_branch`): the comment says that it was skipped
+  and why, and that there is no preview. No address, nobody who may open it, no screenshot; a private project's address in
+  its networks goes the same way.
+- **Newest skipped, an earlier one answers**: the address stays, and the comment names the deployment it leads to.
+- A first build that waits, is under way or failed is told with its address as before: it is where the preview will be.
+- Both are read in one look and compared together when the comment has been written, so an earlier one removed meanwhile
+  does not leave its address behind (`specs/tla/PreviewComment.tla`).
