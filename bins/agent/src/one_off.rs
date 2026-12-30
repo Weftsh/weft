@@ -21,6 +21,7 @@ use weft_ports::{CommandRunner, CommandSpec};
 use crate::Agent;
 use crate::apps::build_logs::BuildLogs;
 use crate::apps::{Apps, AsTheApp};
+use crate::kept_file::read_if_there;
 use crate::work::Worked;
 
 /// What a one-off command needs of the agent: a run's job, or a cron's command on a thread of its own
@@ -145,15 +146,17 @@ impl OneOff {
         let env = &env;
         let builds = self.data_dir.join("builds").join(project);
         let build = builds.join(revision);
+        let kept = builds.join(format!("{revision}.deploy.json"));
+        let held = read_if_there(&kept).map_err(|error| {
+            format!("this server cannot read {}, which says how the app runs: {error}", kept.display())
+        })?;
         // Without its spec it is only what is left of one, as where the agent stopped while it deleted it.
-        if !build.is_dir() || !crate::unbuilt::has_build(&self.data_dir, project, revision) {
+        let Some(held) = held.filter(|_| build.is_dir()) else {
             return Err(format!(
                 "this server no longer has the build of {revision}: run the command against a newer deployment"
             ));
-        }
-        let spec: Option<DeploySpec> = std::fs::read(builds.join(format!("{revision}.deploy.json")))
-            .ok()
-            .and_then(|json| serde_json::from_slice(&json).ok());
+        };
+        let spec: Option<DeploySpec> = serde_json::from_slice(&held).ok();
         let root = spec.as_ref().map(DeploySpec::root).transpose().map_err(|e| e.to_string())?.flatten();
         let image = spec.as_ref().and_then(|spec| spec.image.as_ref());
         // The image's own `sh` runs the command, as `docker run --entrypoint sh` would: one with none cannot.
