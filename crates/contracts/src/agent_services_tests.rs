@@ -164,3 +164,22 @@ fn a_table_names_a_service_who_may_call_it_and_from_where() {
     let named = table.services.unwrap();
     assert_eq!(named.services[0].links[0].environment, RouteEnvironment::Production);
 }
+
+#[test]
+fn a_table_has_room_for_a_services_address_and_one_from_before_has_none() {
+    let before = r#"{"services":[{"id":"svc_1","name":"shop-db","port":5432,"server":"srv_a"}]}"#;
+    assert_eq!(unchanged::<RoutedServices>(before).services[0].address, None);
+    let mut address = json!({
+        "host": "agents-k3vq9x2m.weft.cx", "sign_in_name": "opencode", "query_parameter": "auth_token",
+        "digest": "0f", "published": ["203.0.113.7", "2001:db8::7"],
+    });
+    let service = |address: &Value| json!({ "id": "svc_1", "name": "agents", "port": 4096, "server": "srv_a", "address": address });
+    let named: RoutedService = read(service(&address));
+    assert_eq!(serde_json::to_value(&named).unwrap(), service(&address));
+    // A program that takes no query parameter, at a name not published yet.
+    for absent in ["query_parameter", "published"] {
+        address.as_object_mut().unwrap().remove(absent);
+    }
+    let named: RoutedService = read(service(&address));
+    assert_eq!(serde_json::to_value(&named).unwrap(), service(&address));
+}

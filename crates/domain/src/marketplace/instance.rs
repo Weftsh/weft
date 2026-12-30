@@ -6,6 +6,7 @@ use std::fmt;
 use crate::Timestamp;
 use crate::env::EnvTarget;
 use crate::ids::{ProjectId, ServerId, ServiceId, TeamId};
+use crate::names::service_scope;
 use crate::network::INTERNAL_SUFFIX;
 
 use super::name::MarketplaceName;
@@ -100,6 +101,7 @@ pub struct ListedService {
     pub template: TemplateId,
     pub status: ServiceStatus,
     pub server: Option<ServerId>,
+    pub image: Option<String>,
     pub port: Option<u16>,
     pub links: BTreeSet<MarketplaceLink>,
     pub detail: Option<String>,
@@ -107,9 +109,16 @@ pub struct ListedService {
 
 impl From<MarketplaceService> for ListedService {
     fn from(service: MarketplaceService) -> Self {
-        let MarketplaceService { id, name, template, status, server, port, links, detail, .. } = service;
-        Self { id, name, template, status, server, port, links, detail }
+        let MarketplaceService { id, name, template, status, server, image, port, links, detail, .. } =
+            service;
+        Self { id, name, template, status, server, image, port, links, detail }
     }
+}
+
+/// Where people reach a service whose template has a door: `<service>-<scope>.<platform domain>`, its scope made from
+/// its id as a project's is from its own (decision 0195).
+pub fn service_host(name: &MarketplaceName, id: &ServiceId, platform_domain: &str) -> String {
+    format!("{name}-{}.{platform_domain}", service_scope(id))
 }
 
 impl MarketplaceService {

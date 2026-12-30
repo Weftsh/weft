@@ -19,6 +19,7 @@ fn service(id: &str, port: u16) -> RoutedService {
         port,
         server: "srv_1".to_owned(),
         links: vec![ServiceLink { project: "prj_1".to_owned(), environment: PRODUCTION }],
+        address: None,
     }
 }
 

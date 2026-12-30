@@ -62,6 +62,7 @@ fn no_port_an_app_reaches_a_service_on_is_a_services_own() {
             port: 5432,
             server: "srv_1".to_owned(),
             links: Vec::new(),
+            address: None,
         };
         let linked: Vec<RoutedService> = (0..MANY).map(link).collect();
         let app = App { project: "prj_1", revision: "rev_1", environment: RouteEnvironment::Production };
