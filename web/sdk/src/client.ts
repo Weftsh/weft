@@ -23,17 +23,23 @@ import type { Outputs } from "./types.ts";
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
+  /** Whether it says that there is a demo to look around, as `auth.whoami` tells somebody signed out (decision 2439). */
+  readonly offersDemo: boolean;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, offersDemo = false) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
+    this.offersDemo = offersDemo;
   }
 }
 
 /** The header in which an answer names the team it was made for (decision 0259). */
 const TEAM_HEADER = "x-weft-team";
+
+/** The header in which a refusal says that there is a demo. */
+const DEMO_HEADER = "x-weft-demo";
 
 /** The code of the `ApiError` a call throws when its `Watch` would not have the answer. */
 export const DROPPED = "dropped";
@@ -138,12 +144,12 @@ export function request<Id extends SessionOperationId>(id: Id, inputs: Inputs[Id
  * What a refused call throws: what the API said, or words with the status when the answer gives no reason. A gateway in
  * front of a control plane that is restarting answers for it with a bare page, and HTTP/2 has no status text to show.
  */
-function refusalOf(status: number, answer: unknown): ApiError {
+function refusalOf({ status, answer, offersDemo }: Refused): ApiError {
   const refusal = (answer ?? {}) as { code?: string; message?: string };
   const unsaid = TRANSIENT_GET_STATUSES.has(status)
     ? `the control plane did not answer (${status}): try again in a moment`
     : `refused with ${status}, and no reason given`;
-  return new ApiError(status, refusal.code ?? "internal", refusal.message || unsaid);
+  return new ApiError(status, refusal.code ?? "internal", refusal.message || unsaid, offersDemo);
 }
 
 function parseBody(text: string): unknown {
@@ -187,9 +193,14 @@ function unanswered(error: unknown, signal: AbortSignal | undefined): unknown {
   return new ApiError(0, "unreachable", "the control plane could not be reached: check your connection and try again");
 }
 
-type Once =
-  | { readonly ok: true; readonly answer: unknown }
-  | { readonly ok: false; readonly status: number; readonly answer: unknown };
+interface Refused {
+  readonly ok: false;
+  readonly status: number;
+  readonly answer: unknown;
+  readonly offersDemo: boolean;
+}
+
+type Once = { readonly ok: true; readonly answer: unknown } | Refused;
 
 async function once(url: string, init: RequestInit, uses: ReturnType<Watch> | undefined): Promise<Once> {
   const response = await fetch(url, init);
@@ -200,7 +211,7 @@ async function once(url: string, init: RequestInit, uses: ReturnType<Watch> | un
   if (uses && !uses({ status, team: headers.get(TEAM_HEADER) ?? undefined, body })) {
     throw new ApiError(0, DROPPED, "you act for another team, or signed in again, since this was asked");
   }
-  return ok ? { ok, answer: await came } : { ok, status, answer: body };
+  return ok ? { ok, answer: await came } : { ok, status, answer: body, offersDemo: headers.has(DEMO_HEADER) };
 }
 
 /** One GET try, then the next after backoff when the answer was a transient blip. */
@@ -217,7 +228,7 @@ async function getWithRetries(
       await sleep(GET_BACKOFF_MS[attempt] ?? GET_BACKOFF_MS[GET_BACKOFF_MS.length - 1]!);
       return getWithRetries(ask, sleep, signal, attempt + 1);
     }
-    throw refusalOf(result.status, result.answer);
+    throw refusalOf(result);
   } catch (error) {
     if (error instanceof ApiError) throw error;
     if (!isTransientNetworkError(error, signal) || attempt + 1 >= GET_TRIES) throw error;
@@ -249,7 +260,7 @@ export async function call<Id extends SessionOperationId>(
       answer = await getWithRetries(ask, sleep, options.signal, 0);
     } else {
       const result = await ask();
-      if (!result.ok) throw refusalOf(result.status, result.answer);
+      if (!result.ok) throw refusalOf(result);
       answer = result.answer;
     }
   } catch (error) {

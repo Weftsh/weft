@@ -526,7 +526,8 @@ key's project. The e2e stack runs it against a stand-in with `WEFT_E2E_WEB_RISK=
 (`tools/e2e/webrisk.mjs`).
 
 `WEFT_DEMO=1` gives the control plane a demo team beside the real ones (decision 2431): made-up sample data in Weft's own
-code, which anyone may look at without signing in, and in which nothing can be changed. It reads no team's data and
+code, which anyone may look at without signing in, and in which nothing can be changed. The sign-in page then leads to it
+("Look around the demo", decision 2439). It reads no team's data and
 writes none. The control plane says as it starts that the demo is on. Each visitor's address may ask it 300 times a
 minute, so behind a proxy name that one (`WEFT_TRUSTED_PROXIES`), or all visitors share those. Unset, `0` or `false`,
 there is no demo; any other value than `1` or `true` stops the control plane as it starts, naming the setting.

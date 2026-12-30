@@ -173,6 +173,8 @@ export default defineConfig({
         WEFT_PUBLIC_URL: process.env.WEFT_TEST_URL,
         ...signIn,
         ...app,
+        // The other control plane has none: its sign-in page says nothing of one.
+        WEFT_DEMO: "1",
         WEFT_GITHUB_APP_SLUG: "weft-test",
         WEFT_GITHUB_WEBHOOK_SECRET: process.env.WEFT_TEST_GITHUB_WEBHOOK,
         WEFT_HETZNER_API_URL: hetzner,

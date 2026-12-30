@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { allowStep } from "./agent.ts";
+import { allowStep } from "./agent-tools.ts";
 
 test("lets an agent's step run when no person need make it", () => {
   assert.equal(allowStep({}), true);

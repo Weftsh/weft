@@ -11,7 +11,7 @@ import { noSideways, picture, staysAsThePictureComes } from "./onboarding.ts";
 const { When, Then } = createBdd(test);
 
 /** The page of this run's control plane, at `host`. For the whole context, so what a step routes in the page is first. */
-async function answeredAt(page: Page, host: string): Promise<string> {
+export async function answeredAt(page: Page, host: string): Promise<string> {
   const at = `https://${host}`;
   await page.context().route(`${at}/**`, async (route) => {
     const response = await route.fetch({ url: route.request().url().replace(at, HERE) });

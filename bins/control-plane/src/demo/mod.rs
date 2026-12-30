@@ -9,6 +9,7 @@ use axum::extract::{MatchedPath, Request};
 use axum::http::header::{HeaderValue, RETRY_AFTER};
 use axum::response::{IntoResponse, Response};
 use weft_contracts::{ErrorCode, Operation, demo, operation_at};
+use weft_ports::Tokens;
 
 use crate::config::Config;
 use crate::http::Failure;
@@ -36,6 +37,18 @@ pub(crate) fn turned_on(config: &Config) -> bool {
 /// Whether a browser with `session` for its sign-in is in the demo.
 pub(crate) fn is_the_demos(session: &str) -> bool {
     session.starts_with(SESSION)
+}
+
+/// The session of a browser that comes to look around: new each time, as each sign-in has a mark of its own (decision
+/// 0259).
+pub(crate) fn session(tokens: &dyn Tokens) -> String {
+    format!("{SESSION}{}", tokens.issue())
+}
+
+/// The mark of a sign-in whose session is `session`: the demo's says that it is, so a page knows before anything has
+/// answered, and asks for nothing the demo would refuse.
+pub(crate) fn mark(session: &str, digest: String) -> String {
+    if is_the_demos(session) { format!("{SESSION}{digest}") } else { digest }
 }
 
 /// What the demo answers to `request`: a sample where the contract lists the operation, and a refusal to every other.

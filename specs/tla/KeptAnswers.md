@@ -41,6 +41,7 @@ What the control plane has to keep (decision 0259; held by `bins/control-plane/s
 2. Signing out clears the mark, and so does the answer that the session is over (`SignOut`, `Refused`). That answer may
    come late and clear the mark of somebody who signed in since: they lose what is kept, and are drawn nothing that was
    kept of anybody else's.
+   The demo (decision 2439) is one more sign-in here: its link sets a new mark, and leaving it clears that.
 3. Nothing but a sign-in sets a mark. `KeptAnswersMC.must-fail-mended.cfg` has an answer set one that is missing: it
    comes after its person signed out, their mark is back, and the browser draws their answers. A browser without a
    mark keeps nothing, and draws nothing that was kept, until its next sign-in, which is 12 hours away at most. The

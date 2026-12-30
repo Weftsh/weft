@@ -12,6 +12,7 @@ import { call, type FullMetrics, readLink } from "@weft/sdk";
 import { useEffect, useState } from "react";
 
 import { asApiError, mends } from "./api-error.ts";
+import { inDemo } from "./demo.ts";
 import { forMinutes, routersSlow, together, whyMissing } from "./full-metrics.ts";
 import { CONTROL_PLANE_SLOW, SLOW_MS, type Unanswered } from "./old-answer.tsx";
 import { named } from "./use-operation.ts";
@@ -56,7 +57,7 @@ function after(
   return silent ? { ...read, again } : read;
 }
 
-/** The last `minutes` of `name`, as its servers keep them. */
+/** The last `minutes` of `name`, as its servers keep them. The demo has none to ask, and none is asked for. */
 export function useFullMetrics(name: string, minutes: number): ServersRead {
   const [state, setState] = useState<ServersRead>({ missing: [] });
   useEffect(() => {
@@ -64,6 +65,7 @@ export function useFullMetrics(name: string, minutes: number): ServersRead {
     let next: ReturnType<typeof setTimeout> | undefined;
     let late: ReturnType<typeof setTimeout> | undefined;
     setState({ missing: [] });
+    if (inDemo()) return;
     /** Says what is slow once `SLOW_MS` have passed from now, when it is asked; until then what was said stays. */
     function waitFor(what: () => string) {
       clearTimeout(late);

@@ -102,6 +102,8 @@ export async function staysAsThePictureComes(page: Page, at: string): Promise<vo
     await page.goto(at, { waitUntil: "commit" });
     await expect(page.getByRole("link", { name: "Continue with GitHub" })).toBeVisible();
     await expect(picture(page)).toHaveCount(0);
+    // Only at the hosted Weft has the line on the demo its room before it is known that there is one.
+    if (at === "/") await expect(page.getByRole("link", { name: "Look around the demo" })).toBeVisible();
     const before = await places();
     bring();
     await expect(picture(page)).toBeVisible();

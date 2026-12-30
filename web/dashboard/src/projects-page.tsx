@@ -185,9 +185,9 @@ function Projects({ me }: { me: WhoAmI | undefined }) {
 
   const state = firstRunOf(servers.last?.data, data ?? []);
   // Which card is due is the projects' to say, and `me`'s, as each person puts a card away for themselves. The servers
-  // only say which step of the first is next.
-  const guided = data && me && !skipped && showFirstRun(state, me, browserStorage());
-  const worthNext = data && me && showWorthNext(state, me, browserStorage());
+  // only say which step of the first is next. In the demo neither is: they need a person.
+  const guided = data && me && !me.demo && !skipped && showFirstRun(state, me, browserStorage());
+  const worthNext = data && me && !me.demo && showWorthNext(state, me, browserStorage());
   // Open New project by itself only once a server exists and there is still no project — never before a server.
   const mayOpen = Boolean(data && me) && !state.hasProject && !guided;
   const formThere = useCodeOf(NewProject, mayOpen);
