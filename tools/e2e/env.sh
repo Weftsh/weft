@@ -1,5 +1,7 @@
 E=${WEFT_E2E:-/tmp/weft-e2e}
 W=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/target/${WEFT_E2E_PROFILE:-debug}/weft
+# The machine's own cloud keys, a cloud session's made-up ones too: `weft` takes them over a secret piped in (decision 0046).
+unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
 export WEFT_TOKEN=$(cat $E/token) WEFT_API_URL=http://127.0.0.1:4700
 HOST_FROM_JSON=$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/host_from_json.py
 # The address of the project that a host without its scope names (decision 0195), or $1 as it is when it names none.

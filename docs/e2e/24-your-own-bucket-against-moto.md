@@ -17,8 +17,7 @@ exist"; `--endpoint s3.amazonaws.com` exits 3 with "is not an S3 endpoint" and a
 pipe it in (never on the command line)"; `echo x | $W storage connect ... --prefix apps/weft` connects
 `hand-weft/apps/weft/`. `$W storage disconnect` says what is in the bucket stays there; again, it exits 5, "no
 bucket is connected". Restarted without the switch, `--endpoint http://127.0.0.1:5056` and
-`--endpoint http://169.254.169.254` both exit 3: "the endpoint is not at a public address". The sandbox's shell
-has an `AWS_SECRET_ACCESS_KEY` of its own, so "no secret" has to be run with `env -u`.
+`--endpoint http://169.254.169.254` both exit 3: "the endpoint is not at a public address".
 
 `$W storage policy --bucket hand-weft` prints the IAM policy (put, get and delete on `hand-weft/weft/*`, listing only
 under `weft/`) and what to make on R2, Spaces and B2; `--prefix ""` drops the listing's condition; a bucket name with a
