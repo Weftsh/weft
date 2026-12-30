@@ -1,3 +1,4 @@
+@browser
 Feature: Looking around the demo
   Where the operator turned the demo on (decision 2431), somebody without an account presses "Look around the demo" on
   the sign-in page and walks through the dashboard. Every page says that it is sample data, and "Continue with GitHub" is
