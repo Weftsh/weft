@@ -5,6 +5,38 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 
 ## Unreleased
 
+## 0.1.39 (2026-12-30)
+
+### Servers
+
+- **Shut out whoever guesses SSH passwords.** Five failed SSH sign-ins from one address within ten minutes shut it out of
+  SSH, and of nothing else, for ten minutes. An address somebody signed in from in the last seven days is never shut out.
+  On a server Weft made this is on by itself. On a server you connected, run `sudo weft-ssh-guard on`; `off` ends it and
+  every block, and `status` says which it is and how many addresses are shut out. The command comes to your servers with
+  this release, with nothing to install (#2222, #2274).
+- A server behind a proxy that shows its own certificate for every address comes online once `SSL_CERT_FILE` in
+  `/etc/weft/agent.env` names that proxy's authority (#2220).
+- Making or removing a server in your cloud account no longer fails with "Connection reset by peer" because the provider
+  was just closing an idle connection (#2238).
+
+### Deploys and connections
+
+- A build, a deploy, a backup or a cache no longer fails with "Connection reset by peer" because your bucket, or a place
+  build tools are downloaded from, was just closing an idle connection (#2278).
+- The same holds for signing in with GitHub, paying for the plan, comments on pull requests, DNS records and imports from
+  Vercel (#2250), and for webhooks, uptime checks, remote images and certificate orders (#2254).
+
+### Marketplace
+
+No service can be installed yet. These are ready for when one can:
+
+- `weft marketplace list` and `weft marketplace show` name the server a service runs on and, while that server is offline,
+  say since when nothing is known of the service (#2286).
+- `weft servers remove` and `weft servers destroy` leave a server with a service on it alone, and say which service it is
+  and how to take its data to another server (#2287).
+- `weft marketplace delete` leaves a service that cannot be backed up alone and says what would be lost.
+  `--without-backup` deletes it all the same (#2272).
+
 ## 0.1.38 (2026-12-29)
 
 ### Servers
