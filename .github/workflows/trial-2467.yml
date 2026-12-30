@@ -1,0 +1,30 @@
+name: Trial 2467
+on:
+  push:
+    branches: [claude/trial-2467-delegated]
+permissions:
+  contents: read
+jobs:
+  delegated:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - run: |
+          set -eu
+          build() { cargo test -p weft-adapter-buildah --no-run --message-format=json | jq -r 'select(.executable != null) | .executable' | tail -1 | xargs -I{} cp {} "/tmp/$1"; }
+          build capped
+          sed -i '/("cpu.max", |caps|/d; s/LIMITS: \[Limit; 5\]/LIMITS: [Limit; 4]/' crates/adapters/buildah/src/capped_cgroup.rs
+          git diff --stat; build uncapped
+      - run: |
+          cat > /tmp/in.sh <<'S'
+          unit=/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup); unit=${unit%/*}
+          echo "+cpu +memory +pids" > "$unit/cgroup.subtree_control" || exit 9
+          "$1" --nocapture delegated_cgroup_caps every_wrapped; code=$?
+          echo "left: $(ls -d "$unit"/weft-buildah-capped-* 2>/dev/null)"; pgrep -fa 'while true; do :' | grep -v pgrep
+          exit $code
+          S
+          systemctl --version | head -1
+          for which in capped uncapped; do
+            sudo systemd-run --quiet --wait --pipe --uid="$(id -u)" -p "Delegate=cpu memory pids" -p DelegateSubgroup=agent -p WorkingDirectory="$PWD/crates/adapters/buildah" bash /tmp/in.sh "/tmp/$which" && echo "== $which exit 0" || echo "== $which exit $?"
+          done
