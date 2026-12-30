@@ -88,11 +88,8 @@ impl World {
             uptime_recovery_alerts: true,
             downtime_alert_delay_seconds: None,
             pause_alerts_during_deploy: None,
-            imported_from: None,
-            stopped: None,
-            stops: 0,
-            build: Default::default(),
             created_at: self.clock.now(),
+            ..weft_testkit::project_store::project(name, "team_a", name)
         };
         block_on(self.projects.create(project)).unwrap();
         let placement = Placement {

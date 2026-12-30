@@ -1,8 +1,7 @@
 use sqlx::postgres::PgRow;
-use weft_domain::FirewallChange;
 use weft_domain::{
-    FreezeAfter, FreezePolicy, MemoryFigure, MemoryFigures, Project, ProjectId, ProjectSlug, RepoRef,
-    RevisionId, RootDirectory, ServerId, TeamId,
+    DeployPaths, FirewallChange, FreezeAfter, FreezePolicy, MemoryFigure, MemoryFigures, Project, ProjectId,
+    ProjectSlug, RepoRef, RevisionId, RootDirectory, ServerId, TeamId,
 };
 use weft_ports::{FirewallChanged, ProjectStore, ProjectStoreError, Settings};
 
@@ -18,7 +17,8 @@ macro_rules! project_columns {
          rate_limit_seconds, production_branch, branch_previews_enabled, auto_deploy, worker_only, \
          uptime_alerts_enabled, uptime_recovery_alerts, downtime_alert_delay_seconds, \
          pause_alerts_during_deploy, build_settings, private, imported_from, \
-         memory_production_mb, memory_previews_mb, stops, stopped_at, stopped_by, stop_starts_with, stop_waits"
+         memory_production_mb, memory_previews_mb, stops, stopped_at, stopped_by, stop_starts_with, stop_waits, \
+         deploy_paths"
     };
 }
 pub(crate) use project_columns;
@@ -61,6 +61,7 @@ pub(crate) fn project<R: Columns>(row: &R) -> Result<Project, ProjectStoreError>
         production_branch: text("production_branch")?,
         branch_previews_enabled: flag("branch_previews_enabled")?,
         auto_deploy: flag("auto_deploy")?,
+        deploy_paths: crate::project_deploy_paths::kept(row),
         worker_only: flag("worker_only")?,
         uptime_alerts_enabled: flag("uptime_alerts_enabled")?,
         uptime_recovery_alerts: flag("uptime_recovery_alerts")?,
@@ -99,9 +100,9 @@ impl ProjectStore for PgStores {
              auto_deploy, worker_only, uptime_alerts_enabled, uptime_recovery_alerts, \
              downtime_alert_delay_seconds, pause_alerts_during_deploy, build_settings, private, \
              imported_from, memory_production_mb, memory_previews_mb, stops, stopped_at, stopped_by, \
-             stop_starts_with, stop_waits) \
+             stop_starts_with, stop_waits, deploy_paths) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, \
-             $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31)",
+             $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32)",
         )
         .bind(project.id.as_str())
         .bind(project.team.as_str())
@@ -134,6 +135,7 @@ impl ProjectStore for PgStores {
         .bind(stop.map(|stop| stop.by.as_str()))
         .bind(stop.and_then(|stop| stop.starts_with.as_ref()).map(RevisionId::as_str))
         .bind(stop.map_or_else(Vec::new, |stop| stop.waits.iter().map(ServerId::as_str).collect()))
+        .bind(project.deploy_paths.paths())
         .execute(&mut *tx)
         .await;
         match inserted {
@@ -251,6 +253,10 @@ impl ProjectStore for PgStores {
             .await
             .map_err(unavailable)?;
         Ok(updated.rows_affected() > 0)
+    }
+
+    async fn set_deploy_paths(&self, id: &ProjectId, paths: &DeployPaths) -> Result<bool, ProjectStoreError> {
+        crate::project_deploy_paths::set(self, id, paths).await
     }
 
     async fn set_worker_only(&self, project: &ProjectId, enabled: bool) -> Result<bool, ProjectStoreError> {
