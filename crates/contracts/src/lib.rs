@@ -210,8 +210,9 @@ pub use jobs::{EnqueueJob, JobList, JobView, LastDeliveryView};
 pub use logs::{ACCESS_LOG_DIR, ACCESS_PROCESS, AgentLogLine, LogBatch, LogLineView, LogView, SentLine};
 pub use marketplace::{
     DeleteMarketplaceService, LinkMarketplaceService, MarketplaceBackupConfigBody, MarketplaceBackupView,
-    MarketplaceCatalogItem, MarketplaceLetGo, MarketplaceRewired, MarketplaceServiceDeleted,
-    MarketplaceServiceView, ProvisionMarketplaceService, RestoreMarketplaceService, UnlinkMarketplaceService,
+    MarketplaceCatalogItem, MarketplaceLastBackup, MarketplaceLetGo, MarketplaceRewired,
+    MarketplaceServiceDeleted, MarketplaceServiceView, ProvisionMarketplaceService,
+    RestoreMarketplaceService, UnlinkMarketplaceService,
 };
 pub use members::{AddMember, MemberAdded, MemberList, MemberRemoved, MemberView, TEAM_HEADER, WhoAmI};
 pub use metrics::{AgentMinute, FullestView, MetricBatch, MetricsView, MinuteView, RouterMinute};

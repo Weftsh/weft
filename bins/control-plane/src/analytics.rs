@@ -81,6 +81,11 @@ pub(crate) struct DryRun;
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct NothingThere;
 
+/// Marks the answer to a request that has only begun what its operation is named for, with what it did: the log would say
+/// "deleted shop-db" of a service that is still there, and may stay.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct OnlyBegan(pub(crate) &'static str);
+
 /// What a removal answers: every one whose answer says whether there was anything to remove goes through here
 /// (`removal-unmarked`, the Rust rule pack's).
 pub(crate) fn removal(there: bool, answer: impl serde::Serialize) -> Response {
@@ -149,7 +154,11 @@ pub(crate) async fn capture_operations<S: Stores>(
             Some(NothingThere) => Some("nothing there, not done"),
             None => None,
         };
-        audit::write(&state, &asked, Done::Change { not, also: also.unwrap_or_default() }).await;
+        let done = match response.extensions().get::<OnlyBegan>() {
+            Some(OnlyBegan(what)) => Done::Begun(what),
+            None => Done::Change { not, also: also.unwrap_or_default() },
+        };
+        audit::write(&state, &asked, done).await;
     }
     response
 }

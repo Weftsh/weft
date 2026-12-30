@@ -206,7 +206,8 @@ marketplace.backup | people | 201, then 409 | 404 | {"service":"acme-db"}
 ... acme-db is backed up
 marketplace.backups | people | 200 | 404 | {"service":"acme-db"}
 marketplace.backup_config | people | 200 | 404 | {"service":"acme-db","endpoint":"https://s3.example","region":"auto","bucket":"new-files","access_key":"AKIANEW","secret":"new-bucket-secret"}
-marketplace.delete | people | 200 deleted=true, then 200 deleted=false | 200 deleted=false | {"service":"acme-db"}
+marketplace.delete | people | 202 | 200 deleted=false | {"service":"acme-db"}
+marketplace.delete | people | 200 deleted=true, then 200 deleted=false | 200 deleted=false | {"service":"acme-db","without_backup":true}
 
 # Servers, the clouds Weft makes them in, and the address they share
 clouds.list | people | 200 | own 200 | {}

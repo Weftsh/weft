@@ -14,6 +14,8 @@ use weft_testkit::traced_through;
 use super::super::router;
 use super::super::tests::{AGENT_TOKEN, State, authed, call, state};
 
+#[path = "agent_services_last_backup_tests.rs"]
+mod last_backup;
 #[path = "agent_services_work_tests.rs"]
 mod work;
 

@@ -1,15 +1,15 @@
 use std::time::Duration;
 
 use weft_domain::marketplace::{
-    BackupKey, BackupRecord, BackupState, Deletion, Dump, MarketplaceBackupConfig, MarketplaceName,
-    MarketplaceService, NewWork, ServiceChange, ServiceStatus, Sha256Hex, WORK_LASTS, WorkEnd,
+    BackupKey, BackupRecord, BackupState, Dump, MarketplaceBackupConfig, MarketplaceName, MarketplaceService,
+    NewWork, ServiceStatus, Sha256Hex, WORK_LASTS, WorkEnd,
 };
 use weft_domain::{BackupId, ServerId, ServiceWorkId, TeamId};
 use weft_ports::{Clock, MarketplaceStore};
 use weft_testkit::block_on;
 
 use super::super::{BackupBucket, ConfigureBackup, GivenBucket, MarketplaceError, WorkToRun};
-use super::{World, team};
+use super::{AT_ONCE, World, team};
 
 pub(super) fn bucket(name: &str) -> ConfigureBackup {
     let given = GivenBucket {
@@ -120,7 +120,7 @@ fn a_service_deleted_by_mistake_is_restored_into_another() {
     assert!(early.contains("is of shop-db, which the team still has"), "{early}");
 
     world.clock.advance(Duration::from_secs(1));
-    block_on(m.delete(&team(), "shop-db", false, false)).unwrap().unwrap();
+    block_on(m.delete(&team(), "shop-db", AT_ONCE)).unwrap().unwrap();
     let offered = block_on(m.list_backups(&team(), "shop-db-2")).unwrap();
     assert_eq!(offered.iter().map(|b| b.service_name.as_str()).collect::<Vec<_>>(), ["shop-db"]);
 
@@ -185,17 +185,19 @@ fn change_config(world: &World, change: impl Fn(&mut MarketplaceBackupConfig)) {
     block_on(world.services.set_backup_config(config)).unwrap();
 }
 
+pub(super) fn loses_its_key(world: &World) {
+    change_config(world, |config| {
+        let access_key = "AKIAEXAMPLE".to_owned();
+        config.key = BackupKey::Own { access_key, sealed_secret: vec![9, 9, 9] };
+    });
+}
+
 type Breaks = fn(&World);
 
 /// `GiveUp` in `specs/tla/ServiceOps.tla`.
 #[test]
 fn a_backup_that_cannot_be_handed_out_has_failed_at_once_with_why() {
-    let no_key: Breaks = |world| {
-        change_config(world, |config| {
-            let access_key = "AKIAEXAMPLE".to_owned();
-            config.key = BackupKey::Own { access_key, sealed_secret: vec![9, 9, 9] };
-        });
-    };
+    let no_key: Breaks = loses_its_key;
     let elsewhere: Breaks = |world| change_config(world, |config| config.place.bucket = "elsewhere".into());
     let no_bucket: Breaks = |world| {
         block_on(world.services.clear_backup_config(&team(), &found(world, "shop-db").id)).map(drop).unwrap();
@@ -243,29 +245,4 @@ fn a_restore_without_a_size_and_a_sha_256_has_failed_at_once_with_why() {
         assert_eq!((after.status, after.work), (ServiceStatus::Failed, None));
         assert!(after.detail.as_ref().is_some_and(|why| why.contains(says)), "{:?}", after.detail);
     }
-}
-
-/// What its server says of the service besides, in the same words, is on nothing any more.
-#[test]
-fn a_service_is_gone_once_its_server_says_that_its_last_backup_is_complete() {
-    use super::super::{SaidOfService, WordOnService};
-    let world = world();
-    let (service, now) = (found(&world, "shop-db"), world.clock.now());
-    let bak_1 = BackupId::parse("bak_1").unwrap();
-    let place = weft_domain::BucketPlace::parse("https://s3.example.com", "auto", "backups", None).unwrap();
-    let last = NewWork::LastBackup(
-        Box::new(service.new_backup(bak_1.clone(), place, now)),
-        Deletion { redeploy: true },
-    );
-    let work = ServiceWorkId::parse("wrk_1").unwrap();
-    block_on(world.services.begin(&team(), &service.name, work.clone(), last, now)).unwrap().unwrap();
-    let stands = SaidOfService::Stands(ServiceChange::Stopped("it ended".to_owned()));
-    let word = WordOnService { stands: Some(stands), ended: Some((work, dumped())) };
-    let words = std::collections::BTreeMap::from([(service.id.clone(), word)]);
-    let srv_1 = ServerId::parse("srv_1").unwrap();
-    let heard = block_on(world.marketplace().heard(&team(), &srv_1, words)).unwrap();
-    assert_eq!((heard.its_own, heard.changed), (1, true));
-    assert_eq!(block_on(world.services.find(&team(), &service.name)), Ok(None));
-    let left = block_on(world.services.backups_of_deleted(&team(), &service.template)).unwrap();
-    assert_eq!(left.iter().map(|record| &record.id).collect::<Vec<_>>(), [&bak_1]);
 }

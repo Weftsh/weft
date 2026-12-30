@@ -57,7 +57,10 @@ export interface MarketplaceRewired {
 /** `MarketplaceServiceDeleted`: what deleting a service did, or in a dry run would do. */
 export interface MarketplaceServiceDeleted {
   readonly service: string;
+  /** Not while its last backup is under way, nor where there is no such service. */
   readonly deleted: boolean;
+  /** The backup made first: the service is deleted once that is complete, and stays if it fails. A dry run begins none. */
+  readonly last_backup?: { readonly id?: string; readonly bucket: string; readonly object?: string };
   /** What is lost with it, where `without_backup` was said and something is. */
   readonly loses?: string;
   /** The projects whose variables it took away, and in which environments. */

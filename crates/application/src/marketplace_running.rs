@@ -7,9 +7,10 @@ use weft_domain::marketplace::{
     MarketplaceService, RuntimeSpec, ServiceChange, VariableValue, WorkEnd, catalog_entry,
 };
 use weft_domain::{ServerId, ServiceId, ServiceWorkId, TeamId};
-use weft_ports::{Clock, Finished, GoneServices, MarketplaceStoreError, Sealer, StorageStore};
+use weft_ports::{Clock, Finished, GoneServices, MarketplaceStoreError, ProjectStore, Sealer, StorageStore};
 
-use super::{Marketplace, MarketplaceError, WorkToRun, password_context};
+use super::marketplace_deleting::let_go;
+use super::{GoneByItsLast, Marketplace, MarketplaceError, WorkToRun, password_context, unavailable};
 
 /// All that one server has to do with.
 #[derive(Debug, Default)]
@@ -81,6 +82,7 @@ pub enum SaidOfService {
 impl<M, P, E, S, B, X, C, I, T> Marketplace<'_, M, P, E, S, B, X, C, I, T>
 where
     M: GoneServices,
+    P: ProjectStore,
     B: StorageStore,
     X: Sealer + ?Sized,
     C: Clock + ?Sized,
@@ -115,11 +117,15 @@ where
     /// they changed where one stands. The rest change nothing, nor does a step that `TRANSITIONS` does not let happen now. The store decides, one word at a
     /// time; what is read first only spares it the words that change nothing, which are most: a server says all of them
     /// again each minute. How work ended comes before how the service stands, which counts once nothing is in hand.
+    ///
+    /// The word that a last backup is complete deletes its service. `gone` is then given it at once, if its projects are to be
+    /// deployed again: nobody hears that word twice, so it must not be lost where a later word fails.
     pub async fn heard(
         &self,
         team: &TeamId,
         server: &ServerId,
         words: BTreeMap<ServiceId, WordOnService>,
+        gone: &(dyn Fn(GoneByItsLast) + Send + Sync),
     ) -> Result<HeardOfServices, MarketplaceError> {
         let mut services = self.services.of_team(team).await?;
         services.retain(|service| service.server.as_ref() == Some(server));
@@ -136,15 +142,28 @@ where
             }
             let Some(service) = services.iter_mut().find(|service| service.id == id) else { continue };
             said.its_own += 1;
+            let in_hand = service.work.as_ref();
             if let Some((work, end)) = word.ended
-                && service.work.as_ref().is_some_and(|in_hand| in_hand.id == work)
-                && let Some(after) = self.work_ended(team, service.name.as_str(), &work, end).await?
+                && let Some(in_hand) = in_hand.filter(|in_hand| in_hand.id == work)
             {
-                said.changed = true;
-                match after {
-                    Finished::There(after) => *service = *after,
+                // Before its end is kept: were they not read after it, nobody would deploy them again.
+                let projects = match in_hand.last {
+                    Some(_) => self.projects.list(team).await.map_err(unavailable)?,
+                    None => Vec::new(),
+                };
+                let ended = self.work_ended(team, service.name.as_str(), &work, end).await?;
+                said.changed |= ended.is_some();
+                match ended {
+                    Some(Finished::There(after)) => *service = *after,
                     // What its server says of it besides is on nothing any more.
-                    Finished::Deleted { .. } => continue,
+                    Some(Finished::Deleted { taken, deletion }) => {
+                        if deletion.redeploy {
+                            let service = service.name.to_string();
+                            gone(GoneByItsLast { service, projects: let_go(projects, taken) });
+                        }
+                        continue;
+                    }
+                    None => {}
                 }
             }
             if let Some(SaidOfService::Stands(change)) = word.stands
