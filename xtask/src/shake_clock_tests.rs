@@ -9,7 +9,8 @@ const LONG: Duration = Duration::from_secs(120);
 /// Far more than `LIMIT` below, which no busy machine takes: these are red for the jump and for nothing else.
 const AN_HOUR: Duration = Duration::from_secs(3600);
 
-/// #2293's test, with a limit no machine is held up for, and as it was mended.
+/// #2293's test, with a limit no machine is held up for, and as it was mended. `waits_under_a_longer_limit` is sound: the
+/// clock is an hour later once, not at each of its waits.
 const TOY: &str = r#"
     use std::time::{Duration, Instant};
     const LIMIT: Duration = Duration::from_secs(1800);
@@ -25,6 +26,18 @@ const TOY: &str = r#"
     #[test] fn holds_its_clock() {
         let mut left = 4;
         assert_eq!(tries(|| { left -= 1; left >= 0 }), 5);
+    }
+    #[test] fn waits_under_a_longer_limit() {
+        let (_kept, never) = std::sync::mpsc::channel::<()>();
+        let (lock, told) = (std::sync::Mutex::new(()), std::sync::Condvar::new());
+        let (deadline, wait) = (Instant::now() + LIMIT * 4, Duration::from_millis(5));
+        let again = || {
+            std::thread::park_timeout(wait);
+            assert!(never.recv_timeout(wait).is_err());
+            drop(told.wait_timeout(lock.lock().unwrap(), wait).unwrap());
+            Instant::now() < deadline
+        };
+        assert_eq!(tries(again), 5, "its waits took longer than they were given");
     }
     #[test] fn starts_a_program() {
         let maps = std::process::Command::new("cat").arg("/proc/self/maps").output().unwrap();
@@ -48,14 +61,15 @@ fn a_test_that_holds_code_to_a_limit_is_red_and_one_that_holds_its_clock_is_not(
         return;
     }
     let dir = TempFolder::new("clock");
-    let tests = ["has_a_limit", "holds_its_clock", "starts_a_program", "fails_anyway"];
+    let tests =
+        ["has_a_limit", "holds_its_clock", "waits_under_a_longer_limit", "starts_a_program", "fails_anyway"];
     let programs = [program(&dir, "toy", TOY, &tests)];
     let (said, passed) = within(whole(), &programs, &[], AN_HOUR, LONG).unwrap();
     assert!(!passed, "{said}");
     has_all(
         &said,
         &[
-            "4 tests, each alone with the clock 3600 seconds later from one look at it on",
+            "5 tests, each alone with the clock 3600 seconds later from one look at it on",
             // Look 1 sets the deadline.
             "weft-toy has_a_limit failed all 4 times that the clock was later from look 2 to 5 on, and neither time \
              that it was not. The first time it said:\n",
@@ -65,9 +79,10 @@ fn a_test_that_holds_code_to_a_limit_is_red_and_one_that_holds_its_clock_is_not(
         ],
     );
     // The last is told of by the runs beside the loops.
-    for sound in ["holds_its_clock", "starts_a_program", "fails_anyway", "not tried"] {
+    for sound in &tests[1..] {
         assert!(!said.contains(sound), "{said}");
     }
+    assert!(!said.contains("not tried"), "{said}");
 }
 
 #[test]
