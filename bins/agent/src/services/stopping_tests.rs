@@ -160,6 +160,31 @@ fn a_start_that_comes_late_leaves_no_container() {
     assert_eq!((server.made(), containers(&server), server.has("")), (2, 0, false));
 }
 
+/// Its thread judged on the answer before, which left it out.
+#[test]
+fn a_delete_heard_while_it_is_being_stopped_for_not_being_named_is_done_after_that() {
+    let (server, agent, mut running) = up("service-goes-meanwhile");
+    let (services, came) = (Arc::downgrade(&agent.services), AtomicBool::new(false));
+    server.runtime.as_stopped(move |_| {
+        if !came.swap(true, Ordering::SeqCst) {
+            let services = services.upgrade().unwrap();
+            services.told.heard("c".to_owned(), serde_json::from_value(is_deleted()).unwrap());
+            services.put_away.told_again();
+        }
+    });
+    hears(&agent, &json!({}));
+    assert!(!running.step(Instant::now));
+    assert!(server.has("data/table"), "it was stopped as one that is not named");
+    assert_eq!(
+        agent.to_put_away(&agent.services.told.last().unwrap()),
+        [DB],
+        "the delete is still to be done"
+    );
+    assert!(!running.step(Instant::now));
+    assert_eq!((containers(&server), server.has(""), said(&agent)), (0, false, Some(ServiceState::Removed)));
+    assert!(agent.to_put_away(&agent.services.told.last().unwrap()).is_empty(), "and done once");
+}
+
 #[test]
 fn what_cannot_be_stopped_or_removed_is_tried_again_and_not_said_to_be_gone() {
     let (server, agent, mut running) = up("service-goes-stuck");
@@ -302,7 +327,7 @@ fn an_answer_that_is_empty_unreadable_or_an_error_or_none_at_all_removes_nothing
     }
     beside.answers("f", (200, json!({})));
     beside.until(|beside| {
-        containers(&beside.server) == 0 && beside.agent.services.put_away.held().contains(DB)
+        containers(&beside.server) == 0 && beside.agent.services.put_away.held().contains_key(DB)
     });
     beside.looks(3);
     assert!(beside.server.has("data/table"), "one that names nothing stops it, and no more");

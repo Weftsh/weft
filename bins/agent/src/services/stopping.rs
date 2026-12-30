@@ -6,7 +6,7 @@
 //! agent asked for, which a look at what runs would not see. After the folder is gone it is stopped once more: with no
 //! folder no start can come any more, and only then is it said to be gone.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
@@ -17,12 +17,13 @@ use super::folders::ServiceFolder;
 use super::running::Running;
 use crate::Agent;
 
-/// The services not to run that were dealt with since this server was told last, by id.
+/// The services not to run that were dealt with since this server was told last, by id, and whether each was removed. One
+/// that was only stopped, by what was told before, does not hide that it is named as deleted since.
 #[derive(Debug, Default)]
-pub(super) struct PutAway(Mutex<BTreeSet<String>>);
+pub(super) struct PutAway(Mutex<BTreeMap<String, bool>>);
 
 impl PutAway {
-    fn held(&self) -> MutexGuard<'_, BTreeSet<String>> {
+    fn held(&self) -> MutexGuard<'_, BTreeMap<String, bool>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -63,8 +64,8 @@ impl Agent {
         let listed = if unnamed.is_empty() { None } else { self.apps.runtime().processes().ok() };
         let has_come = |id: &String| listed.iter().flatten().any(|(of, _)| of == id);
         let done = self.services.put_away.held();
-        unnamed.retain(|id| !done.contains(id) || has_come(id));
-        let deleted = told.deleted.iter().filter(|id| !is_to_run(told, id) && !done.contains(*id));
+        unnamed.retain(|id| !done.contains_key(id) || has_come(id));
+        let deleted = told.deleted.iter().filter(|id| !is_to_run(told, id) && done.get(*id) != Some(&true));
         deleted.cloned().chain(unnamed).collect()
     }
 }
@@ -100,7 +101,7 @@ impl Running {
     fn is_away(&mut self, is_deleted: bool, was_here: bool) -> bool {
         self.going = Going::default();
         // Noted before it is said: an answer that comes in between has it done once more, and never left out.
-        self.services.put_away.held().insert(self.id.clone());
+        self.services.put_away.held().insert(self.id.clone(), is_deleted);
         if !is_deleted {
             self.services.saying.forget(&self.id);
             tracing::warn!(

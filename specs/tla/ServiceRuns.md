@@ -60,6 +60,7 @@ What it asks of the code, each a rule whose loss breaks a claim:
   to go stopped again where the model has it look.
 - The agent's steps on one service run one after another, each judged on what it was told last. So a fetch under way when the
   delete arrives makes no folder after "removed".
+  A stop is one step in the model and may take a minute on a server: a delete heard meanwhile is still to be done after it.
 - The agent looks at what runs once more after the folder is gone, and only then says "removed".
 - It writes down that a service listened before it says that it runs.
 
