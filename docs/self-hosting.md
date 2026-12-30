@@ -310,12 +310,14 @@ read the codes people sign in with, the GitHub app's secret and people's and the
 answers, so who it says is signing in.
 
 Put the authority behind a copy of the system's bundle (Debian's and Ubuntu's is below), in a file that the
-`weft-control-plane` user can read and only root can write, outside `/root` and `/home`, which the service cannot see:
+`weft-control-plane` user can read and only root can write. Not in `/etc/weft`, which that user cannot enter once this
+server runs apps too, nor in `/root` or `/home`, which the service cannot see:
 
 ```sh
-cat /etc/ssl/certs/ca-certificates.crt proxy.crt | sudo tee /etc/weft/authorities.pem > /dev/null
-sudo chmod 0644 /etc/weft/authorities.pem
-echo SSL_CERT_FILE=/etc/weft/authorities.pem | sudo tee -a /etc/weft/control-plane.env > /dev/null
+sudo install -d -g weft-control-plane -m 0750 /etc/weft-control-plane
+cat /etc/ssl/certs/ca-certificates.crt proxy.crt | sudo tee /etc/weft-control-plane/authorities.pem > /dev/null
+sudo chmod 0644 /etc/weft-control-plane/authorities.pem
+echo SSL_CERT_FILE=/etc/weft-control-plane/authorities.pem | sudo tee -a /etc/weft/control-plane.env > /dev/null
 sudo systemctl restart weft-control-plane
 ```
 
