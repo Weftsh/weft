@@ -42,8 +42,8 @@ where
 {
     /// Links the service to the project in `environment`: production alone where none is named, as a preview, which
     /// any branch gets, reads and writes the very same database once it is given this. Refused where the service has no
-    /// variable to write, where the project already has one of them from anywhere else, and where nothing answers for the
-    /// service: production would be deployed again to find no database.
+    /// variable to write, where the project already has one of them from anywhere else, where it reaches another service on
+    /// the same port, and where nothing answers for the service: production would be deployed again to find no database.
     pub async fn link(
         &self,
         team: &TeamId,
@@ -65,6 +65,10 @@ where
         let variables = self.exported(&service, &project.id, &targets)?;
         if dry_run {
             let changed = self.would_write(team, &project, &service.id, &variables).await?;
+            let services = self.services.of_team(team).await?;
+            if let Some(taken) = service.port_taken(&project.id, &targets, &services) {
+                return Err(MarketplaceError::PortOfAnother { project: project.name, taken });
+            }
             service.links.extend(targets.iter().map(|to| link_to(&project.id, *to)));
             return Ok(Rewired { service: self.shown(team, service).await?, project, changed });
         }
@@ -77,6 +81,9 @@ where
             Ok(None) => Err(MarketplaceError::NoService(name.to_owned())),
             Err(MarketplaceStoreError::VariableTaken { name, target, by }) => {
                 Err(self.taken(team, &project, name, target, by.as_ref()).await?)
+            }
+            Err(MarketplaceStoreError::PortTaken(taken)) => {
+                Err(MarketplaceError::PortOfAnother { project: project.name, taken })
             }
             Err(MarketplaceStoreError::NoProject) => {
                 Err(MarketplaceError::NoProject(project.name.to_string()))

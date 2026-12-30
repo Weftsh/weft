@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use weft_domain::marketplace::{
     BackupRecord, BackupsTo, Deletion, MarketplaceBackupConfig, MarketplaceLink, MarketplaceName,
-    MarketplaceService, NewWork, ServiceChange, ServiceStatus, TemplateId, WorkEnd,
+    MarketplaceService, NewWork, PortTaken, ServiceChange, ServiceStatus, TemplateId, WorkEnd,
 };
 use weft_domain::{
     BackupId, EnvName, EnvTarget, ProjectId, ServerId, ServiceId, ServiceWorkId, Standing, TeamId, Timestamp,
@@ -24,6 +24,9 @@ pub enum MarketplaceStoreError {
     /// A link never takes the place of a value the team set, or of another service's (`by`).
     #[error("the project already has {name} in {target}")]
     VariableTaken { name: EnvName, target: EnvTarget, by: Option<ServiceId> },
+    /// A link never leads the names of two services to one of them.
+    #[error("the project reaches {} on port {} in {} already", .0.by, .0.port, .0.target)]
+    PortTaken(PortTaken),
     #[error("the team has no such project")]
     NoProject,
     /// Another team's is answered as one there is not.
@@ -93,6 +96,8 @@ pub enum Finished {
 ///   service, so what stops halfway leaves neither a link without its variables nor variables no service answers for.
 ///   - `link` writes a variable only where the project has none; the service's own stays as it is. One the team set, or
 ///     another service wrote, refuses the whole link (`VariableTaken`), as does a project that is gone (`NoProject`).
+///   - `link` is refused where no variable is in the way but another service on its port is linked in one of the
+///     environments (`MarketplaceService::port_taken`), also when both are linked at once (`specs/tla/ServiceLinks.tla`).
 ///   - `unlink` and `delete` take away only what this service wrote: a value set by hand since stays.
 ///   - `delete` answers where variables went, `None` when the team has no such service.
 ///   - `delete` of a service that `Deletes` leaves out is refused with where it stands (`NotNow`), read as the row is held:

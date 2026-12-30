@@ -65,6 +65,7 @@ pub(crate) mod late;
 mod local_dev;
 mod logs;
 mod marketplace;
+mod marketplace_links;
 pub(crate) mod mcp_http;
 mod mcp_newest;
 mod mcp_titles;

@@ -145,7 +145,7 @@ mod tests {
         };
         RoutedServices {
             to_run: Some("d".repeat(64)),
-            // A link is refused where the project has a variable of the name it writes, so a project is linked to one
+            // A link is refused where the project reaches another service on the same port, so a project is linked to one
             // service of a template in an environment, and to none that writes no variable.
             services: vec![service; catalog().iter().filter(|of| !of.exports.is_empty()).count()],
             callers: environments.map(caller).into(),

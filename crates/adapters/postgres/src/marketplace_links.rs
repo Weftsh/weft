@@ -122,9 +122,11 @@ async fn write(
     link: &NewLink,
 ) -> Result<Relinked, MarketplaceStoreError> {
     // Held against its deletion, which takes the row for itself and so comes before all of this or after it: a link or
-    // a variable written for a project that is gone would stay for good.
+    // a variable written for a project that is gone would stay for good. And against another service's link, which would
+    // look at the ports beside this one and find neither (`specs/tla/ServiceLinks.tla`). What only names the project, as a
+    // variable or a deployment does, goes on.
     let project: Option<(String,)> =
-        sqlx::query_as("SELECT id FROM projects WHERE id = $1 AND team = $2 FOR KEY SHARE")
+        sqlx::query_as("SELECT id FROM projects WHERE id = $1 AND team = $2 FOR NO KEY UPDATE")
             .bind(link.project.as_str())
             .bind(service.team.as_str())
             .fetch_optional(&mut **tx)
@@ -139,6 +141,11 @@ async fn write(
             changed.insert(variable.target);
         }
     }
+    // After the variables, whose refusal says more. What was written goes with the transaction.
+    let others = linked_to(tx, &link.project).await?;
+    if let Some(taken) = service.port_taken(&link.project, &link.targets, &others) {
+        return Err(MarketplaceStoreError::PortTaken(taken));
+    }
     for target in &link.targets {
         sqlx::query(
             "INSERT INTO marketplace_links (service, project, target) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
@@ -152,6 +159,30 @@ async fn write(
         service.links.insert(MarketplaceLink { project: link.project.clone(), target: *target });
     }
     Ok(Relinked { service, changed })
+}
+
+/// The services linked to `project`, by name, each with its links to it.
+async fn linked_to(
+    tx: &mut Tx<'_>,
+    project: &ProjectId,
+) -> Result<Vec<MarketplaceService>, MarketplaceStoreError> {
+    let rows: Vec<ServiceRow> = sqlx::query_as(concat!(
+        "SELECT ",
+        service_columns!(),
+        " FROM marketplace_services WHERE id IN (SELECT service FROM marketplace_links WHERE project = $1) \
+         ORDER BY name"
+    ))
+    .bind(project.as_str())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(unavailable)?;
+    let links: Vec<(String, String, String)> =
+        sqlx::query_as("SELECT service, project, target FROM marketplace_links WHERE project = $1")
+            .bind(project.as_str())
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(unavailable)?;
+    Ok(linked(rows, links))
 }
 
 /// Writes `variable` where the project has none of its name; whether it did. The service's own stays as it is.

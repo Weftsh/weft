@@ -17,7 +17,7 @@ is deleted, its server is drained or lost, a newer image is out, or the disk is 
    - **A service's name leads to what has its port in the app**: each is 127.0.0.1. In an app linked to one
      service, the name of another on the same port leads to the linked one.
    - So **linking a second one on a port the project already reaches another by** in that environment is refused, dry run
-     too, naming that one (#2265 builds it). No winner is picked: one is never reached.
+     too, naming that one. No winner is picked: one is never reached.
 3. **A service stays on its server**, where its data is: copying it while it is written to is a feature of its own. A drain
    leaves it there and says so. A server with a service on it is not removed. One that is lost takes the data with it: the
    backups remain. 0214's name would let it move; nothing does.
@@ -39,7 +39,7 @@ is deleted, its server is drained or lost, a newer image is out, or the disk is 
 
 ## How it is kept
 
-`specs/tla/ServiceRuns.tla` holds 3 and 4 (`ServiceRuns.md` has its claims). It asks of the code:
+`specs/tla/ServiceLinks.tla` holds 2's refusal, `ServiceRuns.tla` 3 and 4 (each has its `.md`). The latter asks:
 
 - **The control plane** remembers every deleted service that had a server, which may have asked a moment before. It places
   a service in the step that finds the server active, and retires a server in the step that finds no service on it.

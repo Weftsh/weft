@@ -169,7 +169,8 @@ impl MarketplaceStore for MemoryMarketplace {
     ) -> Result<Option<Relinked>, MarketplaceStoreError> {
         // The services, then the projects, then the variables, each held until the link is whole.
         let mut services = lock(&self.services);
-        let Some(service) = services.get_mut(&(team.clone(), name.clone())) else {
+        let key = (team.clone(), name.clone());
+        let Some(service) = services.get(&key) else {
             return Ok(None);
         };
         let projects = lock(&self.projects.0);
@@ -190,6 +191,10 @@ impl MarketplaceStore for MemoryMarketplace {
                 });
             }
         }
+        if let Some(taken) = service.port_taken(&link.project, &link.targets, services.values()) {
+            return Err(MarketplaceStoreError::PortTaken(taken));
+        }
+        let Some(service) = services.get_mut(&key) else { return Ok(None) };
         let mut changed = BTreeSet::new();
         for variable in &link.variables {
             values.entry(at(variable)).or_insert_with(|| {

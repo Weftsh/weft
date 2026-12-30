@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use weft_domain::marketplace::{MarketplaceName, MarketplaceService};
+use weft_domain::marketplace::{MarketplaceName, MarketplaceService, PortTaken};
 use weft_domain::{AgentReport, EnvTarget, ProjectId, ServerId, ServiceId, TeamId, Timestamp};
 use weft_ports::{
     Deletes, EnvStore, MarketplaceStore, MarketplaceStoreError, NewLink, ServerStore, StoredEnv,
@@ -70,6 +70,36 @@ fn a_link_made_while_the_project_is_deleted_leaves_nothing_behind() {
         })
         .await;
         assert_eq!(linking.unwrap().await.unwrap(), Err(MarketplaceStoreError::NoProject));
+        assert_eq!(EnvStore::list(&stores, &shop()).await.unwrap(), []);
+        assert_eq!(stores.find(&team(), &db()).await.unwrap().unwrap().links, BTreeSet::new());
+    });
+}
+
+/// Another control plane has linked `other-db` and not ended yet: this link waits for it, and then finds its port taken. It
+/// held the project only against its deletion, and wrote beside the other (`specs/tla/ServiceLinksMC.must-fail-shares.cfg`).
+#[test]
+fn a_link_made_beside_another_on_its_port_waits_and_is_refused_after_it() {
+    run(async {
+        let stores = with_a_service_and_a_project().await;
+        let other = weft_testkit::marketplace_store::service("team_a", "other-db", "svc_b");
+        MarketplaceStore::create(&stores, other).await.unwrap();
+        let mut tx = stores.pool.begin().await.unwrap();
+        for step in [
+            "SELECT id FROM marketplace_services WHERE id = 'svc_b' FOR UPDATE",
+            "SELECT id FROM projects WHERE id = 'prj_shop' FOR NO KEY UPDATE",
+            "INSERT INTO marketplace_links (service, project, target) VALUES ('svc_b', 'prj_shop', 'production')",
+        ] {
+            sqlx::query(step).execute(&mut *tx).await.unwrap();
+        }
+        let of = stores.clone();
+        let linking = tokio::spawn(async move { of.link(&team(), &db(), link()).await });
+        while !linking.is_finished() && !waiting_on_a_lock(&stores).await {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+        tx.commit().await.unwrap();
+        let by = MarketplaceName::parse("other-db").unwrap();
+        let taken = PortTaken { port: 5432, target: EnvTarget::Production, by };
+        assert_eq!(linking.await.unwrap(), Err(MarketplaceStoreError::PortTaken(taken)));
         assert_eq!(EnvStore::list(&stores, &shop()).await.unwrap(), []);
         assert_eq!(stores.find(&team(), &db()).await.unwrap().unwrap().links, BTreeSet::new());
     });
