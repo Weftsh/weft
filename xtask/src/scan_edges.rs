@@ -1,6 +1,6 @@
-//! The hard questions every check that reads Rust is asked by its own tests, through `at_the_edges`: a quote, a comment
-//! or a string may neither hide what the check looks for nor pass for it. `crate::hard_cases` refuses a check whose
-//! tests do not ask them.
+//! The hard questions every check that reads Rust is asked by its own tests, through `at_the_edges`: a quote, a comment,
+//! a string or a `<` that opens no type may neither hide what the check looks for nor pass for it. `crate::hard_cases`
+//! refuses a check whose tests do not ask them.
 
 /// Whether a check reads what strings hold.
 #[derive(Clone, Copy)]
@@ -12,7 +12,7 @@ pub(crate) enum Strings {
 }
 
 /// What may stand before the piece of Rust a check looks for: each has misled a check, or a reader, here.
-const BEFORE: [&str; 9] = [
+const BEFORE: [&str; 10] = [
     "// it's \"\n",
     "/* \" */\n",
     "/* it's /* \" */ '\"' */\n",
@@ -22,6 +22,7 @@ const BEFORE: [&str; 9] = [
     "const R: &str = r#\"/* \" \"#;\n",
     "const U: &str = \"https://weft.sh/*\";\n",
     "fn same<'a>(text: &'a str) -> &'a str { text }\n",
+    "fn less(a: u64, b: u8) -> bool { a < b as u64 }\n",
 ];
 
 /// Holds that a check finds `bad`, a piece of Rust it looks for, wherever that is code, and nowhere else. `seen` says
