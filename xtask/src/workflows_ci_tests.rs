@@ -23,7 +23,7 @@ fn passes_cis_own_workflow() {
 
 /// The `gates` job's script, run with what GitHub would give it. `said` is the plan's word for each leg that may be
 /// skipped, `ended` how that leg ended.
-fn gates(plan: &str, lint: &str, said: [&str; 8], ended: [&str; 8]) -> bool {
+fn gates(plan: &str, lint: &str, said: [&str; 9], ended: [&str; 9]) -> bool {
     let text = ci();
     let jobs = jobs(&text);
     let step = jobs.iter().find(|job| job.name == "gates").unwrap().steps.first().unwrap();
@@ -32,9 +32,9 @@ fn gates(plan: &str, lint: &str, said: [&str; 8], ended: [&str; 8]) -> bool {
     for (name, value) in &step.env {
         let from = value.trim_start_matches("${{ needs.").trim_end_matches(" }}");
         let leg = |name: &str| {
-            ["rust", "shake", "shake_dashboard", "containers", "coverage", "specs", "site", "dashboard"]
-                .iter()
-                .position(|l| *l == name)
+            let shaken = ["shake", "shake_dashboard", "shake_containers"];
+            let others = ["rust", "containers", "coverage", "specs", "site", "dashboard"];
+            shaken.iter().chain(&others).position(|l| *l == name)
         };
         let given = match (from.strip_prefix("plan.outputs."), from.strip_suffix(".result")) {
             (Some(output), _) => said[leg(output).unwrap()],
@@ -48,15 +48,15 @@ fn gates(plan: &str, lint: &str, said: [&str; 8], ended: [&str; 8]) -> bool {
     command.output().unwrap().status.success()
 }
 
-const ALL: [&str; 8] = ["true"; 8];
-const PASSED: [&str; 8] = ["success"; 8];
+const ALL: [&str; 9] = ["true"; 9];
+const PASSED: [&str; 9] = ["success"; 9];
 
 #[test]
 fn the_required_check_passes_when_every_leg_did_what_the_plan_said() {
     assert!(gates("success", "success", ALL, PASSED));
-    assert!(gates("success", "success", ["false"; 8], ["skipped"; 8]));
-    let some = ["true", "false", "true", "false", "true", "false", "true", "false"];
-    let ended = ["success", "skipped", "success", "skipped", "success", "skipped", "success", "skipped"];
+    assert!(gates("success", "success", ["false"; 9], ["skipped"; 9]));
+    let some = std::array::from_fn(|at| if at % 2 == 0 { "true" } else { "false" });
+    let ended = std::array::from_fn(|at| if at % 2 == 0 { "success" } else { "skipped" });
     assert!(gates("success", "success", some, ended));
 }
 
@@ -64,7 +64,7 @@ fn the_required_check_passes_when_every_leg_did_what_the_plan_said() {
 /// check, which took any skip, passed.
 #[test]
 fn the_required_check_fails_on_a_leg_skipped_that_the_plan_did_not_say_to_skip() {
-    for at in 0..8 {
+    for at in 0..9 {
         for said in ["", "true", "maybe"] {
             let (mut plan, mut ended) = (ALL, PASSED);
             plan[at] = said;
@@ -97,6 +97,7 @@ fn the_tests_of_a_pull_request_are_shaken_from_the_main_it_is_merged_into() {
     };
     let fetch = run("shake", "git fetch").unwrap();
     assert_eq!(run("shake_dashboard", "git fetch").as_ref(), Some(&fetch));
+    assert_eq!(run("shake_containers", "git fetch").as_ref(), Some(&fetch));
     let repo = Repo::new("shake-job");
     repo.branch("change", "main", &["The change"]);
     let base = repo.git(&["rev-parse", "main"]);
@@ -120,6 +121,26 @@ fn the_tests_of_a_pull_request_are_shaken_from_the_main_it_is_merged_into() {
     let shaken = |job| run(job, "cargo xtask").unwrap();
     assert_eq!(shaken("shake"), "cargo xtask shake --base \"$MAIN\"");
     assert_eq!(shaken("shake_dashboard"), "cargo xtask shake --dashboard --base \"$MAIN\"");
+    assert_eq!(shaken("shake_containers"), "cargo xtask shake --containers --base \"$MAIN\"");
+}
+
+/// The two run the same tests: with another runsc or without CRIU, one is red where the other is green.
+#[test]
+fn the_shaken_container_tests_have_what_the_container_tests_have_and_leave_no_file_and_no_cache() {
+    let text = ci();
+    let body = |name: &str| jobs(&text).into_iter().find(|job| job.name == name).unwrap().body;
+    let (shaken, containers) = (body("shake_containers"), body("containers"));
+    // From the pinned toolchain to the last tool, and the versions the job names.
+    let installs = |body: &str| {
+        let from = body.find("- name: Read the pinned toolchain").unwrap();
+        let to = body.rfind("- name: ").unwrap();
+        let versions: Vec<&str> = body.lines().filter(|line| line.contains(" RUNSC")).collect();
+        assert_eq!(versions.len(), 2, "{versions:?}");
+        (versions.join("\n"), body[from..to].replace("actions/cache/restore@", "actions/cache@"))
+    };
+    assert_eq!(installs(&shaken), installs(&containers));
+    assert!(!shaken.contains("upload-artifact") && !shaken.contains("actions/cache@"), "{shaken}");
+    assert!(shaken.contains("save-if: false"), "{shaken}");
 }
 
 /// Anyone may read an artifact, and a page that failed may show a key: this job's log says enough. Its caches are the

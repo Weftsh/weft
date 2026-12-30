@@ -86,13 +86,27 @@ fn a_turn_passes_over_a_service_that_cannot_be_backed_up_now() {
 fn the_log_tells_of_a_scheduled_backup_that_failed_and_of_no_other() {
     let failed = BackupState::Failed { why: "no such bucket".into(), at: at(7) };
     let of = |state, scheduled| BackupRecord { scheduled, ..record("bak_1", state) };
-    let entry = of(failed.clone(), true).entry().unwrap();
+    let entry = of(failed.clone(), true).entry(false).unwrap();
     assert_eq!((entry.team.as_str(), entry.at, entry.done), ("team_a", at(7), false));
     assert_eq!(entry.what, "could not back up shop-db on its schedule");
     assert_eq!(entry.why, "the backup bak_1 failed: no such bucket");
-    assert_eq!(of(failed, false).entry(), None, "whoever asked for it sees it");
+    assert_eq!(of(failed, false).entry(false), None, "whoever asked for it sees it");
     let complete = BackupState::Complete { dump: dump(), at: at(7) };
     for state in [BackupState::Pending, complete] {
-        assert_eq!(of(state, true).entry(), None);
+        assert_eq!(of(state, true).entry(false), None);
     }
+}
+
+#[test]
+fn the_log_tells_what_became_of_a_service_that_waited_for_its_last_backup() {
+    let told = |state| record("bak_1", state).entry(true);
+    let failed = told(BackupState::Failed { why: "no such bucket".into(), at: at(7) }).unwrap();
+    assert_eq!((failed.team.as_str(), failed.at, failed.done), ("team_a", at(7), false));
+    assert_eq!(failed.what, "did not delete the marketplace service shop-db");
+    assert_eq!(failed.why, "its last backup bak_1 failed: no such bucket");
+    let gone = told(BackupState::Complete { dump: dump(), at: at(8) }).unwrap();
+    assert_eq!((gone.at, gone.done), (at(8), true));
+    assert_eq!(gone.what, "deleted the marketplace service shop-db");
+    assert_eq!(gone.why, "its last backup bak_1 is complete");
+    assert_eq!(told(BackupState::Pending), None);
 }

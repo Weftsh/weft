@@ -45,7 +45,7 @@ fn a_delete_that_waits_for_the_retirement_remembers_nothing() {
         sqlx::query(retired).execute(&mut *retiring).await.unwrap();
         let of = stores.clone();
         let name = MarketplaceName::parse("shop-db").unwrap();
-        let deleting = tokio::spawn(async move { of.delete(&team(), &name).await });
+        let deleting = tokio::spawn(async move { of.delete(&team(), &name, weft_ports::Deletes::Any).await });
         until_waiting(&stores, 1, &deleting).await;
         retiring.commit().await.unwrap();
         assert!(deleting.await.unwrap().unwrap().is_some());

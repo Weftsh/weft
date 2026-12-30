@@ -1,11 +1,10 @@
 //! Weft's signature, checked by both scripts a person pipes into a shell (decision 0189): whoever answers for the place
 //! a release is fetched from can write sums to match an archive of their own, and self-host.sh runs one as root.
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, write_program};
 
 use super::{
     INSTALLER, RELEASE_WORKFLOW, SELF_HOST, VERSION, archive, function, in_self_host, release, said, sha256,
@@ -43,8 +42,7 @@ fn sign(signer: &Path, sums: &Path) {
 fn stand_in(dir: &Path, program: &str, script: &str) -> PathBuf {
     let shims = dir.join("shims");
     std::fs::create_dir_all(&shims).unwrap();
-    std::fs::write(shims.join(program), format!("#!/bin/sh\n{script}\n")).unwrap();
-    std::fs::set_permissions(shims.join(program), std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&shims.join(program), &format!("#!/bin/sh\n{script}\n"));
     shims
 }
 
@@ -53,8 +51,7 @@ fn stand_in(dir: &Path, program: &str, script: &str) -> PathBuf {
 fn swap_the_archive_and_its_sums(dir: &Path, folder: &Path) {
     let stage = dir.join("theirs");
     std::fs::create_dir_all(&stage).unwrap();
-    std::fs::write(stage.join("weft"), "#!/bin/sh\necho theirs\n").unwrap();
-    std::fs::set_permissions(stage.join("weft"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&stage.join("weft"), "#!/bin/sh\necho theirs\n");
     let packed = folder.join(archive());
     let made = Command::new("tar").arg("-czf").arg(&packed).arg("-C").arg(&stage).arg("weft").status();
     assert!(made.unwrap().success());

@@ -60,7 +60,7 @@ fn problems(root: &Path, text: &str) -> Vec<(usize, String)> {
     let mut found = unpinned(text);
     found.extend(own.iter().filter_map(keeps_the_token));
     found.extend(no_bash(text, &own));
-    found.extend(uncached(text, &own));
+    found.extend(uncached(text, &own, &[]));
     found.extend(steps::loses_a_failure(text));
     found.extend(steps::reads_no_step(text, &own));
     found.extend(pnpm_problems(text));

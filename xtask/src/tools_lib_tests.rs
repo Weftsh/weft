@@ -48,8 +48,10 @@ fn the_tests_of_what_runs_on_a_mac_get_a_temporary_folder_that_is_a_link() {
 /// no test, and a person's own run never ends (issue 2288).
 #[test]
 fn a_test_that_hangs_is_ended_and_named_before_ci_stops_the_job() {
-    let every = ended_after("profile.default]").expect("a test that hangs is never ended");
-    let scenarios = ended_after("package(weft-features)").expect("scenarios that hang are never ended");
+    let config = std::fs::read_to_string(file(".config/nextest.toml")).unwrap();
+    let step = 60 * u64::from(Plan::EVERYTHING.gate_minutes());
+    let every = ended_before(step, &config, "profile.default]").unwrap();
+    ended_before(step, &config, "package(weft-features)").unwrap();
     // What waits long on purpose still fails with its own words, and a shake still ends by its own limit.
     for (path, waits) in [
         ("crates/adapters/runc/src/memory_stops_tests.rs", "const FILLS_WITHIN: Duration = "),
@@ -59,26 +61,65 @@ fn a_test_that_hangs_is_ended_and_named_before_ci_stops_the_job() {
         let waits = number_after(&code, &format!("{waits}Duration::from_secs(")).expect(path);
         assert!(every > waits, "a test is ended after {every} s, and {path} waits {waits} s");
     }
-    let on_a_mac = ended_after("test(passes_the_repos_own_tools_lib)").expect("never ended on a Mac");
-    let step = 60 * u64::from(Plan::EVERYTHING.gate_minutes());
-    for limit in [every, scenarios, on_a_mac] {
-        assert!(limit < step, "a test is ended after {limit} s, and CI stops the step after {step} s");
-    }
+    let mac = limit_on_a_mac(&std::fs::read_to_string(file(".github/workflows/mac.yml")).unwrap()).unwrap();
+    ended_before(mac, &config, "test(passes_the_repos_own_tools_lib)").unwrap();
     // It would leave servers running in the vendor's account, paid for.
-    let cloud = ended_after("package(weft-adapter-cloud) and test(on_real_)");
-    assert_eq!(cloud, None, "a case in a real cloud account is ended before its guard removed its servers");
+    let cloud = ended_after(&config, "package(weft-adapter-cloud) and test(on_real_)");
+    assert_eq!(cloud, Ok(None), "a case in a real cloud account is ended before its servers are removed");
 }
 
-/// After how many seconds `.config/nextest.toml` ends a test, by the section that holds `named`, or that it never does.
-fn ended_after(named: &str) -> Option<u64> {
-    let config = std::fs::read_to_string(file(".config/nextest.toml")).unwrap();
+/// A section of `.config/nextest.toml` that ends a test after `periods` times `period`.
+fn section(period: &str, periods: u64) -> String {
+    format!("[profile.default]\nslow-timeout = {{ period = \"{period}\", terminate-after = {periods} }}\n")
+}
+
+#[test]
+fn a_limit_on_a_mac_is_held_to_the_step_that_runs_it_there() {
+    let step = "\n      - name: The tests of xtask\n        timeout-minutes: 15\n        run: tests\n";
+    let ends = |periods| ended_before(limit_on_a_mac(step)?, &section("60s", periods), "profile.default]");
+    assert_eq!(ends(12), Ok(12 * 60));
+    for periods in [15, 17] {
+        assert!(ends(periods).is_err_and(|why| why.contains("stops the step after 900 s")), "{periods}");
+    }
+    let next = "\n      - name: Another\n        timeout-minutes: 15\n";
+    for none in [step.replace("15", "${{ x }}"), step.replace("timeout", "no") + next, next.to_owned()] {
+        assert!(limit_on_a_mac(&none).is_err(), "{none}");
+    }
+}
+
+#[test]
+fn a_period_in_another_unit_is_not_read_as_seconds() {
+    let read = |period| ended_after(&section(period, 10), "profile.default]");
+    assert_eq!(read("60s"), Ok(Some(600)));
+    for other in ["20m", "1h", "500ms", "1m 30s"] {
+        assert!(read(other).is_err_and(|why| why.contains("a period in seconds")), "{other}");
+    }
+}
+
+/// After how many seconds `config` ends a test, which is before its step is stopped after `step` seconds.
+fn ended_before(step: u64, config: &str, named: &str) -> Result<u64, String> {
+    let limit = ended_after(config, named)?;
+    let late = format!("{named}: a test is ended after {limit:?} s, and CI stops the step after {step} s");
+    limit.filter(|limit| *limit < step).ok_or(late)
+}
+
+/// After how many seconds `config` ends a test, by the section that holds `named`, or that it never does.
+fn ended_after(config: &str, named: &str) -> Result<Option<u64>, String> {
     let limit = config
         .split("\n[")
         .filter(|section| section.lines().any(|line| !line.starts_with('#') && line.contains(named)))
         .find_map(|section| section.lines().find(|line| line.starts_with("slow-timeout = ")))
-        .unwrap_or_else(|| panic!("no slow-timeout for {named} in .config/nextest.toml"));
-    let period = number_after(limit, "period = \"").expect("a period in seconds");
-    number_after(limit, "terminate-after = ").map(|periods| period * periods)
+        .ok_or(format!("no slow-timeout for {named} in .config/nextest.toml"))?;
+    let period = number_after(limit, "period = \"").filter(|n| limit.contains(&format!("period = \"{n}s\"")));
+    let period = period.ok_or(format!("no slow-timeout with a period in seconds: {limit}"))?;
+    Ok(number_after(limit, "terminate-after = ").map(|periods| period * periods))
+}
+
+/// After how many seconds the step that runs the tests of xtask on a Mac is stopped, as the text of `mac.yml` has it.
+fn limit_on_a_mac(mac: &str) -> Result<u64, String> {
+    let step = mac.split("\n      - ").find(|step| step.starts_with("name: The tests of xtask\n"));
+    let minutes = step.and_then(|step| number_after(step, "\n        timeout-minutes: "));
+    Ok(60 * minutes.ok_or("mac.yml: \"The tests of xtask\" has no limit in minutes")?)
 }
 
 /// The number that stands right after `words`.

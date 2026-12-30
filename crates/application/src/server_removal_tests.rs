@@ -6,7 +6,7 @@ use weft_domain::marketplace::MarketplaceService;
 use weft_domain::{
     AgentReport, EnvTarget, Placement, ProjectId, ServerConnection, Standing, TeamId, Timestamp,
 };
-use weft_ports::{KeySeen, MarketplaceStore, ServerStore};
+use weft_ports::{Deletes, KeySeen, MarketplaceStore, ServerStore};
 use weft_testkit::block_on;
 
 use super::*;
@@ -72,7 +72,7 @@ pub(crate) fn serves(
 /// Deletes the team's service `named`, which its server has yet to remove.
 pub(crate) fn deletes(services: &MemoryMarketplace, named: &str) {
     let name = MarketplaceName::parse(named).unwrap();
-    assert!(block_on(services.delete(&TeamId::first(), &name)).unwrap().is_some());
+    assert!(block_on(services.delete(&TeamId::first(), &name, Deletes::Any)).unwrap().is_some());
 }
 
 fn remove(world: &World) -> Result<TakenOff, RemoveError> {

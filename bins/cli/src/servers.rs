@@ -117,8 +117,24 @@ pub(crate) fn installed_on(installed: &ServerInstalled) -> String {
     lines.join("\n")
 }
 
-/// What a drain began, in words: the move, then each custom domain's record to change by hand, last, so each copies
-/// whole.
+/// What becomes of the marketplace `services` on `id`, which is drained; nothing where it has none.
+fn staying(id: &str, services: &[String]) -> Option<String> {
+    let (last, before) = services.split_last()?;
+    if before.is_empty() {
+        return Some(format!(
+            "{last} stays on {id} and goes on running: a service does not move. To have it on another server, back it \
+             up, delete it once the backup is complete, then provision it there and restore the backup."
+        ));
+    }
+    Some(format!(
+        "{} and {last} stay on {id} and go on running: a service does not move. To have one on another server, back it \
+         up, delete it once its backup is complete, then provision it there and restore the backup.",
+        before.join(", ")
+    ))
+}
+
+/// What a drain began, in words: the move, the services that stay, then each custom domain's record to change by hand,
+/// last, so each copies whole.
 pub(crate) fn drained(drained: &ServerDrained) -> String {
     let id = &drained.id;
     let mut lines = vec![match (&drained.moving, drained.apps) {
@@ -137,6 +153,7 @@ pub(crate) fn drained(drained: &ServerDrained) -> String {
         ),
         (None, _) => format!("{id} is draining: its apps move off it one at a time."),
     }];
+    lines.extend(staying(id, &drained.services));
     let to = drained.moving.as_ref().map_or("the new server", |moving| moving.to.as_str());
     for domain in &drained.repoint {
         match domain.records.as_slice() {

@@ -70,14 +70,14 @@ fn never_passes_a_run_that_ended_without_its_result() {
 #[test]
 fn ci_shakes_a_pull_request_for_a_dashboard_scenario_and_for_no_other() {
     let scenario = |tag: &str| format!("{tag}\nFeature: A\n  Scenario: One\n    Then it is there\n");
-    let only = Wanted { here: false, dashboard: true };
+    let only = Wanted { dashboard: true, ..Wanted::default() };
     let file = "specs/features/dashboard/a.feature";
     assert_eq!(planned_for("browser", file, &scenario("@browser")), only);
     assert_eq!(planned_for("browser-pending", file, &scenario("@browser @pending")), Wanted::default());
     let site = "specs/features/site/a.feature";
     assert_eq!(planned_for("browser-site", site, &scenario("@browser")), Wanted::default());
     let here = planned_for("browser-none", "specs/features/a.feature", &scenario(""));
-    assert_eq!(here, Wanted { here: true, dashboard: false });
+    assert_eq!(here, Wanted { here: true, ..Wanted::default() });
     assert_eq!(planned_for("browser-page", "web/dashboard/src/a.ts", "export {};"), Wanted::default());
 }
 
@@ -85,7 +85,7 @@ fn ci_shakes_a_pull_request_for_a_dashboard_scenario_and_for_no_other() {
 fn ci_shakes_a_pull_request_that_changes_only_a_step_of_a_dashboard_scenario() {
     let step = "Given(\"a page\", async () => {});\n";
     let planned = planned_for("browser-step", "web/dashboard/tests/steps/page.ts", step);
-    assert_eq!(planned, Wanted { here: false, dashboard: true });
+    assert_eq!(planned, Wanted { dashboard: true, ..Wanted::default() });
 }
 
 #[test]

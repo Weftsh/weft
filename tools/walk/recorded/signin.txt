@@ -21,6 +21,10 @@ si-oona asked, and GitHub says that you are si-piet. Nothing was granted.
 Choose si-oona at GitHub, or sign out of Weft in this browser to go on as si-piet. Run weft login again.
 -> ok       a browser left signed in gives the terminal nothing when somebody else is at GitHub, and its person can still finish
 
+== the sign-in screen of the hosted Weft says that signing in is agreeing to the terms, and no other Weft's does
+at app.weft.sh it says: By signing in you agree to the terms
+-> ok       the sign-in screen of the hosted Weft says that signing in is agreeing to the terms, and no other Weft's does
+
 == nothing the browser's history keeps of it signs anybody in
 the last address it was at holds: state, login, code
 the code found there is answered 401
@@ -63,6 +67,7 @@ $   (as si-ola)
     auto-deploy  on
     worker-only  off
     freeze  previews after 15 idle minutes (default); production stays on (default)
+    Memory: production 512 MB, previews 256 MB
     build   (the repository's or its framework's)
   = 0
 $ weft --json deploy si-app --branch idea
@@ -139,3 +144,9 @@ si-ola asked you onto their team (team_gh_si-ola). On it: si-ola, si-pia.
 Join si-ola's team
 You go on acting for the team you are on. Joining another lets you open its previews.
 -> ok       someone who starts a team of their own there instead is still kept out of the preview, and may join for it
+
+== a control plane whose GitHub is behind a certificate that only its SSL_CERT_FILE knows signs people in, and without that line nobody
+(browser) signed in as si-quin at /
+without it, si-quin reads: GitHub is unreachable
+GitHub could not be reached: io: invalid peer certificate: UnknownIssuer
+-> ok       a control plane whose GitHub is behind a certificate that only its SSL_CERT_FILE knows signs people in, and without that line nobody

@@ -92,8 +92,9 @@ const LOOKS_AFTER_RELOAD = {
 // The guardrails opened each tab of a project and waited until nothing was busy. The page's file says nothing of that, so
 // a look before React had started found an empty page: no button to check, and on a tab with none that must be there,
 // nothing said so (issue 2302). "The page does not show that token" passed on an empty page the same way.
+// A wait until something is busy, `toHaveCount(1)` or `not.toHaveCount(0)`, holds on no empty page and is left alone.
 const LOOKS_BEFORE_DRAWN = ["Literal[value=/aria-busy/]", "TemplateElement[value.raw=/aria-busy/]"].map((busy) => ({
-  selector: `ExpressionStatement[expression.argument.callee.property.name=/^(goto|reload)$/] + :matches(ExpressionStatement, ReturnStatement):has(CallExpression[callee.property.name='toHaveCount']) ${busy}`,
+  selector: `ExpressionStatement[expression.argument.callee.property.name=/^(goto|reload)$/] + :matches(ExpressionStatement, ReturnStatement):has(CallExpression[callee.property.name='toHaveCount'][arguments.0.value=0]:not([callee.object.property.name='not'])) ${busy}`,
   message:
     "Nothing is busy on a page that React has not started on yet, so this may look at an empty one. Wait with `drawn(page)` (dashboard/tests/steps/fixtures.ts), or first for something that only the drawn page has.",
 }));

@@ -23,6 +23,12 @@ async fn fresh_twice() -> ((PgStores, PgStores), ()) {
     ((stores.clone(), stores), ())
 }
 
+/// One fresh database as the services and all that a delete of one of them reaches.
+async fn whole() -> ((PgStores, PgStores, PgStores, PgStores, PgStores), ()) {
+    let (stores, ()) = fresh().await;
+    ((stores.clone(), stores.clone(), stores.clone(), stores.clone(), stores), ())
+}
+
 weft_testkit::project_store_contract!(async fresh(), run);
 weft_testkit::account_store_contract!(async fresh(), run);
 weft_testkit::invitation_store_contract!(async fresh(), run);
@@ -78,6 +84,7 @@ weft_testkit::marketplace_gone_contract!(async fresh_twice(), run);
 weft_testkit::server_services_contract!(async fresh_twice(), run);
 weft_testkit::marketplace_work_contract!(async fresh(), run);
 weft_testkit::marketplace_schedule_contract!(async fresh_twice(), run);
+weft_testkit::marketplace_last_backup_contract!(async whole(), run);
 weft_testkit::cloud_store_contract!(async fresh(), run);
 weft_testkit::activity_store_contract!(async fresh(), run);
 weft_testkit::alert_store_contract!(async fresh(), run);

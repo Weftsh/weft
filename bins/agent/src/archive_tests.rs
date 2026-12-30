@@ -4,7 +4,7 @@ use weft_contracts::seals::{Seal, TRAILER};
 use weft_domain::kept::KeptObject;
 use weft_domain::{ConfigKind, DeploySpec};
 use weft_ports::ObjectStore;
-use weft_testkit::{TempDir, block_on};
+use weft_testkit::{TempDir, block_on, write_program};
 
 use super::*;
 use crate::sealed::tests::Sealing;
@@ -26,8 +26,7 @@ fn checkout(dir: &Path) {
     std::fs::write(dir.join("node_modules/.pnpm/left-pad@1/node_modules/left-pad/index.js"), "pad").unwrap();
     symlink(".pnpm/left-pad@1/node_modules/left-pad", dir.join("node_modules/left-pad")).unwrap();
     let tool = dir.join("node_modules/.bin/tool");
-    std::fs::write(&tool, "#!/bin/sh\necho hi\n").unwrap();
-    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&tool, "#!/bin/sh\necho hi\n");
     std::fs::write(dir.join("index.html"), "<h1>v1</h1>").unwrap();
 }
 

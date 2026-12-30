@@ -23,9 +23,6 @@ pub(crate) const LONGEST: Duration = Duration::from_secs(30 * 60);
 /// is a few kilobytes, so nothing there is waited on for much over `ANSWERS_WITHIN`.
 const SLOWEST: u64 = 32 * 1024;
 
-/// S3's own most for an object sent in one request, as Weft sends each of its own: nothing larger is one of them.
-pub(crate) const LARGEST_FILE: u64 = 5 * 1024 * 1024 * 1024;
-
 /// The most one page of a listing may be: a thousand keys of a kilobyte each, escaped, and what S3 says of each.
 pub(crate) const LARGEST_PAGE: u64 = 8 * 1024 * 1024;
 

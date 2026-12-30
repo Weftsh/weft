@@ -49,6 +49,7 @@ weft-application.workspace = true
 weft-contracts.workspace = true
 weft-domain.workspace = true
 weft-ports.workspace = true
+weft-reach.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

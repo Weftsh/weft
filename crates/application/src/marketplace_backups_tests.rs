@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use weft_domain::marketplace::{
-    BackupRecord, BackupState, Dump, MarketplaceBackupConfig, MarketplaceName, MarketplaceService, NewWork,
-    ServiceStatus, Sha256Hex, WORK_LASTS, WorkEnd,
+    BackupRecord, BackupState, Deletion, Dump, MarketplaceBackupConfig, MarketplaceName, MarketplaceService,
+    NewWork, ServiceChange, ServiceStatus, Sha256Hex, WORK_LASTS, WorkEnd,
 };
 use weft_domain::{BackupId, ServerId, ServiceWorkId, TeamId};
 use weft_ports::{Clock, MarketplaceStore};
@@ -238,4 +238,28 @@ fn a_restore_without_a_size_and_a_sha_256_has_failed_at_once_with_why() {
         assert_eq!((after.status, after.work), (ServiceStatus::Failed, None));
         assert!(after.detail.as_ref().is_some_and(|why| why.contains(says)), "{:?}", after.detail);
     }
+}
+
+/// What its server says of the service besides, in the same words, is on nothing any more.
+#[test]
+fn a_service_is_gone_once_its_server_says_that_its_last_backup_is_complete() {
+    use super::super::{SaidOfService, WordOnService};
+    let world = world();
+    let (service, now) = (found(&world, "shop-db"), world.clock.now());
+    let bak_1 = BackupId::parse("bak_1").unwrap();
+    let place = weft_domain::BucketPlace::parse("https://s3.example.com", "auto", "backups", None).unwrap();
+    let last = NewWork::LastBackup(
+        Box::new(service.new_backup(bak_1.clone(), place, now)),
+        Deletion { redeploy: true },
+    );
+    let work = ServiceWorkId::parse("wrk_1").unwrap();
+    block_on(world.services.begin(&team(), &service.name, work.clone(), last, now)).unwrap().unwrap();
+    let stands = SaidOfService::Stands(ServiceChange::Stopped("it ended".to_owned()));
+    let word = WordOnService { stands: Some(stands), ended: Some((work, dumped())) };
+    let words = std::collections::BTreeMap::from([(service.id.clone(), word)]);
+    let srv_1 = ServerId::parse("srv_1").unwrap();
+    assert_eq!(block_on(world.marketplace().heard(&team(), &srv_1, words)), Ok(1));
+    assert_eq!(block_on(world.services.find(&team(), &service.name)), Ok(None));
+    let left = block_on(world.services.backups_of_deleted(&team(), &service.template)).unwrap();
+    assert_eq!(left.iter().map(|record| &record.id).collect::<Vec<_>>(), [&bak_1]);
 }

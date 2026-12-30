@@ -35,14 +35,6 @@ const LISTED: &[Listed] = &[
         &["crates/adapters/s3/src/lib.rs"],
     ),
     ("not moved yet: #2226", &["bins/agent/src/folder.rs"]),
-    (
-        "not moved yet: #2228",
-        &[
-            "crates/adapters/github/src/app.rs",
-            "crates/adapters/github/src/lib.rs",
-            "crates/adapters/github/src/pull_requests.rs",
-        ],
-    ),
     ("not moved yet: #2230", &["bins/agent/src/client_roots.rs", "bins/agent/src/release_check.rs"]),
     ("not moved yet: #2231", &["bins/cli/src/blobs.rs", "bins/cli/src/client.rs", "bins/cli/src/logs.rs"]),
     (

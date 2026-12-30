@@ -90,14 +90,15 @@ pub enum ServersCommand {
         /// on or off
         weft_logs: String,
     },
-    /// Destroy a server Weft created in a cloud account
+    /// Destroy a server Weft created in a cloud account: refused while apps run on it or a marketplace service is on it
     Destroy {
         /// The server's id, from `weft servers list`
         id: String,
     },
     /// Drain a server: it takes no new apps, and its apps move to the team's other servers one at a time, with no
-    /// request failing; refused when an app was deployed from a folder and the team's bucket does not hold its build,
-    /// when its next app fits on no other server, or when one is moving onto it
+    /// request failing; the marketplace services on it stay there and go on running; refused when an app was deployed
+    /// from a folder and the team's bucket does not hold its build, when its next app fits on no other server, or when
+    /// one is moving onto it
     Drain {
         /// The server's id, from `weft servers list`
         id: String,
@@ -108,8 +109,8 @@ pub enum ServersCommand {
         /// The server's id, from `weft servers list`
         id: String,
     },
-    /// Remove a server Weft did not make: refused while apps run on it; Weft takes itself off it over SSH, forgets
-    /// its key and answers its agent no more
+    /// Remove a server Weft did not make: refused while apps run on it or a marketplace service is on it; Weft takes
+    /// itself off it over SSH, forgets its key and answers its agent no more
     Remove {
         /// The server's id, from `weft servers list`
         id: String,

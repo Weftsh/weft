@@ -4,16 +4,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use weft_domain::marketplace::{
-    BackupRecord, BackupState, MAX_BACKUPS_KEPT, MAX_BACKUPS_OF_DELETED, MAX_FAILURES_KEPT, MAX_SERVICES,
-    MarketplaceBackupConfig, MarketplaceLink, MarketplaceName, MarketplaceService, NewWork, RecordEnd,
-    ServiceChange, TemplateId, WorkEnd, next_due, to_forget,
+    BackupRecord, MAX_BACKUPS_KEPT, MAX_FAILURES_KEPT, MAX_SERVICES, MarketplaceBackupConfig,
+    MarketplaceLink, MarketplaceName, MarketplaceService, NewWork, RecordEnd, ServiceChange, TemplateId,
+    WorkEnd, next_due, to_forget,
 };
 use weft_domain::{BackupId, EnvTarget, ProjectId, ServerId, ServiceId, ServiceWorkId, TeamId, Timestamp};
-use weft_ports::{MarketplaceStore, MarketplaceStoreError, NewLink, Relinked};
+use weft_ports::{Deletes, Finished, MarketplaceStore, MarketplaceStoreError, NewLink, Relinked};
 
 use crate::activity::without_nuls;
 use crate::figures::LogBeside;
-use crate::marketplace_gone::remember;
 use crate::room::{Room, Services};
 use crate::{MemoryActivity, MemoryEnv, MemoryProjects, MemoryServers, lock};
 
@@ -23,7 +22,7 @@ use crate::{MemoryActivity, MemoryEnv, MemoryProjects, MemoryServers, lock};
 #[derive(Debug)]
 pub struct MemoryMarketplace {
     pub(crate) services: Arc<Mutex<Services>>,
-    by_id: Mutex<BTreeMap<ServiceId, (TeamId, MarketplaceName)>>,
+    pub(crate) by_id: Mutex<BTreeMap<ServiceId, (TeamId, MarketplaceName)>>,
     /// Every record of every team, oldest first.
     pub(crate) backups: Mutex<Vec<BackupRecord>>,
     pub(crate) backup_configs: Mutex<BTreeMap<ServiceId, MarketplaceBackupConfig>>,
@@ -37,7 +36,7 @@ pub struct MemoryMarketplace {
 
 impl MemoryMarketplace {
     /// Takes away the variables `service` wrote in the environments `within` names, and says which those were.
-    fn take_variables(
+    pub(crate) fn take_variables(
         &self,
         within: impl Fn(&ProjectId, &EnvTarget) -> bool,
         service: &ServiceId,
@@ -74,21 +73,21 @@ impl MemoryMarketplace {
     }
 
     /// The records `of` names, newest first.
-    fn records(&self, of: impl Fn(&BackupRecord) -> bool) -> Vec<BackupRecord> {
+    pub(crate) fn records(&self, of: impl Fn(&BackupRecord) -> bool) -> Vec<BackupRecord> {
         let mut found: Vec<_> = lock(&self.backups).iter().filter(|record| of(record)).cloned().collect();
         found.reverse();
         found.sort_by_key(|record| std::cmp::Reverse(record.created_at));
         found
     }
 
-    fn forget(&self, gone: &[BackupId]) {
+    pub(crate) fn forget(&self, gone: &[BackupId]) {
         lock(&self.backups).retain(|record| !gone.contains(&record.id));
     }
 
-    pub(crate) fn end_backup(&self, service: &ServiceId, (id, state): RecordEnd) {
-        if let Some(record) = lock(&self.backups).iter_mut().find(|record| record.id == id) {
-            record.state = state;
-            lock(&self.activity.0.0).entries.extend(record.entry().map(without_nuls));
+    pub(crate) fn end_backup(&self, service: &ServiceId, ended: &RecordEnd) {
+        if let Some(record) = lock(&self.backups).iter_mut().find(|record| record.id == ended.backup) {
+            record.state = ended.state.clone();
+            lock(&self.activity.0.0).entries.extend(record.entry(ended.last.is_some()).map(without_nuls));
         }
         let kept = self.records(|record| record.service == *service);
         self.forget(&to_forget(&kept, MAX_BACKUPS_KEPT, MAX_FAILURES_KEPT));
@@ -226,23 +225,9 @@ impl MarketplaceStore for MemoryMarketplace {
         &self,
         team: &TeamId,
         name: &MarketplaceName,
+        which: Deletes,
     ) -> Result<Option<BTreeSet<MarketplaceLink>>, MarketplaceStoreError> {
-        let servers = lock(&self.room.servers);
-        let mut services = lock(&self.services);
-        let Some(service) = services.remove(&(team.clone(), name.clone())) else {
-            return Ok(None);
-        };
-        remember(&mut lock(&self.room.gone), &servers, &service);
-        lock(&self.by_id).remove(&service.id);
-        lock(&self.backup_configs).remove(&service.id);
-        lock(&self.due).remove(&service.id);
-        let live: BTreeSet<ServiceId> = services.values().map(|service| service.id.clone()).collect();
-        let left = self.records(|record| record.team == *team && !live.contains(&record.service));
-        let unfinished = left.iter().filter(|record| record.state == BackupState::Pending);
-        let mut gone: Vec<BackupId> = unfinished.map(|record| record.id.clone()).collect();
-        gone.extend(to_forget(&left, MAX_BACKUPS_OF_DELETED, 0));
-        self.forget(&gone);
-        Ok(Some(self.take_variables(|_, _| true, &service.id)))
+        self.delete_service(&(team.clone(), name.clone()), which)
     }
 
     async fn set_backup_config(&self, config: MarketplaceBackupConfig) -> Result<(), MarketplaceStoreError> {
@@ -307,11 +292,9 @@ impl MarketplaceStore for MemoryMarketplace {
         let over = service.settle(now);
         service.begin(id, &work, now).map_err(MarketplaceStoreError::NotNow)?;
         if let Some(ended) = over {
-            self.end_backup(&service.id, ended);
+            self.end_backup(&service.id, &ended);
         }
-        if let NewWork::Backup(record) = work {
-            lock(&self.backups).push(*record);
-        }
+        lock(&self.backups).extend(work.record().cloned());
         *kept = service.clone();
         Ok(Some(service))
     }
@@ -323,17 +306,8 @@ impl MarketplaceStore for MemoryMarketplace {
         id: &ServiceWorkId,
         end: WorkEnd,
         now: Timestamp,
-    ) -> Result<Option<MarketplaceService>, MarketplaceStoreError> {
-        let mut services = lock(&self.services);
-        let Some(service) = services.get_mut(&(team.clone(), name.clone())) else { return Ok(None) };
-        if let Some(ended) = service.settle(now) {
-            self.end_backup(&service.id, ended);
-        }
-        let Some(record) = service.finish(id, end, now) else { return Ok(None) };
-        if let Some(ended) = record {
-            self.end_backup(&service.id, ended);
-        }
-        Ok(Some(service.clone()))
+    ) -> Result<Option<Finished>, MarketplaceStoreError> {
+        Ok(self.finish_work(&(team.clone(), name.clone()), id, end, now))
     }
 
     async fn backups(
@@ -380,6 +354,14 @@ mod tests {
         (MemoryMarketplace::beside(&projects, &env, &activity, &servers), env, projects)
     }
 
+    type Whole = (MemoryMarketplace, MemoryEnv, MemoryProjects, MemoryActivity, MemoryServers);
+
+    fn whole() -> Whole {
+        let (activity, servers) = (MemoryActivity::default(), MemoryServers::default());
+        let (projects, env) = (MemoryProjects::default(), MemoryEnv::default());
+        (MemoryMarketplace::beside(&projects, &env, &activity, &servers), env, projects, activity, servers)
+    }
+
     fn roomed() -> (MemoryMarketplace, MemoryServers) {
         let (activity, servers) = (MemoryActivity::default(), MemoryServers::default());
         let (projects, env) = (MemoryProjects::default(), MemoryEnv::default());
@@ -393,4 +375,5 @@ mod tests {
     weft_testkit::marketplace_links_contract!((stores(), ()));
     weft_testkit::marketplace_work_contract!((stores().0, ()));
     weft_testkit::marketplace_schedule_contract!((told(), ()));
+    weft_testkit::marketplace_last_backup_contract!((whole(), ()));
 }
