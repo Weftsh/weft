@@ -108,10 +108,12 @@ await step("a frozen app whose snapshot its server cannot read wakes for its vis
   const app = JSON.parse(fs.readFileSync(`${E}/data-a/frozen.json`, "utf8")).find((one) => one.endsWith(`/${id}`));
   check(app, "its server does not have drowsy frozen");
   const web = `${app.replace("/", ".")}.web`;
-  // A link that points to itself: there, and no read of it works. Apps are no containers here, so no snapshot stands in its place.
+  // A link that points to itself: there, and no read of it works. It takes the place of the record there is where apps are
+  // containers and a snapshot was taken; where they are plain processes there is none.
   const kept = `${E}/data-a/snapshots/${web}.json`;
   fs.mkdirSync(`${E}/data-a/snapshots`, { recursive: true, mode: 0o700 });
-  fs.symlinkSync(kept, kept);
+  fs.symlinkSync(kept, `${kept}.walk`);
+  fs.renameSync(`${kept}.walk`, kept);
   equal((await visit(drowsy, "/afresh")).status, 200, "what the visitor who wakes it is answered");
   const said = `could not read the snapshot of ${web}, so it starts afresh: `;
   await until("its log to say why", async () => (await weft("logs drowsy --lines 200", { code: 0 })).out.includes(said), { timeout: 60_000, every: 2000 });
