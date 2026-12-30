@@ -47,6 +47,10 @@ test("says what a link changed and what is deployed again for it", () => {
     "Unlinked shop: its variables taken out of production. Deploying production again with the change.",
   );
   assert.equal(afterRewiring({ ...did, environments: [] }, "Linked"), "Linked shop: no variable changed.");
+  assert.equal(
+    afterRewiring({ ...did, kept: ["One was left.", "Another was left."] }, "Linked"),
+    "Linked shop: its variables set in production.\nOne was left.\nAnother was left.",
+  );
 });
 
 test("says before it is done what an unlink, a delete and a restore take away", () => {

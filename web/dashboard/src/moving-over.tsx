@@ -13,7 +13,7 @@ export function MovingOver({ deployment, among }: { deployment: Deployment; amon
   const { moving_over: over, also_moving_over: also = [], runs_on: servers } = deployment;
   if (!over) return null;
   return (
-    <p className="text-sm text-muted-foreground">
+    <p className="whitespace-pre-line text-sm text-muted-foreground">
       <Words text={movingOver([over, ...also], among, servers)} />
     </p>
   );

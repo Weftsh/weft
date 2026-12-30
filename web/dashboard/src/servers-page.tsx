@@ -136,12 +136,7 @@ function Servers() {
           </Card>
         )}
       </Reveal>
-      {/* Each record to change by hand has a line of its own. */}
-      {said ? (
-        <div className="whitespace-pre-line">
-          <Notice>{said}</Notice>
-        </div>
-      ) : null}
+      {said ? <Notice>{said}</Notice> : null}
       {list && (listed || servers.error) ? <Old of={going} what="This list is" reads="the servers" /> : null}
       {list && listed ? (
         <ServerList

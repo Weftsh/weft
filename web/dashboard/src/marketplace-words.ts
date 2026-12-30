@@ -24,7 +24,7 @@ export function standing(service: MarketplaceService): string {
   return service.detail ? `${words}: ${service.detail}` : words;
 }
 
-/** What a link or an unlink changed, and what is deployed again to take it. */
+/** What a link or an unlink changed, and what is deployed again to take it, then a line for each that is not, with why. */
 export function afterRewiring(did: MarketplaceRewired, verb: "Linked" | "Unlinked"): string {
   const where = verb === "Linked" ? "set in" : "taken out of";
   const variables = did.environments.length
@@ -34,8 +34,7 @@ export function afterRewiring(did: MarketplaceRewired, verb: "Linked" | "Unlinke
     redeploy.environment === "production" ? "production" : `the preview of ${redeploy.branch}`,
   );
   const deploying = again.length ? ` Deploying ${listed(again)} again with the change.` : "";
-  const kept = (did.kept ?? []).map((why) => ` ${why}`).join("");
-  return `${verb} ${did.project}: ${variables}.${deploying}${kept}`;
+  return [`${verb} ${did.project}: ${variables}.${deploying}`, ...(did.kept ?? [])].join("\n");
 }
 
 /** What unlinking `project` does to it. */

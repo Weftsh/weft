@@ -57,7 +57,17 @@ test("setting a variable with nothing to deploy again says when it applies, or w
   );
   assert.equal(
     afterSet({ name: "KEY", environments: ["production"], kept: ["Nothing was deployed again: the plan is needed"] }),
-    "Set KEY for production. Nothing was deployed again: the plan is needed.",
+    "Set KEY for production.\nNothing was deployed again: the plan is needed.",
+  );
+  assert.equal(
+    afterSet({
+      name: "KEY",
+      environments: ["production", "preview"],
+      redeploys: [{ environment: "production", branch: "main", commit: "abc123", url: "https://shop.weft.sh" }],
+      kept: ["the preview of a was left", "the preview of b was left"],
+    }),
+    "Set KEY for production and previews. Deploying production again so it takes it.\nthe preview of a was left.\nthe preview of b was left.",
+    "a line for each that was left as it is",
   );
 });
 
