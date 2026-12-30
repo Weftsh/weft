@@ -37,12 +37,16 @@ fn a_run_asks_builds_and_puts_up_in_one_turn_and_none_that_waits_is_replaced() {
     );
 }
 
-/// A checkout with one manifest that says `state`, and its own script that names it.
+/// A checkout with one manifest that says `state`, its own script that names it, and each file that `ask` compares.
 fn checkout(tree: &Path, state: &str, script: &str) {
     for folder in [".cargo", "tools/lib", ".github/workflows"] {
         std::fs::create_dir_all(tree.join(folder)).unwrap();
     }
     for file in ["rust-toolchain.toml", ".cargo/config.toml", "Cargo.lock"] {
+        std::fs::write(tree.join(file), "").unwrap();
+    }
+    for file in compared(&job("ask")) {
+        std::fs::create_dir_all(tree.join(file).parent().unwrap()).unwrap();
         std::fs::write(tree.join(file), "").unwrap();
     }
     std::fs::write(tree.join("Cargo.toml"), state).unwrap();
@@ -97,7 +101,12 @@ fn a_run_builds_only_for_the_manifests_main_has_in_its_turn() {
     assert_eq!(builds("one", "one", NAME, ""), None, "GitHub refused");
     // specs/tla/WarmDependenciesOrderMC.must-fail-any-copy.cfg: what fails would fail again in each run that waits, and
     // the run of the push that mended it stands behind them.
+    let asks = job("ask");
+    let files = compared(&asks);
     for file in [".github/workflows/warm.yml", "tools/lib/warm-publish.sh"] {
+        assert!(files.contains(&file), "{files:?}");
+    }
+    for file in files {
         for mains in [Some("mended"), None] {
             let dir = TempFolder::new("warm-ask-copy");
             checkout(&dir, "one", NAME);
@@ -127,4 +136,90 @@ fn only_the_question_reads_main_as_it_is_now() {
     for step in build.steps.iter().chain(&job("publish").steps) {
         assert_eq!(of(step, "ref"), None);
     }
+}
+
+/// The files `ask` compares with `main`'s: what its `for file in` goes through.
+fn compared(ask: &Job) -> Vec<&str> {
+    let lists =
+        ask.body.lines().filter_map(|line| line.trim().strip_prefix("for file in ")?.strip_suffix("; do"));
+    let [list] = lists.collect::<Vec<_>>()[..] else { panic!("one list in `ask`: {}", ask.body) };
+    list.split_whitespace().collect()
+}
+
+/// The paths under `tools/` that a job of the workflow `text` names outside its comments, however it leads to them, and
+/// `ask` does not compare. `warm-name.sh` needs no place there: `ask` compares the names it gives.
+fn not_compared(text: &str) -> Vec<String> {
+    let jobs = jobs(text);
+    let compared = compared(jobs.iter().find(|job| job.name == "ask").unwrap());
+    // All of a job's lines: `JobStep::with` leaves out a `sparse-checkout` over several lines.
+    let lines = jobs.iter().flat_map(|job| job.body.lines()).filter(|line| !line.trim().starts_with('#'));
+    let words =
+        lines.flat_map(|line| line.split(|c: char| !(c.is_ascii_alphanumeric() || "._-/".contains(c))));
+    let paths = words.filter_map(|word| {
+        let (before, path) = word.split_once("tools/")?;
+        (before.is_empty() || before.ends_with('/')).then(|| format!("tools/{}", path.trim_end_matches('.')))
+    });
+    let mut missing: Vec<_> =
+        paths.filter(|path| path != "tools/lib/warm-name.sh" && !compared.contains(&path.as_str())).collect();
+    missing.sort();
+    missing.dedup();
+    missing
+}
+
+/// A small workflow made like warm.yml: `ask` compares `list` and runs `names`, a job runs `run`, another checks out
+/// `sparse`. Made up here, so that no change to warm.yml can fail a case below.
+fn made_up(list: &str, names: &str, run: &str, sparse: &str) -> String {
+    format!(
+        "jobs:
+  ask:
+    steps:
+      - id: ask
+        run: |
+          name=$({names})
+          for file in .github/workflows/warm.yml {list}; do
+            cmp -s \"$file\" \"main-now/$file\" || build=false
+          done
+  build:
+    needs: ask
+    steps:
+      # tools/lib/only-in-a-comment.sh
+      - run: {run}
+  publish:
+    needs: [ask, build]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: {sparse}
+          persist-credentials: false
+      - run: tools/lib/old.sh up
+"
+    )
+}
+
+/// One left out brings #2245 back for that script: the runs that wait fail with its old copy, ahead of its fix.
+#[test]
+fn every_script_the_workflow_runs_is_compared_with_mains() {
+    assert_eq!(
+        not_compared(WARM),
+        [""; 0],
+        "add it to the list that `ask` in warm.yml compares (decision 2245)"
+    );
+
+    let (old, new, name) = ("tools/lib/old.sh", "tools/lib/new.sh", "tools/lib/warm-name.sh");
+    assert_eq!(not_compared(&made_up(old, name, "cargo test", old)), [""; 0]);
+    assert_eq!(not_compared(&made_up("", name, "cargo test", old)), [old], "taken out of the list");
+    // Each is named until the list has it, wherever in the list it stands.
+    let named = |names: &str, run: &str, sparse: &str| {
+        assert_eq!(not_compared(&made_up(old, names, run, sparse)), [new], "{names}, {run}, {sparse}");
+        for list in [format!("{old} {new}"), format!("{new} {old}")] {
+            assert_eq!(not_compared(&made_up(&list, names, run, sparse)), [""; 0], "{list}");
+        }
+    };
+    for run in [new, "./tools/lib/new.sh", "main-now/tools/lib/new.sh", "\"$PWD/tools/lib/new.sh\" up"] {
+        named(name, run, old);
+        named(name, &format!("|\n          cargo test\n          {run}"), old);
+        named(run, "cargo test", old);
+    }
+    named(name, "cargo test", new);
+    named(name, "cargo test", &format!("|\n            {old}\n            {new}"));
 }

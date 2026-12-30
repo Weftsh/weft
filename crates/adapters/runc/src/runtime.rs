@@ -387,7 +387,7 @@ mod kept;
 
 #[cfg(test)]
 #[path = "memory_stops_tests.rs"]
-mod memory_stops;
+pub(crate) mod memory_stops;
 
 #[cfg(test)]
 #[path = "held_to_tests.rs"]

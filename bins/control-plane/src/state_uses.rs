@@ -153,11 +153,14 @@ impl<S: Stores> AppState<S> {
     }
 
     /// Marketplace services (decision 0214).
-    pub fn marketplace(&self) -> weft_application::TeamMarketplace<'_, S::Marketplace, S::Projects, S::Env> {
+    pub fn marketplace(
+        &self,
+    ) -> weft_application::TeamMarketplace<'_, S::Marketplace, S::Projects, S::Env, S::Servers> {
         weft_application::Marketplace {
             services: &self.marketplace,
             projects: &self.projects,
             env: &self.env,
+            servers: &self.servers,
             sealer: &*self.sealer,
             clock: &*self.clock,
             ids: &*self.ids,

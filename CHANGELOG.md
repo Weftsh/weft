@@ -5,6 +5,25 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 
 ## Unreleased
 
+## 0.1.38 (2026-12-29)
+
+### Servers
+
+- **Turn SSH passwords off with one command.** Run `sudo weft-ssh-keys-only on` on a server you connected, and its SSH
+  takes keys alone. It refuses while that could lock you out: root or a user in the group `sudo` has to have signed in
+  within the last seven days with a key that still works and is not Weft's. `off` turns passwords on again, and `status`
+  says which it is. The command comes to your servers with this release, with nothing to install (#2148).
+- Memory that Marketplace services hold will count as set aside in `weft servers diagnose`, the servers list and the
+  autoscaler's reasons, so an app is not sent to a server that only looks free. No service can be installed yet
+  (#2205).
+
+### Website and dashboard
+
+- Before you sign in at app.weft.sh, the page says that signing in is agreeing to the terms, and links them (#2174).
+- The Marketplace on weft.sh takes from Weft's own catalog which apps can be installed, so its list and each app's page
+  always say the same. None can be installed yet (#2177). Self-Hosted Neon's page will also say which servers take no
+  service: those that run apps as plain processes or under gVisor (#2192).
+
 ## 0.1.37 (2026-12-29)
 
 ### Servers

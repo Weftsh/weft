@@ -1,6 +1,6 @@
 //! The SSH guard of the runtime service: on a server Weft made, or where root chose it, whoever keeps guessing SSH
 //! passwords is shut out of SSH alone for ten minutes (`weft_domain::ssh`, decision 2042). It runs on a thread of its
-//! own, so that apps never wait for it.
+//! own, so that apps never wait for it. Root turns it on or off with the [`command`] `weft-ssh-guard`.
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -15,6 +15,8 @@ use crate::lasting::lasting;
 use crate::ssh_guard_rules::{Programs, Table};
 use crate::ssh_keys_only::put;
 
+#[path = "ssh_guard_command.rs"]
+pub mod command;
 #[path = "ssh_guard_journal.rs"]
 mod journal;
 
@@ -30,26 +32,10 @@ const LIMIT: Duration = Duration::from_secs(5);
 
 /// Starts the guard and comes back at once. Whatever happens to it, the service goes on.
 pub(crate) fn start() {
-    let programs = Programs {
-        nft: PathBuf::from("nft"),
-        sshd: PathBuf::from("sshd"),
-        sshd_folder: PathBuf::from("/run/sshd"),
-        limit: LIMIT,
-    };
-    let reader = journal::Programs {
-        setpriv: PathBuf::from("setpriv"),
-        journalctl: PathBuf::from("journalctl"),
-        limit: LIMIT,
-    };
-    let files = Files {
-        choice: PathBuf::from(CHOICE_FILE),
-        firewall: PathBuf::from(FIREWALL_FILE),
-        report: PathBuf::from(REPORT_FILE),
-    };
-    let mut guard = Guard::new(files, programs, reader);
+    let mut guard = Guard::under(Path::new("/"), Path::new(""));
     let follow = move || {
         loop {
-            guard.look(Instant::now(), SystemClock.now());
+            guard.look_now();
             std::thread::sleep(LOOK_EVERY);
         }
     };
@@ -64,16 +50,33 @@ pub(crate) fn start() {
 }
 
 /// The files the guard reads, and the one it writes.
+#[derive(Debug)]
 struct Files {
     choice: PathBuf,
     firewall: PathBuf,
     report: PathBuf,
 }
 
+impl Files {
+    fn under(root: &Path) -> Self {
+        let at = |file: &str| root.join(file.trim_start_matches('/'));
+        Self { choice: at(CHOICE_FILE), firewall: at(FIREWALL_FILE), report: at(REPORT_FILE) }
+    }
+
+    fn choice(&self) -> GuardChoice {
+        let (choice, firewall) = (found(&self.choice), found(&self.firewall));
+        GuardChoice::read(
+            choice.as_ref().map(Option::as_deref).map_err(String::as_str),
+            firewall.as_ref().map(Option::as_deref).map_err(String::as_str),
+        )
+    }
+}
+
 /// Root's choice, and when its file was written: written again it is a new one, whatever it said before.
 type Chosen = (GuardChoice, Option<Timestamp>);
 
-struct Guard {
+/// The guard of one server, as the service keeps it from one look to the next.
+pub struct Guard {
     files: Files,
     table: Table,
     reader: journal::Programs,
@@ -93,7 +96,31 @@ struct Guard {
     report_wrong: Warned,
 }
 
+impl std::fmt::Debug for Guard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Guard").field("files", &self.files).finish_non_exhaustive()
+    }
+}
+
 impl Guard {
+    /// The guard of the server whose files are under `root` and whose programs are in `programs`, or on the `PATH` where
+    /// that is empty.
+    #[must_use]
+    pub fn under(root: &Path, programs: &Path) -> Self {
+        let table = Programs {
+            nft: programs.join("nft"),
+            sshd: programs.join("sshd"),
+            sshd_folder: root.join("run/sshd"),
+            limit: LIMIT,
+        };
+        let reader = journal::Programs {
+            setpriv: programs.join("setpriv"),
+            journalctl: programs.join("journalctl"),
+            limit: LIMIT,
+        };
+        Self::new(Files::under(root), table, reader)
+    }
+
     fn new(files: Files, programs: Programs, reader: journal::Programs) -> Self {
         // `/run` is emptied as the server starts, and so is the firewall: no report, no table.
         let before = found(&files.report);
@@ -117,8 +144,14 @@ impl Guard {
         }
     }
 
+    /// One look of the service's, now.
+    pub fn look_now(&mut self) {
+        self.look(Instant::now(), SystemClock.now());
+    }
+
     /// Reads the choice and follows it: the table where the choice changed or the last time was long enough ago, and
-    /// while it is on the journal, each time. Then says how that stands.
+    /// while it is on the journal, each time. Then says how that stands, as of `clock`, the time from before all this: a
+    /// report from after root's choice was written goes by that choice (`specs/tla/SshGuardChoice.tla`).
     fn look(&mut self, now: Instant, clock: Timestamp) {
         let chosen = self.choice();
         let anew = self.chosen.as_ref() != Some(&chosen);
@@ -210,12 +243,7 @@ impl Guard {
         let written = std::fs::metadata(&self.files.choice).and_then(|is| is.modified()).ok();
         let written = written.and_then(|at| at.duration_since(UNIX_EPOCH).ok());
         let written = written.and_then(|since| u64::try_from(since.as_millis()).ok());
-        let (choice, firewall) = (found(&self.files.choice), found(&self.files.firewall));
-        let choice = GuardChoice::read(
-            choice.as_ref().map(Option::as_deref).map_err(String::as_str),
-            firewall.as_ref().map(Option::as_deref).map_err(String::as_str),
-        );
-        (choice, written.map(Timestamp::from_millis))
+        (self.files.choice(), written.map(Timestamp::from_millis))
     }
 }
 

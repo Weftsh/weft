@@ -193,6 +193,7 @@ marketplace.list | people | 200 | own 200 | {}
 marketplace.show | people | 200 | 404 | {"service":"acme-db"}
 # Nothing in the catalog can be made yet: a row that makes one is asked for once something can.
 marketplace.provision | people | 400 | 400 | {"template":"neon","name":"$new"}
+marketplace.provision | people | 400 | 400 | {"template":"neon","name":"$new","server":"srv_acme1"}
 marketplace.link | people | 200 | 404 | {"service":"acme-db","project":"acme-shop"}
 marketplace.link | people | 404 | 404 | {"service":"their-db","project":"acme-shop"}
 marketplace.unlink | people | 404 | 404 | {"service":"their-db","project":"acme-shop"}

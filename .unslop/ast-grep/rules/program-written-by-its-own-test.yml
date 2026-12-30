@@ -1,0 +1,268 @@
+id: program-written-by-its-own-test
+language: Rust
+severity: error
+message: 'A program is written by the process that starts it: this process may still hold the program open as it is run ("Text file busy"): write it with `weft_testkit::write_program`, copy it with `weft_testkit::copy_program`, in xtask write it with `temp_folder::write_program`'
+note: |
+  A program that another thread starts holds, from its fork to its exec, every file this process has open just then, and
+  the kernel runs no file that somebody has open to write (#993, #2222). A rename does not help: it is the same file. So a
+  child writes the program. It shows only now and then, where tests share a process (`cargo xtask shake`, `cargo test`)
+  or the code under test starts programs on threads of its own.
+  A file counts as made a program where one function opens it to write and gives it a mode its owner may run it by, and
+  one thing ties the two: the same path (`path`, `&path`, `dir.join(path)`), the same open file, or the same options it is
+  opened with, in one chain of calls or by one name. That both are in one function is not enough: a mode that is only
+  compared with, or that a folder beside the file is given, is none of the file's.
+  Not seen here, and as wrong:
+  - a mode that a child gives (`chmod +x` after `fs::write`): this process had the file open all the same;
+  - a mode the file had before it was written over, or that another function or another file gives it;
+  - a path that goes by one name as the file is written and by another as it gets its mode, also after a rename; a file
+    handed on (`let file = made?`), or opened once to write and once more for its mode; options that a `let` binds with
+    their mode (`let options = OpenOptions::new().mode(0o755).clone()`); what a `match` binds, or a `let` third in its
+    brackets;
+  - a mode with a bit more than who may do what (`0o4755`), or put together (`mode | 0o111`);
+  - a program copied from a path that does not say it is one, with no mode given (`fs::copy(shell, &at)`).
+  A name that one function binds twice counts as one thing: give the second a name of its own.
+utils:
+  # An argument's place.
+  first: { nthChild: { position: 1, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } } }
+  second: { nthChild: { position: 2, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } } }
+  # A place in the brackets of a `let`, told by the commas before it: `nthChild` passes over a `_`.
+  one: { not: { follows: { stopBy: end, regex: '^,$' } } }
+  other:
+    follows: { stopBy: end, regex: '^,$' }
+    not: { follows: { stopBy: end, regex: '^,$', follows: { stopBy: end, regex: '^,$' } } }
+  # A mode with which its owner may run the file.
+  runs: { kind: integer_literal, regex: '^0o0?[1357][0-7]{2}(_?u32)?$' }
+  # The same by the name a `let` of the function or a `const` of the file gave it.
+  runs-by-name:
+    kind: identifier
+    pattern: $MODE
+    any:
+      - inside:
+          stopBy: end
+          kind: function_item
+          has:
+            stopBy: end
+            kind: let_declaration
+            any:
+              - all: [{ has: { field: pattern, pattern: $MODE } }, { has: { field: value, matches: runs } }]
+              - all:
+                  - has: { field: pattern, kind: tuple_pattern, has: { matches: one, any: [{ pattern: $MODE }, { kind: mut_pattern, has: { pattern: $MODE } }] } }
+                  - has: { field: value, kind: tuple_expression, has: { all: [{ matches: one }, { matches: runs }] } }
+              - all:
+                  - has: { field: pattern, kind: tuple_pattern, has: { matches: other, any: [{ pattern: $MODE }, { kind: mut_pattern, has: { pattern: $MODE } }] } }
+                  - has: { field: value, kind: tuple_expression, has: { all: [{ matches: other }, { matches: runs }] } }
+      - inside:
+          stopBy: end
+          kind: source_file
+          has:
+            stopBy: end
+            any: [{ kind: const_item }, { kind: static_item }]
+            all: [{ has: { field: name, pattern: $MODE } }, { has: { field: value, matches: runs } }]
+  mode: { any: [{ matches: runs }, { matches: runs-by-name }] }
+  # A mode that is given, and not one that is compared with or masked by: `from_mode(0o755)`, `perms.set_mode(0o755)`.
+  gives:
+    kind: call_expression
+    all:
+      - has: { field: function, regex: '(^|::)from_mode$|\.(set_mode|mode)$' }
+      - has: { field: arguments, has: { matches: mode } }
+  # The permissions handed over give it: where they stand, or by a name that was bound to it or had it set.
+  permissions:
+    any:
+      - matches: given
+      - matches: permissions-by-name
+      - has: { stopBy: end, matches: permissions-by-name }
+  given: { any: [{ matches: gives }, { has: { stopBy: end, matches: gives } }] }
+  permissions-by-name:
+    kind: identifier
+    pattern: $PERMISSIONS
+    inside:
+      stopBy: end
+      kind: function_item
+      has:
+        stopBy: end
+        any:
+          - kind: let_declaration
+            any:
+              - all: [{ has: { field: pattern, pattern: $PERMISSIONS } }, { has: { field: value, matches: given } }]
+              - all:
+                  - has: { field: pattern, kind: tuple_pattern, has: { matches: one, any: [{ pattern: $PERMISSIONS }, { kind: mut_pattern, has: { pattern: $PERMISSIONS } }] } }
+                  - has: { field: value, kind: tuple_expression, has: { all: [{ matches: one }, { matches: given }] } }
+              - all:
+                  - has: { field: pattern, kind: tuple_pattern, has: { matches: other, any: [{ pattern: $PERMISSIONS }, { kind: mut_pattern, has: { pattern: $PERMISSIONS } }] } }
+                  - has: { field: value, kind: tuple_expression, has: { all: [{ matches: other }, { matches: given }] } }
+          - matches: gives
+            has: { field: function, has: { field: value, pattern: $PERMISSIONS } }
+  # A path, with or without its `&`.
+  path:
+    any:
+      - { kind: reference_expression, has: { field: value, pattern: $PATH } }
+      - { not: { kind: reference_expression }, pattern: $PATH }
+  # The same in a folder, for a function of the test's own that takes it from there: `dir.join("tool")` for `"tool"`.
+  joined:
+    any:
+      - matches: join
+      - { kind: reference_expression, has: { field: value, matches: join } }
+  join:
+    kind: call_expression
+    all:
+      - has: { field: function, regex: '\.join$' }
+      - has: { field: arguments, has: { all: [{ matches: first }, { matches: path }] } }
+  # The file at that path is open to write in this process, by `std::fs`, `tokio::fs`, the bare name or a method.
+  opened:
+    kind: call_expression
+    any:
+      - all: [{ matches: opens-first }, { has: { field: arguments, has: { all: [{ matches: first }, { matches: path }] } } }]
+      - all: [{ matches: opens-second }, { has: { field: arguments, has: { all: [{ matches: second }, { matches: path }] } } }]
+  opened-joined:
+    kind: call_expression
+    any:
+      - all: [{ matches: opens-first }, { has: { field: arguments, has: { all: [{ matches: first }, { matches: joined }] } } }]
+      - all: [{ matches: opens-second }, { has: { field: arguments, has: { all: [{ matches: second }, { matches: joined }] } } }]
+  opens-first: { any: [{ has: { field: function, regex: '(^|::|\.)write$' } }, { matches: opens-a-file }] }
+  # `File::create(..)`, and options that say `write` or `append` before their `.open(..)`: in one chain, or by their name.
+  opens-a-file:
+    kind: call_expression
+    any:
+      - has: { field: function, regex: '(^|::)File::(create|create_new)$|(?s)\.(write|append)\(.*\.open$' }
+      - all:
+          - has: { field: function, regex: '\.open$', has: { field: value, pattern: $OPTIONS } }
+          - inside:
+              stopBy: end
+              kind: function_item
+              has:
+                stopBy: end
+                kind: call_expression
+                has: { field: function, regex: '\.(write|append)$', has: { stopBy: end, pattern: $OPTIONS } }
+  # What `File::create(..)` answers, with anything done to it on the way (`.await`, `?`).
+  file: { any: [{ matches: opens-a-file }, { has: { stopBy: end, matches: opens-a-file } }] }
+  binds-the-file:
+    any: [{ kind: let_declaration }, { kind: let_condition }]
+    all:
+      - any:
+          - all:
+              - has: { field: pattern, not: { kind: tuple_pattern }, any: [{ pattern: $FILE }, { has: { stopBy: end, pattern: $FILE } }] }
+              - has: { field: value, matches: file }
+          - all:
+              - has: { field: pattern, kind: tuple_pattern, has: { matches: one, any: [{ pattern: $FILE }, { kind: mut_pattern, has: { pattern: $FILE } }] } }
+              - has: { field: value, kind: tuple_expression, has: { all: [{ matches: one }, { matches: file }] } }
+          - all:
+              - has: { field: pattern, kind: tuple_pattern, has: { matches: other, any: [{ pattern: $FILE }, { kind: mut_pattern, has: { pattern: $FILE } }] } }
+              - has: { field: value, kind: tuple_expression, has: { all: [{ matches: other }, { matches: file }] } }
+  opens-second: { has: { field: function, regex: '(^|::|\.)copy$' } }
+  of-the-system: { regex: '"/(usr/)?(local/)?s?bin/|CARGO_BIN_EXE_' }
+  of-the-system-by-name:
+    any:
+      - matches: bound-to-the-system
+      - { kind: reference_expression, has: { field: value, matches: bound-to-the-system } }
+  bound-to-the-system:
+    kind: identifier
+    pattern: $FROM
+    inside:
+      stopBy: end
+      kind: function_item
+      has:
+        stopBy: end
+        kind: let_declaration
+        all:
+          - has: { field: pattern, any: [{ pattern: $FROM }, { has: { stopBy: end, pattern: $FROM } }] }
+          - has: { field: value, matches: of-the-system }
+rule:
+  any:
+    # A file written or copied, and made a program by the same path, in either order and by whatever functions:
+    # `set_permissions(&at, ..)`, `self.set_mode(&at, 0o755)`.
+    - kind: call_expression
+      all:
+        - any:
+            - all:
+                - has: { field: function, regex: '(^|::)set_permissions$' }
+                - has: { field: arguments, has: { all: [{ matches: second }, { matches: permissions }] } }
+            - all:
+                - has: { field: function, regex: '(^|::|\.)(set_mode|mode|chmod)$' }
+                - has: { field: arguments, has: { all: [{ matches: second }, { matches: mode }] } }
+        - any:
+            - all:
+                - has: { field: arguments, has: { all: [{ matches: first }, { matches: path }] } }
+                - inside: { stopBy: end, kind: function_item, has: { stopBy: end, any: [{ matches: opened }, { matches: opened-joined }] } }
+            - all:
+                - has: { field: arguments, has: { all: [{ matches: first }, { matches: joined }] } }
+                - inside: { stopBy: end, kind: function_item, has: { stopBy: end, matches: opened } }
+    # The same by the file that is open: where it is opened, or by the name it has.
+    - kind: call_expression
+      all:
+        - has: { field: function, regex: '\.set_permissions$' }
+        - has: { field: arguments, has: { matches: permissions } }
+        - any:
+            - has: { field: function, has: { field: value, matches: file } }
+            - all:
+                - has: { field: function, has: { field: value, pattern: $FILE } }
+                - inside: { stopBy: end, kind: function_item, has: { stopBy: end, matches: binds-the-file } }
+    # Its mode given as it is opened, by the options that open it: in one chain, or by their name.
+    - kind: call_expression
+      all:
+        - matches: gives
+        - has: { field: function, regex: '\.mode$' }
+        - any:
+            - inside: { stopBy: end, field: function, kind: call_expression, has: { field: function, regex: '\.open$' } }
+            - all:
+                - has: { field: function, has: { stopBy: end, kind: identifier, pattern: $OPENS } }
+                - inside:
+                    stopBy: end
+                    kind: function_item
+                    has:
+                      stopBy: end
+                      kind: field_expression
+                      all: [{ has: { field: field, regex: ^open$ } }, { has: { field: value, any: [{ pattern: $OPENS }, { has: { stopBy: end, pattern: $OPENS } }] } }]
+    # A program of the system, or one of ours, copied: its mode comes with it.
+    - kind: call_expression
+      all:
+        - has: { field: function, regex: '(^|::)copy$' }
+        - has: { field: arguments, has: { all: [{ matches: first }, { any: [{ matches: of-the-system }, { matches: of-the-system-by-name }] }] } }
+ignores:
+  # No tests: what Weft itself unpacks of a release, and of a tool, on a server.
+  - "bins/agent/src/release_check.rs"
+  - "crates/adapters/toolchains/src/programs.rs"
+  # Not mended yet, each under the issue that does it.
+  # #2260
+  - "crates/adapters/buildah/src/testing.rs"
+  - "crates/adapters/process/src/lib_tests.rs"
+  - "crates/adapters/toolchains/src/lib_tests.rs"
+  - "crates/adapters/runc/src/builds_image_tests.rs"
+  - "crates/adapters/runc/src/builds_tests.rs"
+  - "crates/adapters/runc/src/check_tests.rs"
+  - "crates/adapters/runc/src/delegation_tests.rs"
+  - "crates/adapters/runc/src/network.rs"
+  - "crates/adapters/runc/src/network_upgrade.rs"
+  - "crates/adapters/runc/src/network_version.rs"
+  # #2261
+  - "crates/application/src/edge_addresses_tests.rs"
+  - "crates/application/src/install_apt_tests.rs"
+  - "crates/application/src/install_criu_tests.rs"
+  - "crates/application/src/install_lockdown_tests.rs"
+  - "crates/application/src/install_pasta_keepalive_tests.rs"
+  - "crates/application/src/install_pasta_tests.rs"
+  - "crates/application/src/install_releases_tests.rs"
+  - "crates/application/src/install_router_tests.rs"
+  - "crates/application/src/install_tests.rs"
+  - "crates/application/src/install_uninstall_etc_weft_tests.rs"
+  - "crates/application/src/install_uninstall_left_tests.rs"
+  - "crates/application/src/install_uninstall_tests.rs"
+  # #2262
+  - "bins/agent/src/archive_tests.rs"
+  - "bins/agent/src/nofile_limit.rs"
+  - "bins/cli/src/install_mac_tests.rs"
+  - "bins/cli/src/install_signature_tests.rs"
+  - "bins/cli/src/install_tests.rs"
+  - "bins/router/tests/handover.rs"
+  # #2263
+  - "xtask/src/check_specs_tests.rs"
+  - "xtask/src/deploy_scripts_etc_weft_tests.rs"
+  - "xtask/src/deploy_scripts_sandbox.rs"
+  - "xtask/src/semgrep.rs"
+  - "xtask/src/workflows_ci_tests.rs"
+  - "xtask/src/workflows_factory_tests.rs"
+  - "xtask/src/workflows_mac_tests.rs"
+  - "xtask/src/workflows_main_mac_tests.rs"
+  - "xtask/src/workflows_nightly_tests.rs"
+  - "xtask/src/workflows_order_tests.rs"
+  - "xtask/src/workflows_walk_tests.rs"
+  - "xtask/src/workflows_warm_tests.rs"

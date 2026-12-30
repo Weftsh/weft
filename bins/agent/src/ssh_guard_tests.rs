@@ -14,14 +14,14 @@ use super::*;
 mod blocking;
 
 /// Answers `sshd -T` with the file `settings`, and like sshd not at all without its folder.
-const SSHD: &str = r#"echo "sshd $*" >> "$at/calls"
+pub(super) const SSHD: &str = r#"echo "sshd $*" >> "$at/calls"
 if [ ! -d "$at/run/sshd" ]; then echo "Missing privilege separation directory: $at/run/sshd" >&2; exit 255; fi
 cat "$at/settings""#;
 
 /// A table is the file `chain` with its rules and the file `set` with its addresses and how long each is blocked, which
 /// loading rules leaves alone. As nft does, it adds no address that is there, takes out none that is not, and refuses to
 /// take one out in the run that empties its set (Linux 6.18, of an IPv6 /64 that was in it before).
-const NFT: &str = r#"echo "nft $1" | head -n 1 >> "$at/calls"
+pub(super) const NFT: &str = r#"echo "nft $1" | head -n 1 >> "$at/calls"
 case $1 in
   list) cat "$at/chain" ;;
   *"delete table"*) rm -f "$at/chain" "$at/set" ;;
@@ -39,7 +39,7 @@ case $1 in
 esac"#;
 
 /// What sshd says of the two lines `Port 22` and `Port 2222`.
-const TWO_PORTS: &str = "port 22\nport 2222\naddressfamily any\nlistenaddress [::]:22\nlistenaddress 0.0.0.0:22\n\
+pub(super) const TWO_PORTS: &str = "port 22\nport 2222\naddressfamily any\nlistenaddress [::]:22\nlistenaddress 0.0.0.0:22\n\
                          listenaddress [::]:2222\nlistenaddress 0.0.0.0:2222\nusepam yes\n";
 
 const GUESSER: &str = "203.0.113.7";

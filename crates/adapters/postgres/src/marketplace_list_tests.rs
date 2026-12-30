@@ -3,7 +3,7 @@
 
 use weft_domain::marketplace::{MarketplaceService, WORK_LASTS};
 use weft_domain::{TeamId, Timestamp};
-use weft_ports::{MarketplaceStore, ProjectStore};
+use weft_ports::{MarketplaceStore, ProjectStore, ServerStore};
 use weft_testkit::project_store::project;
 
 use super::{LIST, MarketplaceList};
@@ -11,7 +11,7 @@ use crate::PgStores;
 use crate::tests::{fresh, run};
 
 /// For each table, rows that read back and one, its name ending in `bad`, that does not. `#` is the team's number.
-const ROWS: [&str; 4] = [
+const ROWS: [&str; 5] = [
     "UPDATE projects SET repo = 'not a repository' WHERE id = 'prj_#bad'",
     "INSERT INTO marketplace_services (id, team, name, template, status, server, port, work, work_backup, work_until, \
      sealed_password, detail, created_at) VALUES \
@@ -26,6 +26,8 @@ const ROWS: [&str; 4] = [
     "INSERT INTO marketplace_backup_config (service, team, endpoint, region, bucket, access_key, sealed_secret, \
      connected_at) VALUES ('svc_#db', 'team_#', 'https://s3.example.com', 'auto', 'backups', 'AKIA', 'secret', 1), \
      ('svc_#cache', 'team_#', 'https://s3.example.com', 'auto', 'backups', 'AKIA', 'secret', 1)",
+    "INSERT INTO servers (id, team, agent_version, first_seen, last_seen) VALUES ('srv_#a', 'team_#', '0.1.0', 1, 7), \
+     ('srv_#b', 'team_#', '0.1.0', 1, 9)",
 ];
 
 const NOW: Timestamp = Timestamp::from_millis(10);
@@ -64,6 +66,12 @@ async fn one_by_one(stores: &PgStores, team: &TeamId, now: Timestamp) -> Marketp
         services: stores.of_team(team).await.unwrap().into_iter().map(settled).collect(),
         projects: ProjectStore::list(stores, team).await.unwrap(),
         backed: stores.backup_configured_ids(team).await.unwrap(),
+        called: ServerStore::list(stores, team)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|s| (s.id, s.last_seen))
+            .collect(),
     }
 }
 
@@ -85,7 +93,7 @@ fn reads_what_each_table_s_own_read_does_for_one_team_alone() {
                 ("shop-db", "running", 3, true),
             ];
             assert_eq!(shown, expected, "work past its end is over, and `bad` is left out");
-            assert_eq!((list.projects.len(), list.backed.len()), (2, 2), "{list:?}");
+            assert_eq!((list.projects.len(), list.backed.len(), list.called.len()), (2, 2, 2), "{list:?}");
             assert_eq!(list, one_by_one(&stores, &team(number), NOW).await);
             let later = NOW.plus(WORK_LASTS);
             let list = stores.marketplace_list(&team(number), later).await.unwrap();
@@ -115,7 +123,7 @@ fn every_table_is_asked_for_the_team_s_rows_alone() {
     let own = "service = ANY (ARRAY(SELECT id FROM marketplace_services WHERE team = $1))";
     let asked = LIST.replace(own, "team = $1");
     let tables: Vec<&str> = asked.split(" FROM ").skip(1).filter(|read| !read.starts_with('(')).collect();
-    assert_eq!(tables.len(), 4, "{tables:#?}");
+    assert_eq!(tables.len(), 5, "{tables:#?}");
     for table in tables {
         assert!(table.contains("team = $1"), "{table}");
     }

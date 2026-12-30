@@ -1,6 +1,8 @@
 //! What a container's real cgroup says once something in it is stopped for memory, and that it says no such thing of
 //! one that ended any other way.
 
+use std::time::{Duration, Instant};
+
 use weft_ports::MemoryStops;
 
 use super::tests::{Fixture, build, eventually, fixture, spec};
@@ -11,11 +13,34 @@ const WEB: &str = "prj_1.rev_1.web";
 /// seconds, and a newer one holds nothing of it.
 const TAKES_ALL: &str = "exec node -e 'const held = []; for (;;) held.push(Buffer.alloc(16 << 20, 1));'";
 
+/// How long an app may take to go over its memory. On a busy machine that is far more than the ten seconds `eventually`
+/// gives what happens at once.
+pub(crate) const FILLS_WITHIN: Duration = Duration::from_secs(240);
+
+/// Waits for what follows from memory taken past its limit, failing after [`FILLS_WITHIN`].
+fn once_filled(mut condition: impl FnMut() -> bool) {
+    let started = Instant::now();
+    while !condition() {
+        assert!(started.elapsed() < FILLS_WITHIN, "never happened in {FILLS_WITHIN:?}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Runs `command`, which takes more memory than it may, until it exits, and answers what it printed.
+pub(crate) fn output_once_filled(fixture: &Fixture, command: &str) -> String {
+    start(fixture, command);
+    once_filled(|| ended(fixture));
+    fixture.runtime().read_output(WEB, 0).0
+}
+
 /// Starts `command` as the app's web process, held to a preview's 256 MB.
+fn start(fixture: &Fixture, command: &str) {
+    fixture.runtime().start(&spec(WEB, command, &build(fixture, "rev_1"))).unwrap();
+}
+
 fn started(command: &str) -> Fixture {
     let fixture = fixture();
-    let build = build(&fixture, "rev_1");
-    fixture.runtime().start(&spec(WEB, command, &build)).unwrap();
+    start(&fixture, command);
     fixture
 }
 
@@ -30,7 +55,7 @@ fn ended(fixture: &Fixture) -> bool {
 #[test]
 fn a_process_that_takes_more_memory_than_it_may_is_counted_after_it_ended_and_until_it_is_stopped() {
     let fixture = started(TAKES_ALL);
-    eventually(|| ended(&fixture));
+    once_filled(|| ended(&fixture));
     let told = stops(&fixture);
     assert!(told.over_since(&MemoryStops::default()), "{told:?}");
     assert_eq!(told.limit_mb, 256);
@@ -43,7 +68,7 @@ fn a_child_that_takes_more_memory_than_they_may_is_counted_while_the_process_run
     // One line of 600 MB, which `tail` must hold whole.
     let fixture =
         started("head -c 600m /dev/zero | tail > /dev/null; echo \"it ended with $?\"; exec sleep 60");
-    eventually(|| fixture.runtime().read_output(WEB, 0).0.contains("it ended with 137"));
+    once_filled(|| fixture.runtime().read_output(WEB, 0).0.contains("it ended with 137"));
     let told = stops(&fixture);
     assert!(told.over_since(&MemoryStops::default()), "{told:?}");
     assert!(!ended(&fixture));

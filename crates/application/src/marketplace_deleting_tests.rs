@@ -35,7 +35,8 @@ fn change(world: &World, name: &str, to: ServiceChange) {
 fn provisioned(world: &World, template: &str, name: &str) -> MarketplaceService {
     let entry = catalog_entry(&TemplateId::parse(template).unwrap()).unwrap();
     let (name, srv_1) = (MarketplaceName::parse(name).unwrap(), ServerId::parse("srv_1").unwrap());
-    let begun = world.marketplace().begun(&team(), entry, name, Some(srv_1)).unwrap();
+    let begun = world.marketplace().begun(&team(), entry, name).unwrap();
+    let begun = MarketplaceService { server: Some(srv_1), ..begun };
     block_on(world.services.create(begun.clone())).unwrap();
     begun
 }

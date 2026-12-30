@@ -7,6 +7,7 @@ use weft_contracts::{
     MarketplaceCatalogItem, MarketplaceLetGo, MarketplaceRewired, MarketplaceServiceDeleted,
     MarketplaceServiceView, ProvisionMarketplaceService, RestoreMarketplaceService,
 };
+use weft_domain::Timestamp;
 
 use crate::args::MarketplaceCommand;
 use crate::changes;
@@ -42,8 +43,9 @@ pub(crate) fn execute(
         MarketplaceCommand::Catalog => MarketplaceDone::Catalog(client.get("/v1/marketplace/catalog")?),
         MarketplaceCommand::List => MarketplaceDone::Listed(client.get("/v1/marketplace/services")?),
         MarketplaceCommand::Show { service } => MarketplaceDone::Shown(client.get(&path(&service, ""))?),
-        MarketplaceCommand::Provision { template, name } => MarketplaceDone::Provisioned(
-            client.post("/v1/marketplace/services", &ProvisionMarketplaceService { template, name })?,
+        MarketplaceCommand::Provision { template, name, server } => MarketplaceDone::Provisioned(
+            client
+                .post("/v1/marketplace/services", &ProvisionMarketplaceService { template, name, server })?,
         ),
         MarketplaceCommand::Delete { service, without_backup, dry_run, no_redeploy } => {
             // Only where it is said: a control plane from before refuses a word it does not know.
@@ -135,22 +137,27 @@ pub(crate) fn text(done: &MarketplaceDone) -> String {
         }
         MarketplaceDone::Listed(list) => list
             .iter()
-            .map(|s| format!("{} ({}) — {} · {}", s.name, s.template, s.status, projects_of(s)))
+            .map(|s| format!("{} ({}) — {}{} · {}", s.name, s.template, s.status, on(s), projects_of(s)))
             .collect::<Vec<_>>()
             .join("\n"),
         MarketplaceDone::Shown(view) => format!(
-            "{} ({}) is {}. Projects: {}. BYO-S3 backup: {}.",
+            "{} ({}) is {}{}. Projects: {}. BYO-S3 backup: {}.",
             view.name,
             view.template,
             view.status,
+            on(view),
             projects_of(view),
             if view.has_backup_config { "configured" } else { "not configured" }
         ),
         MarketplaceDone::Linked(did) => rewired(did, ["Linked", "Would link"], "set in"),
         MarketplaceDone::Unlinked(did) => rewired(did, ["Unlinked", "Would unlink"], "taken out of"),
         MarketplaceDone::Provisioned(view) => format!(
-            "Provisioned {} from {}. Status: {}. Link a project with `weft marketplace link {} <project>`.",
-            view.name, view.template, view.status, view.name
+            "Provisioned {} from {}{}. Status: {}. Link a project with `weft marketplace link {} <project>`.",
+            view.name,
+            view.template,
+            on(view),
+            view.status,
+            view.name
         ),
         MarketplaceDone::Deleted(gone) if gone.deleted => {
             let did = if gone.dry_run { "Would delete" } else { "Deleted" };
@@ -212,6 +219,16 @@ fn said(mut lines: Vec<String>, dry_run: bool) -> String {
         lines.push("Nothing was changed.".to_owned());
     }
     lines.join("\n")
+}
+
+/// ` on srv_1`, and since when nothing is known of the service while that server is offline.
+fn on(view: &MarketplaceServiceView) -> String {
+    let Some(server) = &view.server else { return String::new() };
+    let silent = view.server_silent_since.map(|at| {
+        let at = Timestamp::from_millis(at).to_the_minute();
+        format!(" (offline: nothing is known of it since {at})")
+    });
+    format!(" on {server}{}", silent.unwrap_or_default())
 }
 
 fn projects_of(view: &MarketplaceServiceView) -> String {

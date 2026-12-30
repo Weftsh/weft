@@ -24,7 +24,7 @@ mod command;
 #[path = "ssh_keys_only_files.rs"]
 mod key_files;
 
-pub(crate) use command::{leave_command, put};
+pub(crate) use command::{leave_commands, put};
 
 const USAGE: &str = "usage: sudo weft-ssh-keys-only on | off | status";
 const CONFIG: &str = "/etc/ssh/sshd_config";
@@ -52,8 +52,20 @@ pub struct Answer {
 }
 
 impl Answer {
-    fn done(said: String) -> Self {
+    pub(crate) fn done(said: String) -> Self {
         Self { said, code: 0 }
+    }
+
+    /// Prints it, what went wrong apart from the rest, and answers the code to end with.
+    pub(crate) fn print(self) -> i32 {
+        let Self { said, code } = self;
+        // `println!` would panic where nobody reads it any more.
+        let _ = if code == 0 {
+            writeln!(std::io::stdout(), "{said}")
+        } else {
+            writeln!(std::io::stderr(), "{said}")
+        };
+        code
     }
 }
 
@@ -64,12 +76,7 @@ pub fn on_this_server(words: &[String]) -> i32 {
     let _ = ctrlc::set_handler(|| ());
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     let server = SshKeysOnly::under(Path::new("/"), Path::new(""));
-    let Answer { said, code } =
-        server.answer(&words, rustix::process::geteuid().is_root(), SystemClock.now());
-    // `println!` would panic where nobody reads it any more.
-    let _ =
-        if code == 0 { writeln!(std::io::stdout(), "{said}") } else { writeln!(std::io::stderr(), "{said}") };
-    code
+    server.answer(&words, rustix::process::geteuid().is_root(), SystemClock.now()).print()
 }
 
 /// The file at [`KEYS_ONLY_FILE`].
