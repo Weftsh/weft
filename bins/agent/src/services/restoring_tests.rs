@@ -12,7 +12,7 @@ use weft_testkit::block_on;
 
 use super::*;
 use crate::services::running::tests::DB;
-use crate::services::work::tests::{Backed, HOUR, ROWS, ends, work};
+use crate::services::work::tests::{Backed, HOUR, ROWS, ends, many_files, work};
 
 /// What the service holds, and what a restore has made beside it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,6 +87,28 @@ fn a_service_is_restored_from_the_dump_that_was_made_and_the_dump_goes() {
     let (words, limit) = db.server.runtime.commands_run().remove(0);
     assert!(words[2].starts_with("/var/lib/weft-dumps/"), "{words:?}");
     assert!(limit < HOUR && limit > HOUR / 2, "what is left of its time once the dump is here: {limit:?}");
+}
+
+/// What the container left in the dump's place may take long to remove, also where the command never ran.
+#[test]
+fn a_restore_has_ended_only_once_its_dump_is_off_the_disk() {
+    let mut db = Backed::up("service-restore-slow-to-remove");
+    let dumps = db.server.data.path().join("services/svc_1/dumps");
+    let leaves = dumps.clone();
+    db.server.runtime.commands_end(move |_, words| {
+        let dump = leaves.join(words[2].rsplit('/').next().unwrap());
+        std::fs::remove_file(&dump).unwrap();
+        many_files(&dump);
+        ends(Some(0), "")
+    });
+    in_the_bucket(&db, "w1", ROWS);
+    db.tells(Some(restore("w1")));
+    assert_eq!((db.ended("w1"), db.dumps()), (ServiceWorkEnd::Restored, 0));
+    in_the_bucket(&db, "w2", ROWS);
+    many_files(&dumps.join(sha256_hex(b"w2")));
+    db.tells(Some(restore("w2")));
+    assert!(db.failed("w2").starts_with("cannot hand the dump to the service: "));
+    assert_eq!((db.dumps(), commands(&db)), (0, 1));
 }
 
 /// Whoever may write to the bucket may change what is there.
