@@ -2,8 +2,8 @@
 
 // One of the team's marketplace services, as `weft marketplace` drives it (decision 0214): where it stands, each project
 // linked to it with a button that unlinks it, a form that links another, where its backups go, the backups it can be
-// restored from, and deleting it. What reaches an app's variables or the service's data carries `data-agent-confirm`, so
-// a browser agent leaves it to a person; restoring and deleting ask for the service's name first.
+// restored from, and deleting it (`marketplace-delete.tsx`). What reaches an app's variables or the service's data carries
+// `data-agent-confirm`, so a browser agent leaves it to a person; restoring and deleting ask for the service's name first.
 
 import { call, type Inputs, type MarketplaceBackup, type MarketplaceService } from "@weft/sdk";
 import { Button, Confirm, cx, SelectField, TextField } from "@weft/ui";
@@ -11,12 +11,12 @@ import { useState, type FormEvent } from "react";
 
 import { startsFrom } from "./current.tsx";
 import { projectHref } from "./links.ts";
+import { DeleteService } from "./marketplace-delete.tsx";
 import {
   afterRewiring,
   answers,
   backedUpTo,
   backedUpWhen,
-  deleting,
   neverRan,
   restoring,
   standing,
@@ -357,19 +357,7 @@ export function MarketplaceServiceCard({
           </>
         )}
         {/* Last, so that the first thing to do with one that runs is to link a project. */}
-        <li className="flex items-center justify-between gap-3 px-4 py-3">
-          <p className="min-w-0 text-sm text-muted-foreground">Deleting it takes everything it holds with it.</p>
-          <Confirm
-            verb="Delete"
-            subject={service.name}
-            title={`Delete ${service.name}?`}
-            consequence={deleting(service)}
-            action={async () => {
-              await call("marketplace.delete", { service: service.name });
-              onChanged();
-            }}
-          />
-        </li>
+        <DeleteService service={service} onChanged={onChanged} />
       </ul>
     </section>
   );
