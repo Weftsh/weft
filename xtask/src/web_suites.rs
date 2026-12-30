@@ -69,7 +69,7 @@ impl Suite {
         };
         let read = |file: &str| std::fs::read_to_string(root.join(file)).unwrap_or_default();
         let mut found = Vec::new();
-        given(scripts, script, &mut Vec::new(), &read, folder, &mut found);
+        given(scripts, script, &mut Vec::new(), &read, folder, &mut found)?;
         Ok(found)
     }
 }
@@ -126,16 +126,20 @@ fn given(
     read: &dyn Fn(&str) -> String,
     folder: &str,
     found: &mut Vec<Pattern>,
-) {
+) -> std::result::Result<(), String> {
     if seen.iter().any(|known| known == script) {
-        return;
+        return Ok(());
     }
     seen.push(script.to_owned());
-    let text = scripts.get(script).and_then(Value::as_str).unwrap_or_default();
+    let text = match scripts.get(script) {
+        None => return Ok(()),
+        Some(Value::String(text)) => text,
+        Some(_) => return Err(format!("{folder}/package.json: its script `{script}` is no text")),
+    };
     for command in text.split(['&', '|', ';']) {
         let words: Vec<&str> = command.split_whitespace().skip_while(|word| word.contains('=')).collect();
         match words.as_slice() {
-            ["pnpm", "run", other, ..] => given(scripts, other, seen, read, folder, found),
+            ["pnpm", "run", other, ..] => given(scripts, other, seen, read, folder, found)?,
             ["node", args @ ..] if args.contains(&"--test") => {
                 let files = args.iter().filter(|arg| !arg.starts_with('-'));
                 found.extend(files.filter_map(|file| Pattern::new(folder, file)));
@@ -147,6 +151,7 @@ fn given(
             _ => {}
         }
     }
+    Ok(())
 }
 
 /// What a program in JavaScript hands `node`, each still in its quotes: the strings right after a `"--test"`.
