@@ -148,13 +148,24 @@ done
 wait_for "all $SERVERS servers calling in" 120 online
 for i in $(seq 1 "$SERVERS"); do weft projects create "app$i" --repo acme/app > /dev/null && weft deploy "app$i" > /dev/null; done
 for i in $(seq 1 "$SERVERS"); do wait_for "app$i built and ready" 600 ready "app$i"; done
-# Each app's name and the router of the server it was placed on, from each server's routing table.
+# Each app's name and the router of the server it was placed on, from each server's routing table, which has the app a
+# moment after its deployment reads ready (specs/tla/GoingLive.tla).
 python3 - "$R" "$SERVERS" "$ROUTERS" > "$R/apps.txt" << 'PY' || fail "the apps were not spread one to a server"
-import json, sys
+import json, sys, time
 r, servers, routers = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+def routes_of(i):
+    try:
+        return json.load(open(f"{r}/s{i}/routes.json"))["routes"]
+    except FileNotFoundError:
+        return []
+by = time.monotonic() + 60
+while True:
+    tables = [routes_of(i) for i in range(1, servers + 1)]
+    if all(any(route["environment"] == "production" for route in routes) for routes in tables) or time.monotonic() >= by:
+        break
+    time.sleep(0.5)
 placed = {}
-for i in range(1, servers + 1):
-    routes = json.load(open(f"{r}/s{i}/routes.json"))["routes"]
+for i, routes in enumerate(tables, 1):
     hosts = {route["host"] for route in routes if route["environment"] == "production"}
     if len(hosts) != 1 or len({route["project"] for route in routes}) != 1:
         sys.exit(f"server {i} serves {sorted(route['host'] for route in routes)}")

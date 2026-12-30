@@ -97,7 +97,9 @@ write() { # <app> <version> <seconds its build takes>
   echo "require('http').createServer((q, r) => r.end('$1 $2\\n')).listen(process.env.PORT);" > "$work/server.js"
   git -C "$work" add -A && git -C "$work" -c user.name=e2e -c user.email=e2e@example.com commit -qm "$1 $2" && git -C "$work" -c push.negotiate=false push -q origin main
 }
-visitor() { # <app>: asks it every second from now on
+reached() { timeout 1 python3 -I "$ROOT/tools/e2e/ask.py" "http://dns:80/" "$(cat "$E/host-$1")" 60 /dev/null | grep -q " 1 asked, 1 answered 200$"; } # <app>: asked once, as its visitor asks
+visitor() { # <app>: asks it every second from its first answer on, which comes a moment after its deployment reads ready
+  within 60 reached "$1" || { hold "$1 answers at its address" false; return; }
   background "visitor-$1" python3 -I "$ROOT/tools/e2e/ask.py" "http://dns:80/" "$(cat "$E/host-$1")" 1 "$E/asked-$1"
 }
 create() { # <app> <seconds its build takes>
@@ -213,7 +215,7 @@ deploys() {
   behind v3
   hold "it waited, and was built after the long one" [ "$(gap)" -ge $((LONG * 1000)) ]
 }
-summary() { # 2. how every app was answered, from its first deploy on
+summary() { # 2. how every app was answered, from its first answer on
   local app
   step "2. every app asked every second"
   for app in $APPS $NEW; do [ -f "$E/pids/visitor-$app" ] && kill "$(cat "$E/pids/visitor-$app")"; done
