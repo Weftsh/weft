@@ -181,7 +181,6 @@ async fn one_teams_server_cannot_send_another_teams_servers_back() {
 /// name is in neither team's log, in no mail, in no line the control plane writes and not in the operator's view.
 #[tokio::test]
 async fn a_server_that_names_another_teams_project_learns_nothing_of_it() {
-    weft_testkit::traced::heard_on_every_thread();
     let state = releasing();
     let (theirs, now) = (TeamId::parse("team_other").unwrap(), state.clock.now());
     let key = outsiders_key(&state, &ServerId::parse("srv_9").unwrap());

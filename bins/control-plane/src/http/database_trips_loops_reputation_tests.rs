@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use tokio::time::timeout;
 use weft_adapter_fakes::FakeReputation;
-use weft_testkit::{heard_on_every_thread, traced_through};
+use weft_testkit::traced_through;
 
 use super::super::relay::{new_database, run};
 use super::super::teams;
@@ -15,7 +15,6 @@ use super::super::teams;
 /// Two teams of two productions each, and `team_hubot`'s first alias names no deployment that could be one.
 #[tokio::test]
 async fn an_alias_that_does_not_read_back_costs_no_other_production_its_check() {
-    heard_on_every_thread();
     let url = new_database("reputation_unreadable").await;
     let state = teams::plane(&url).await.with_reputation(Arc::new(FakeReputation::default()));
     teams::two_teams(&state, 2).await;
@@ -34,7 +33,6 @@ async fn an_alias_that_does_not_read_back_costs_no_other_production_its_check() 
 
 #[tokio::test]
 async fn a_read_that_fails_is_said_and_leaves_every_production_to_the_next_pass() {
-    heard_on_every_thread();
     let url = new_database("reputation_unread").await;
     let reputation = Arc::new(FakeReputation::default());
     let state = teams::plane(&url).await.with_reputation(reputation.clone());

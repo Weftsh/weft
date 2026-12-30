@@ -5,7 +5,7 @@ use weft_ports::{
     AppStateStore, CloudStore, DomainStore, HygieneStore, MoveStore, ProjectStore, ServerStore, SpreadStore,
 };
 use weft_testkit::project_store::project;
-use weft_testkit::{heard_on_every_thread, traced_through};
+use weft_testkit::traced_through;
 
 use super::{LIST, MADE, ServerList};
 use crate::PgStores;
@@ -96,7 +96,6 @@ async fn one_by_one(stores: &PgStores, team: &TeamId) -> ServerList {
 
 #[test]
 fn reads_what_each_table_s_own_read_does_for_one_team_alone_and_says_the_rows_it_leaves_out() {
-    heard_on_every_thread();
     run(async {
         let (stores, ()) = fresh().await;
         for number in ["1", "2"] {

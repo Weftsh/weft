@@ -14,7 +14,7 @@ use weft_domain::{
 };
 use weft_ports::{Clock as _, ServerStore as _, UptimeProbe};
 use weft_testkit::billing_store::save;
-use weft_testkit::{heard_on_every_thread, traced_through};
+use weft_testkit::traced_through;
 
 use super::super::relay::{Counted, Relay, Trip, new_database, run};
 use super::super::teams;
@@ -307,7 +307,6 @@ async fn a_pass_over_moves_asks_what_waits_once_and_once_a_turn_and_only_where_a
 /// As where nothing else that is due can be told: each team with a move takes its turn, and no other.
 #[tokio::test]
 async fn a_pass_over_moves_that_cannot_read_what_waits_goes_on_and_says_so() {
-    heard_on_every_thread();
     let (world, url) = deploys_wait(2, true).await;
     teams::booked(&world.state, "octocat", 1).await;
     run(&url, "ALTER TABLE jobs RENAME TO away").await;
