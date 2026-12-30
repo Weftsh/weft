@@ -1,8 +1,9 @@
-//! A service's Postgres for the tests of its password: the template's own `start.sh` and its own rules of who may connect.
+//! A service's Postgres for the tests of what undoes a linked app's changes: the template's own `start.sh` and its own rules of who may connect.
 //!
 //! Each has a server of its own, as the one the other tests share asks nobody for a password and was not started by that
 //! script. In place of the image's entrypoint stands `ENTRYPOINT`, which does what that one does with the first start.
 
+use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::{MetadataExt, chown};
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
@@ -11,7 +12,7 @@ use std::time::Duration;
 
 use weft_testkit::time_that_ran::Limit;
 
-use super::super::template;
+use super::template;
 
 pub(super) const ENTRYPOINT: &str = r#"#!/bin/sh
 set -e
@@ -217,6 +218,14 @@ impl Drop for Served {
     fn drop(&mut self) {
         self.stops();
     }
+}
+
+/// The first line it answers with, or nothing where it ended.
+pub(super) fn told(session: &mut Child, sql: &str) -> String {
+    session.stdin.as_mut().unwrap().write_all(sql.as_bytes()).unwrap();
+    let mut said = String::new();
+    BufReader::new(session.stdout.as_mut().unwrap()).read_line(&mut said).unwrap();
+    said
 }
 
 /// Whether there was such a process, or group of them.
