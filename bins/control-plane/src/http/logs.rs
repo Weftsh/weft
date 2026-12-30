@@ -7,8 +7,8 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, Path, Query, State};
 use serde::Deserialize;
 use weft_contracts::{ErrorCode, LogBatch, LogLineView, LogView};
-use weft_domain::{ProjectId, RevisionId, Timestamp};
-use weft_ports::{LogLine, NewLogLine};
+use weft_domain::{ProjectId, Revision, RevisionId, RevisionStatus, Timestamp};
+use weft_ports::{BUILD_PROCESS, LogLine, NewLogLine};
 
 use super::Team;
 use super::agent_caller::AgentCaller;
@@ -47,9 +47,27 @@ pub(super) async fn build<S: Stores>(
     let project = state.projects().get(&team, &name).await?;
     let unknown = || Failure::new(ErrorCode::NotFound, format!("no deployment {id} in this project"));
     let revision = RevisionId::parse(&id).map_err(|_| unknown())?;
-    state.deployments().get(&project.id, &revision).await?.ok_or_else(unknown)?;
+    let deployment = state.deployments().get(&project.id, &revision).await?.ok_or_else(unknown)?;
     let lines = state.logs().build_log(&project.id, &revision, query.after, query.lines).await?;
+    // Only a read of the whole log: whoever follows it would be told again each time they ask.
+    if lines.is_empty() && query.after.is_none() && deployment.status == RevisionStatus::Skipped {
+        return Ok(Json(nothing_built(&deployment)));
+    }
     Ok(Json(view(lines, query.after)))
+}
+
+/// The one line a skipped deployment's build log has when none is kept, and why it was skipped. It is in no store, so its
+/// `seq` is 0, before every line that is.
+fn nothing_built(deployment: &Revision) -> LogView {
+    let why = deployment.failure.as_deref().unwrap_or("this deployment was skipped.");
+    let line = LogLineView {
+        seq: 0,
+        revision: deployment.id.to_string(),
+        process: BUILD_PROCESS.to_owned(),
+        at: deployment.created_at.as_millis(),
+        text: format!("Nothing was built: {why}"),
+    };
+    LogView { lines: vec![line], next: 0 }
 }
 
 /// Lines as a reader gets them, and where to read from next: the last line's `seq`, or the `after` asked for.

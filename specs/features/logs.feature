@@ -48,6 +48,17 @@ Feature: Logs
     And the latest deployment's build log shows "npm warn deprecated left-pad"
     And the latest deployment's build log shows "Error: DATABASE_URL is not set"
 
+  Scenario: The build log of a push that was skipped says that nothing was built, and why
+    Given the repository acme/shop has this vercel.json:
+      """
+      { "git": { "deploymentEnabled": { "docs/*": false } } }
+      """
+    And a server is connected
+    When GitHub delivers a push of "docs/intro" at commit "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d" to acme/shop
+    And the server takes its next job
+    And shop's 50 newest build logs are of other builds
+    Then the latest deployment's build log shows "Nothing was built: vercel.json's git.deploymentEnabled turns off deploys of `docs/intro`"
+
   Scenario: Variables' values are redacted from build logs
     Given the repository acme/shop builds with "echo connecting to $DATABASE_URL"
     And a server is connected
