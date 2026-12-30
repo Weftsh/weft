@@ -107,6 +107,30 @@ async fn the_answer_taken_again_is_the_same_code_and_one_code_makes_one_token() 
     assert_eq!(answers[1].json()["error"], "invalid_grant", "{}", answers[1].body);
 }
 
+/// The answer kept while a new release started: a code as the release before wrote it, with the person beside the rest.
+#[tokio::test]
+async fn an_answer_the_release_before_kept_says_to_start_again() {
+    let world = World::new().await;
+    let program = Program::of(&world).await;
+    let away = program.away(&world).await;
+    let code = away.named(&world.github, person("octocat"));
+    let returned = format!("/v1/auth/github/callback?code={code}&state={}", away.state);
+    let page = send(&world.app, Method::GET, &returned, &[("cookie", &away.jar)], "").await;
+    let kept = page.headers[header::SET_COOKIE].to_str().unwrap();
+    let (name, sealed) = kept.split(';').next().unwrap().split_once('=').unwrap();
+    let mut answered: Value = codes::ANSWERED.open(&world.state, sealed).unwrap();
+    let sends = async |answered: &Value| {
+        let jar = format!("{name}={}", codes::ANSWERED.seal(&world.state, answered));
+        send(&world.app, Method::GET, &goes_on_to(&page), &[("cookie", &jar)], "").await
+    };
+    assert!(handed(&sends(&answered).await), "sealed again as it was, it is taken");
+    let code = answered["to"]["code"].as_object_mut().unwrap();
+    let whom = code.remove("whom").unwrap();
+    code.extend(whom["person"].as_object().unwrap().clone());
+    let answer = sends(&answered).await;
+    assert_refused(&answer, StatusCode::BAD_REQUEST, "Start again from where you began.");
+}
+
 #[tokio::test]
 async fn reading_and_saying_no_answer_at_once_and_reading_reaches_no_variable() {
     let world = World::new().await;
