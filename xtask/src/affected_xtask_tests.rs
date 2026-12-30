@@ -115,11 +115,12 @@ fn tests_every_crate_for_the_settings_its_tests_are_run_with() {
     assert!(plan.site.is_none() && !plan.dashboard && !plan.app_sdk && plan.specs == Specs::Skip);
 }
 
-/// The crates that nextest's settings run `linked-tmp.sh` before the tests of.
-fn started_with_the_linked_tmpdir(settings: &str) -> BTreeSet<String> {
+/// The crates that nextest's settings run the set-up script of that name before the tests of.
+fn started_with(setup: &str, settings: &str) -> BTreeSet<String> {
+    let runs_it = format!("\nsetup = \"{setup}\"");
     settings
         .split("\n[")
-        .filter(|section| section.contains("\nsetup = \"linked-tmp\""))
+        .filter(|section| section.contains(&runs_it))
         .flat_map(|section| section.split("package(").skip(1))
         .filter_map(|rest| rest.split(')').next().map(str::to_owned))
         .collect()
@@ -128,15 +129,26 @@ fn started_with_the_linked_tmpdir(settings: &str) -> BTreeSet<String> {
 /// nextest runs `linked-tmp.sh` before the tests of the crates its settings name, and a change to it ran xtask's alone.
 #[test]
 fn tests_every_crate_whose_tests_start_with_the_linked_tmpdir() {
-    let named = started_with_the_linked_tmpdir(include_str!("../../.config/nextest.toml"));
+    let named = started_with("linked-tmp", include_str!("../../.config/nextest.toml"));
     assert_eq!(Scope::Packages(named.clone()), crates(&["weft-cli", "weft-folders", "xtask"]));
     let plan = plan_for(&files(&["tools/lib/linked-tmp.sh"]), &workspace());
     assert_eq!(plan.rust, Scope::Packages(named));
 }
 
-/// Every filter of the settings was read, so a time limit for one crate's tests failed the test above.
+/// The script that opens `/dev/net/tun` before the container tests, and the one that holds the function it calls.
 #[test]
-fn a_setting_of_another_kind_starts_no_crate_with_the_linked_tmpdir() {
+fn tests_every_crate_whose_tests_start_with_the_device_open() {
+    let named = started_with("open-tun", include_str!("../../.config/nextest.toml"));
+    assert_eq!(Scope::Packages(named), crates(&["weft-adapter-runc"]));
+    for script in ["tools/lib/open-tun.sh", "tools/lib/e2e-server.sh"] {
+        let plan = plan_for(&files(&[script]), &workspace());
+        assert_eq!(plan.rust, crates(&["weft-adapter-runc", "xtask"]), "{script}");
+    }
+}
+
+/// Every filter of the settings was read, so a time limit for one crate's tests failed the tests above.
+#[test]
+fn a_setting_of_another_kind_starts_no_crate_with_a_script() {
     let settings = r#"
 [[profile.default.overrides]]
 filter = "package(weft-domain)"
@@ -146,12 +158,16 @@ slow-timeout = "60s"
 filter = "package(xtask) or package(weft-cli)"
 setup = "linked-tmp"
 
+[[profile.default.scripts]]
+filter = "package(weft-folders)"
+setup = "open-tun"
+
 [[profile.default.overrides]]
 filter = "package(weft-ports)"
 slow-timeout = "60s"
 "#;
-    let named = started_with_the_linked_tmpdir(settings);
-    assert_eq!(Scope::Packages(named), crates(&["weft-cli", "xtask"]));
+    assert_eq!(Scope::Packages(started_with("linked-tmp", settings)), crates(&["weft-cli", "xtask"]));
+    assert_eq!(Scope::Packages(started_with("open-tun", settings)), crates(&["weft-folders"]));
 }
 
 /// `cargo xtask check` takes one of node's tests anywhere under `tools/`, so adding or changing it has to run it.

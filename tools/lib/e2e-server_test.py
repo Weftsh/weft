@@ -221,6 +221,29 @@ exec rm -r "$5" """)
         self.assertEqual(tun.stat().st_mode & 0o777, 0o666)
         self.assertNotIn(str(tun), self.run_it("server.sh", "start", "b", WEFT_RUNTIME="containers"))
 
+    def test_the_device_is_opened_before_the_container_tests_where_no_stack_was_started(self):
+        tun = self.tmp / "tun"
+
+        def open_tun():
+            ran = subprocess.run(["bash", self.tree / "tools/lib/open-tun.sh"], capture_output=True, text=True, timeout=120,
+                                 env={"PATH": f"{self.tmp}/bin:{os.environ['PATH']}"})
+            self.assertEqual((ran.returncode, ran.stdout), (0, ""), ran.stderr)
+            return ran.stderr
+
+        self.assertEqual(open_tun(), "")
+        self.assertFalse(tun.exists())
+        tun.touch()
+        tun.chmod(0o600)
+        self.assertRegex(open_tun(), rf"\A{tun} is now open to every user.*\n\Z")
+        self.assertEqual(tun.stat().st_mode & 0o777, 0o666)
+        self.assertEqual(open_tun(), "")
+
+        # As for a user who is not root, which the one who runs this may be.
+        self.program(self.tmp / "bin/chmod", 'echo "chmod: Operation not permitted" >&2; exit 1')
+        tun.chmod(0o600)
+        self.assertRegex(open_tun(), rf"\A{tun} is not open .*chmod: Operation not permitted.*sudo chmod 0666 {tun}\n\Z")
+        self.assertEqual(tun.stat().st_mode & 0o777, 0o600)
+
     def test_a_server_from_the_cloud_is_the_one_its_user_data_names(self):
         self.scaling("on")
         self.assertIn("clouds scaling hetzner off", self.run_it("server.sh", "start", "1"))
