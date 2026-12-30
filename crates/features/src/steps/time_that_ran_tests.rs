@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::sync::Arc;
 use std::time::{Duration, Instant as Real};
 
-use super::{Limit, NOTED_EVERY, Notes, is_real};
+use super::{Asked, Limit, NOTED_EVERY, Notes, answered, is_real};
 
 const LIMIT: Duration = Duration::from_secs(10);
 const MINUTE: Duration = Duration::from_secs(60);
@@ -122,6 +122,40 @@ async fn what_never_comes_ends_the_wait_on_a_machine_that_stands_still_again_and
     };
     machine.limit().wait_for::<()>(never).await.unwrap_err();
     assert_eq!(rounds.get(), 6);
+}
+
+/// A call that never returns, as one to a server that takes the connection and says nothing.
+fn never() -> Result<(), ureq::Error> {
+    loop {
+        std::thread::park();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_call_that_never_returns_ends_at_its_limit_and_not_by_a_halt() {
+    let machine = Machine::new();
+    let asked = Asked::under(machine.limit(), never);
+    machine.runs(3 * SECOND).await;
+    machine.stands_still(MINUTE).await;
+    assert!(asked.look().is_none(), "the halt ended it");
+    // The first note after it is of the halt.
+    machine.runs(NOTED_EVERY + 5 * SECOND).await;
+    assert!(asked.look().is_none(), "it ended before its limit");
+    machine.runs(SECOND).await;
+    assert_eq!(asked.look().unwrap().unwrap_err(), "no answer in 10s");
+}
+
+#[test]
+fn a_call_is_waited_for_with_no_runtime() {
+    assert_eq!(answered(MINUTE, || Ok("it came")), Ok("it came"));
+    assert_eq!(answered(NOTED_EVERY, never), Err("no answer in 100ms".to_owned()));
+    let refused = answered(MINUTE, || Err::<(), _>(ureq::Error::HostNotFound));
+    assert_eq!(refused, Err(ureq::Error::HostNotFound.to_string()));
+}
+
+#[test]
+fn a_call_that_panics_is_not_waited_for() {
+    assert_eq!(answered::<()>(MINUTE, || panic!("made up")), Err("the call panicked".to_owned()));
 }
 
 #[tokio::test]
