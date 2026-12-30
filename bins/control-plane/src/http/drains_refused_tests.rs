@@ -137,3 +137,6 @@ async fn the_autoscaler_says_that_the_bucket_connection_cannot_be_read() {
         assert_eq!(looked.wrote, []);
     }
 }
+
+#[path = "drains_services_tests.rs"]
+mod services;

@@ -372,6 +372,9 @@ mod caught;
 #[path = "failover_memory_tests.rs"]
 mod memory;
 
+#[path = "failover_services_tests.rs"]
+mod services;
+
 #[path = "failover_spreads_tests.rs"]
 mod spreads;
 
