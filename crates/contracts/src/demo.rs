@@ -4,7 +4,8 @@
 use crate::Operation;
 
 /// The operations the demo answers, each from samples in the control plane's code (`bins/control-plane/src/demo`).
-const ANSWERS: &[&str] = &["auth.whoami"];
+const ANSWERS: &[&str] =
+    &["auth.whoami", "projects.list", "projects.get", "deployments.list", "deployments.logs"];
 
 /// Whether the demo answers `op`.
 #[must_use]
