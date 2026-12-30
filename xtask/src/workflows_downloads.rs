@@ -82,7 +82,8 @@ fn fetches_anothers_release(run: &str) -> bool {
     })
 }
 
-/// `before` is the step right before it that has a cache. Why a refusal of the download in `step` would fail the run, or a cache would answer with something else.
+/// Why a refusal of the download in `step` would fail the run, or the cache of the step `before` it would answer with
+/// something else.
 fn not_cached(step: &JobStep, before: Option<&JobStep>, lines: &[&str]) -> Option<String> {
     let Some(cache) = before else {
         return Some(
