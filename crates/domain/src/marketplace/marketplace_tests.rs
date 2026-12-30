@@ -117,13 +117,15 @@ fn changing_a_templates_status_alone_makes_nothing_provisionable() {
     ));
 }
 
-/// An app reaches each of its services at the service's port on its own loopback, where its own port is too.
+/// An app reaches each of its services at the service's port on its own loopback, where its own port is too. The root
+/// runtime service starts no app that is linked to one on a port below 1024 (`LOWEST_INSIDE`, decision 2051).
 #[test]
 fn no_two_templates_want_the_same_port_and_none_wants_an_apps() {
     let mut taken = BTreeSet::from([80]);
     for (entry, runtime) in that_run() {
         assert!(taken.insert(runtime.port), "{}: {} is taken", entry.id, runtime.port);
         assert!(!(APP_PORTS.0..=APP_PORTS.1).contains(&runtime.port), "{}: an app may get it", entry.id);
+        assert!(runtime.port >= 1024, "{}: no app linked to it would start", entry.id);
         let (HealthCheck::Tcp { port } | HealthCheck::Http { port, .. }) = runtime.health;
         assert_eq!(port, runtime.port, "{} is ready where it is reached", entry.id);
     }

@@ -166,7 +166,8 @@ fn an_image_listening_on(listens: u16) -> String {
 #[test]
 fn an_image_that_listens_on_port_80_reaches_its_services_by_name() {
     let said = an_image_listening_on(80);
-    assert!(said.contains("it calls none of them by name"), "{said}");
+    let itself = "it calls none of them by name, and `<project>.internal` leads to the app itself\n";
+    assert!(said.contains(itself), "{said}");
     assert!(said.contains("shop-db:5432 says postgres") && said.contains("cache:6379 says valkey"), "{said}");
 }
 
