@@ -124,15 +124,17 @@ fn what_is_not_read_is_an_error_with_its_line() {
 /// start this test.
 #[test]
 fn reads_every_file_of_weft_s_own_pack() {
-    for folder in [RULES, CASES] {
+    // The cases of a rule are in `<id>-test.yml`. A rule's own id may end so too (`program-written-by-its-own-test`).
+    for (folder, after_id) in [(RULES, ""), (CASES, "-test")] {
         let folder = crate::own_tree::whole().join(folder);
         let names = stems(&folder).unwrap();
         assert!(!names.is_empty());
         for name in names {
             let file = std::fs::read_to_string(folder.join(format!("{name}.yml"))).unwrap();
             let read = read(&file).unwrap_or_else(|error| panic!("{name}: {error}"));
-            let id = name.strip_suffix("-test").unwrap_or(&name);
-            assert_eq!(read.at("id").and_then(Node::text), Some(id));
+            let id = name.strip_suffix(after_id);
+            assert!(id.is_some(), "{name}: not named `<id>{after_id}.yml`");
+            assert_eq!(read.at("id").and_then(Node::text), id);
         }
     }
 }

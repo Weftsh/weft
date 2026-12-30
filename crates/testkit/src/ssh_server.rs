@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime};
 
 use weft_domain::Timestamp;
 
-use crate::TempDir;
+use crate::{TempDir, write_program};
 
 /// The owner's key and its fingerprint, as `ssh-keygen -l` prints it.
 pub const OWNERS_KEY: &str =
@@ -135,14 +135,15 @@ impl SshServer {
 
     /// A program that writes down what it was asked, and whether Weft's setting was there then.
     fn program(&self, name: &str, body: &str) {
-        let file = format!("bin/{name}");
+        std::fs::create_dir_all(self.programs()).unwrap();
+        self.set_mode("bin", 0o755);
         let at = self.dir.path().display();
         let called = format!(
             "with=without; [ ! -e \"$at/etc/ssh/sshd_config.d/00-weft-keys-only.conf\" ] || with=with\n\
              echo \"{name} $* ($with)\" >> \"$at/calls\""
         );
-        self.write(&file, &format!("#!/bin/sh\nat='{at}'\n{called}\n{body}\n"));
-        self.set_mode(&file, 0o755);
+        let text = format!("#!/bin/sh\nat='{at}'\n{called}\n{body}\n");
+        write_program(&self.programs().join(name), &text);
     }
 
     /// How sshd was tried and reloaded so far, each with whether Weft's setting was there.
