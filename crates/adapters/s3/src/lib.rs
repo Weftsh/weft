@@ -113,7 +113,8 @@ impl S3Store {
     /// the endpoint's place.
     #[must_use]
     pub fn only_to(mut self, allowed: fn(IpAddr) -> bool) -> Self {
-        let config = ureq::Agent::config_builder().timeout_global(Some(LONGEST));
+        // A bucket may close a connection kept for the next call just as that is written on it (#2234).
+        let config = ureq::Agent::config_builder().max_idle_connections(0).timeout_global(Some(LONGEST));
         let config = configured(config, self.answers_within).proxy(None).build();
         self.http = ureq::Agent::with_parts(config, DefaultConnector::new(), Only { allowed });
         self.held = true;

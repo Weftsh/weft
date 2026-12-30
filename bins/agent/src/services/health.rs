@@ -51,6 +51,8 @@ fn ask(port: u16, path: &str) -> Result<(), &'static str> {
         // The server's own proxy, if it has one, does not lead to its loopback.
         .proxy(None)
         .timeout_global(Some(LIMIT))
+        // Made for this one call.
+        .max_idle_connections(0)
         .build()
         .into();
     match http.get(format!("http://127.0.0.1:{port}{path}")).header("user-agent", USER_AGENT).call() {
