@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Instant;
 
-use weft_application::{ServiceNews, ServiceTodo};
+use weft_application::{ServiceKnown, ServiceNews, ServiceTodo};
 use weft_contracts::AgentService;
 use weft_domain::{AppLimits, ImageConfig};
 use weft_ports::{ImageBuilder, ProcessSpec, ProcessStatus, ServiceProcess};
@@ -83,7 +83,10 @@ pub(super) struct Running {
     pub(super) floor: Arc<FloorWatch>,
     pub(super) folder: ServiceFolder,
     pub(super) image: ServiceImage,
+    /// Counts only once `is_known`.
     pub(super) upkeep: Upkeep,
+    /// Whether what the agents before this one wrote down of it was read.
+    pub(super) is_known: bool,
     pub(super) printed: Printed,
     /// Whether it ran at the last look; `None` until this agent has looked. An end is told to the rule once.
     pub(super) runs: Option<bool>,
@@ -113,7 +116,8 @@ impl Running {
             images: agent.images.clone(),
             floor: Arc::clone(&agent.floor),
             image: ServiceImage::of(folder.clone()),
-            upkeep: Upkeep::new(folder.known()),
+            upkeep: Upkeep::new(ServiceKnown::NeverListened),
+            is_known: false,
             folder,
             printed: Printed::default(),
             runs: None,
@@ -143,6 +147,9 @@ impl Running {
         let Some(service) = told.services.iter().find(|service| service.id == self.id) else {
             return self.put_away(told.deleted.contains(&self.id), clock);
         };
+        if !self.knows(service) {
+            return true;
+        }
         // While the runtime cannot say what runs, it may run.
         let Ok(listed) = self.apps.runtime().processes() else { return true };
         let is = listed.into_iter().find_map(|(id, is)| (id == self.id).then_some(is));

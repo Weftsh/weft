@@ -19,6 +19,9 @@ use crate::disk_floor::FloorWatch;
 use crate::services::running::tests::{DB, Images, Server, said, tell, told};
 use crate::services::told::tests::PASSWORD;
 
+#[path = "unread_tests.rs"]
+mod unread;
+
 /// A service on a server, `at` seconds after its agent began.
 struct Service {
     server: Server,
