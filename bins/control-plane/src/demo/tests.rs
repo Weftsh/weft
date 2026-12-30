@@ -73,9 +73,11 @@ async fn says_it_is_the_demo_and_nobody_in_particular() {
 #[tokio::test]
 async fn answers_what_the_contract_lists_and_refuses_every_other_operation() {
     let (app, document) = (app(true), openapi::document());
-    for op in OPERATIONS {
+    for (nth, op) in (0_u16..).zip(OPERATIONS) {
         let path = op.path.replace(['{', '}'], "");
-        let sent = ask(&app, "203.0.113.1", method(op), &path, &[COOKIE]).await;
+        // Each from an address of its own: the limit on one address then holds however many operations there are.
+        let [high, low] = nth.to_be_bytes();
+        let sent = ask(&app, &format!("198.18.{high}.{low}"), method(op), &path, &[COOKIE]).await;
         assert_eq!(sent.team.as_deref(), Some("demo"), "{}", op.id);
         if let Err(why) = openapi::answer_fits(&document, op.id, sent.status.as_u16(), &sent.body) {
             panic!("{}: {why}: {}", op.id, sent.body);
