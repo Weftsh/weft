@@ -171,7 +171,8 @@ fn a_change_of_tests_that_do_not_run_ends_by_naming_its_own_and_counting_the_oth
     let expected = format!(
         "left out: 3 tests of weft-adapter-runc: the tests of this crate need root\n\
          the change itself adds or edits 1 of them, and 2 only stand in a file it changes:\n  \
-         weft-adapter-runc second\n{RUN_ONE}"
+         weft-adapter-runc second\n\
+         to run these, as root or with sudo: cargo xtask shake --containers --base main\n{RUN_ONE}"
     );
     assert_eq!(since_main.left, expected);
 
@@ -182,7 +183,24 @@ fn a_change_of_tests_that_do_not_run_ends_by_naming_its_own_and_counting_the_oth
     repo.write("runc/src/lib.rs", &FILE.replace("u8 = 1", "u8 = 2"));
     let helper = asked(&repo.dir, &["--base", "main"]).unwrap().left;
     let none = "the change itself adds or edits none of them, and 3 only stand in a file it changes\n";
-    assert!(helper.contains(none), "{helper}");
+    assert!(helper.contains(none) && !helper.contains("--containers"), "{helper}");
+}
+
+#[test]
+fn the_containers_run_takes_the_changes_own_tests_of_that_crate_and_none_that_a_macro_names() {
+    let repo = repo("own");
+    repo.write("images/src/lib.rs", "#[test]\nfn builds() { }\n");
+    let macros = "macro_rules! m { ($case:ident) => { #[test] fn $case() {} } }";
+    repo.write("runc/src/lib.rs", &format!("{}{macros}\n", FILE.replace("\"second\"", "\"2\"")));
+    let files = ["images/src/lib.rs", "runc/src/lib.rs"].map(str::to_owned);
+    assert_eq!(in_containers::own(&repo.dir, "main", &files).unwrap(), runc(&["second"]));
+
+    // With none it needs no root and builds nothing: there is no such program.
+    repo.write("runc/src/lib.rs", &FILE.replace("u8 = 1", "u8 = 2"));
+    assert!(in_containers::own(&repo.dir, "main", &files).unwrap().is_empty());
+    in_containers::run(&repo.dir, Path::new("none"), &["--base", "main"]).unwrap();
+    let refused = in_containers::run(&repo.dir, Path::new("none"), &["--test", "second"]).unwrap_err();
+    assert_eq!(refused.to_string(), crate::shake::USAGE);
 }
 
 #[test]
@@ -230,7 +248,7 @@ fn says_it_last_whether_the_others_held_or_not() {
 fn says_how_to_run_a_test_of_each_crate_and_a_scenario() {
     let test = |package: &str, name: &str| (package.to_owned(), name.to_owned());
     let all = [test(images::CRATE, "a"), test(containers::CRATE, "b"), test("weft-features", SCENARIOS)];
-    let said = left(&all, Some(&BTreeSet::from([all[0].clone(), all[1].clone()])));
+    let said = left(&all, Some(("main", &BTreeSet::from([all[0].clone(), all[1].clone()]))));
     for part in [
         "left out: 1 test of weft-adapter-buildah: the tests of this crate build images\n\
          the change itself adds or edits 1 of them:\n  weft-adapter-buildah a\n\

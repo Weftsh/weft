@@ -1,7 +1,8 @@
 //! A release that a workflow downloads from another project comes from a cache first. GitHub refused one such download
 //! (403) for as long as the action tried, and that alone stopped a deploy (#628, run 51467335623). So a step that
 //! downloads one comes right after the `actions/cache` step that keeps what it brings, and runs only when that cache
-//! had nothing; a tool names its version, and the cache is named by it, so that a new version is never the old one.
+//! had nothing; a tool names its version, and the cache is named by it, so that a new version is never the old one. A job
+//! that may save no cache only restores one, which another job of its workflow then has to keep.
 
 use super::supply::SHIPS;
 use super::{Job, JobStep, indent, key_value};
@@ -9,6 +10,8 @@ use crate::scan::strip_hash_comments;
 
 /// The action that installs a tool from its project's release.
 const INSTALLS: &str = "taiki-e/install-action@";
+/// The action that brings a cache, and keeps what the job then put there when there was none.
+const KEEPS: &str = "actions/cache@";
 /// How a script asks GitHub for the files of a release.
 const FETCHES: &str = "gh release download";
 /// The ways a workflow names its own repository, whose releases are Weft's.
@@ -20,24 +23,38 @@ pub(super) fn problems(name: &str, text: &str, jobs: &[Job]) -> Vec<(usize, Stri
     if SHIPS.contains(&name) {
         return Vec::new();
     }
-    jobs.iter().flat_map(|job| uncached(text, &job.steps)).collect()
+    let all: Vec<&JobStep> = jobs.iter().flat_map(|job| &job.steps).collect();
+    jobs.iter().flat_map(|job| uncached(text, &job.steps, &all)).collect()
 }
 
-/// The same for the steps of one job, or of an action, in `text`.
-pub(super) fn uncached(text: &str, steps: &[JobStep]) -> Vec<(usize, String)> {
+/// The same for the steps of one job, or of an action, in `text`, where `kept` are the steps that may keep a cache for them.
+pub(super) fn uncached(text: &str, steps: &[JobStep], kept: &[&JobStep]) -> Vec<(usize, String)> {
     let text = strip_hash_comments(text);
     let lines: Vec<&str> = text.lines().collect();
     let mut found = Vec::new();
     let mut before: Option<&JobStep> = None;
     for step in steps {
         if downloads_a_release(step)
-            && let Some(problem) = not_cached(step, before, &lines)
+            && let Some(problem) = not_cached(step, before.filter(|cache| keeps(cache, kept, &lines)), &lines)
         {
             found.push((step.line, format!("{problem} (docs/working/gates.md, \"CI budget\")")));
         }
         before = Some(step);
     }
     found
+}
+
+/// Whether `step` keeps what it brings, or brings what one of `kept` keeps: of the same name and the same paths, without
+/// which GitHub finds nothing.
+fn keeps(step: &JobStep, kept: &[&JobStep], lines: &[&str]) -> bool {
+    let is = |step: &JobStep, action| step.uses.as_deref().is_some_and(|uses| uses.starts_with(action));
+    let given = |step: &JobStep| -> Vec<String> {
+        let given = body(step, lines).iter().map(|line| line.trim().to_owned());
+        given.skip_while(|line| line != "with:").filter(|line| !line.is_empty()).collect()
+    };
+    is(step, KEEPS)
+        || is(step, "actions/cache/restore@")
+            && kept.iter().any(|kept| is(kept, KEEPS) && given(kept) == given(step))
 }
 
 fn installs(step: &JobStep) -> bool {
@@ -65,11 +82,9 @@ fn fetches_anothers_release(run: &str) -> bool {
     })
 }
 
-/// Why a refusal of the download in `step` would fail the run, or a cache would answer with something else.
+/// `before` is the step right before it that has a cache. Why a refusal of the download in `step` would fail the run, or a cache would answer with something else.
 fn not_cached(step: &JobStep, before: Option<&JobStep>, lines: &[&str]) -> Option<String> {
-    let cache =
-        before.filter(|cache| cache.uses.as_deref().is_some_and(|uses| uses.starts_with("actions/cache@")));
-    let Some(cache) = cache else {
+    let Some(cache) = before else {
         return Some(
             "downloads a release with no cached copy to fall back on, so one refusal by its host fails the run: put an \
              `actions/cache` step that keeps it right before"

@@ -142,6 +142,18 @@ fn ci_does_not_shake_a_pull_request_whose_tests_would_not_run_there() {
 }
 
 #[test]
+fn ci_shakes_a_pull_request_for_a_container_test_it_adds_or_edits_and_not_for_one_beside_what_it_changes() {
+    let only = Wanted { containers: true, ..Wanted::default() };
+    let there = "#[test] fn there() {}";
+    assert_eq!(planned_for("runc-edits", "runc/src/lib.rs", "#[test] fn there() { }"), only);
+    assert_eq!(planned_for("runc-adds", "runc/src/new.rs", "#[test] fn added() {}"), only);
+    let beside = format!("{there}\nfn helper() {{}}");
+    assert_eq!(planned_for("runc-beside", "runc/src/lib.rs", &beside), Wanted::default());
+    let macros = format!("{there}\nmacro_rules! m {{ ($case:ident) => {{ #[test] fn $case() {{}} }} }}");
+    assert_eq!(planned_for("runc-macro", "runc/src/lib.rs", &macros), Wanted::default());
+}
+
+#[test]
 fn ci_shakes_a_pull_request_for_a_scenario_of_weft_features_and_not_for_one_run_elsewhere() {
     let scenario = |tag: &str| format!("{tag}\nFeature: A\n  Scenario: One\n    Then it is there\n");
     assert!(wanted_for("scenario", "specs/features/a.feature", &scenario("")));
@@ -176,7 +188,7 @@ fn ci_shakes_a_pull_request_whose_main_is_not_there() {
     let repo = Repo::new("shake-shallow");
     repo.branch("change", "main", &["The change"]);
     let shallow = repo.shallow("change", "1");
-    let all = Wanted { here: true, dashboard: true };
+    let all = Wanted { here: true, dashboard: true, containers: true };
     assert_eq!(wanted(&shallow.dir, Some("pull_request")).unwrap(), all);
     assert_eq!(wanted(&shallow.dir, Some("push")).unwrap(), Wanted::default());
 }
