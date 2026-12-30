@@ -73,6 +73,7 @@ pub mod metric_store;
 pub mod move_store;
 pub mod network_store;
 pub mod object_store;
+pub mod own_authority;
 pub mod project_memory;
 mod project_settings;
 mod project_stops;

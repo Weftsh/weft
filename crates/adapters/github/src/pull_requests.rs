@@ -4,16 +4,12 @@
 //! `holding`, the same comments are made with a token Weft's GitHub App gave for one repository (decision 0092).
 //! Every page of a list is read (`pages.rs`), so Weft finds its own comment however many came before it.
 
-use std::time::Duration;
-
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::json;
 use weft_domain::{KeptComment, RepoRef, RepoToken};
 use weft_ports::{PullRequestError, PullRequests};
-
-/// What one call to GitHub may take.
-const CALL_LIMIT: Duration = Duration::from_secs(15);
+use weft_reach::Trust;
 
 #[derive(Clone)]
 pub struct GitHubPullRequests {
@@ -44,30 +40,19 @@ struct Comment {
 
 impl GitHubPullRequests {
     /// Pull requests on github.com, with `token`.
-    pub fn new(token: &str) -> Self {
-        Self::at(token, "https://api.github.com")
+    pub fn new(token: &str, trust: &Trust) -> Self {
+        Self::at(token, "https://api.github.com", trust)
     }
 
     /// On another GitHub: Enterprise, or a stand-in in tests.
-    pub fn at(token: &str, api: &str) -> Self {
-        Self { token: Some(token.to_owned()), ..Self::without_token(api) }
+    pub fn at(token: &str, api: &str, trust: &Trust) -> Self {
+        Self { token: Some(token.to_owned()), ..Self::without_token(api, trust) }
     }
 
     /// On `api` with no token of its own: what Weft's GitHub App comments through, handing each installation's
     /// token to `holding`. Its own calls go as anyone's would, so GitHub lets them write nothing.
-    pub fn without_token(api: &str) -> Self {
-        let http = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .timeout_global(Some(CALL_LIMIT))
-            // Its own host alone: a redirect is never followed (decision 0111).
-            .max_redirects(0)
-            // Each call on a connection of its own: GitHub may close one kept for the next just as that call is
-            // written on it (#2234).
-            .max_idle_connections(0)
-            .user_agent("weft-control-plane")
-            .build()
-            .into();
-        Self { token: None, api: api.trim_end_matches('/').to_owned(), http }
+    pub fn without_token(api: &str, trust: &Trust) -> Self {
+        Self { token: None, api: api.trim_end_matches('/').to_owned(), http: crate::calling(trust) }
     }
 
     /// `request` with GitHub's headers, and the token when there is one.
