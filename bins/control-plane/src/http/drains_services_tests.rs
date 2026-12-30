@@ -82,7 +82,8 @@ async fn a_server_with_a_service_and_no_apps_is_drained() {
     assert_eq!(drained, json!({"id": "srv_2", "apps": 0, "services": ["shop-db"]}));
 }
 
-/// `DrainingTakesNone` is the store's to hold: this is that a drain, and its end, are what it goes by.
+/// The store holds it (`a_service_is_written_only_where_its_server_takes_it`): this is that a drain, and its end, are
+/// what it goes by.
 #[tokio::test]
 async fn a_draining_server_takes_no_new_service_until_the_drain_is_stopped() {
     let plane = with_services().await;
