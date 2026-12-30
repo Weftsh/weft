@@ -37,7 +37,7 @@ impl Endless {
     /// Fails when nothing was asked, or when the client took more of an answer than `most` bytes and what was in flight.
     pub fn assert_cut_off_at(&self, most: u64) {
         // The vendor notices the client has gone as its next write fails, which is just after the client's own call ends.
-        let limit = Limit::of(Duration::from_secs(10));
+        let limit = Limit::of_real_time(Duration::from_secs(10));
         while self.longest.load(Ordering::SeqCst) == 0 && !limit.is_over() {
             std::thread::sleep(Duration::from_millis(5));
         }

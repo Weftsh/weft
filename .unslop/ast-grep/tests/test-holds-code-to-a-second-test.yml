@@ -15,6 +15,9 @@ valid:
   - 'fn f() { assert!(started.elapsed() >= Duration::from_millis(500), "{:?}", started.elapsed()); }'
   # It looks again until the time is up, and what it saw is held after.
   - 'fn f() { while started.elapsed() < Duration::from_millis(400) { seen.push(look()); } }'
+  # What is to run out, beside something else that is to go well.
+  - 'fn f() { assert!(answer.recv_timeout(Duration::from_millis(200)).is_err() && sent.is_ok()); }'
+  - 'fn f() { assert!(Limit::of(Duration::from_millis(200)).recv(&answer).is_err() || sent.is_ok()); }'
   # The clock is the test's own.
   - |
     #[tokio::test(start_paused = true)]
@@ -169,3 +172,9 @@ invalid:
   - 'fn f() { weft_testkit::time_that_ran::Limit::of(Duration::from_secs(1)).recv(&answer).expect("at once"); }'
   - 'fn f() { let said = Limit::of(Duration::from_millis(200)).recv(&answer); said.unwrap(); }'
   - 'async fn f() { assert!(Limit::of(Duration::from_millis(200)).wait_for(pass).await.is_ok()); }'
+  # What it waits for is lent, or holds a closure: one `&` or `|` is no `&&` or `||`.
+  - 'fn f() { assert!(Limit::of(Duration::from_millis(500)).recv(&answer).is_ok()); }'
+  - 'fn f() { assert!(weft_testkit::time_that_ran::Limit::of(Duration::from_secs(1)).recv(&answer).is_ok(), "at once"); }'
+  - 'async fn f() { assert!(Limit::of(Duration::from_millis(500)).wait_for(pass(&app)).await.is_ok()); }'
+  - 'async fn f() { assert!(tokio::time::timeout(Duration::from_millis(200), pass(&mut app)).await.is_ok()); }'
+  - 'async fn f() { assert!(timeout(Duration::from_millis(200), poll_fn(|cx| pass.poll(cx))).await.is_ok()); }'

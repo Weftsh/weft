@@ -148,9 +148,10 @@ rule:
         )
     # A wait that is to end within it: `timeout(Duration::from_secs(1), pass).await.expect("..")`. One that is to run out
     # (`is_err()`) is let through: a slow machine only makes it longer.
+    # Up to `is_ok()` stands no `;`, `&&` or `||`; a `&` or `|` alone lends something or begins a closure.
     - kind: macro_invocation
       regex: |-
-        (?x)^(debug_)?assert!\s*\((?s:.)*\b((recv_)?timeout|Limit::of)\s*\(\s*(\w+::)*(from_(micros|nanos)\([^()]*\)|from_millis\((\d{1,3}|1_?000)\)|from_secs\([01]\)|from_secs_f(32|64)\((0?\.\d+|1\.0*)\))[^;&|]*\.is_ok\(\)
+        (?x)^(debug_)?assert!\s*\((?s:.)*\b((recv_)?timeout|Limit::of)\s*\(\s*(\w+::)*(from_(micros|nanos)\([^()]*\)|from_millis\((\d{1,3}|1_?000)\)|from_secs\([01]\)|from_secs_f(32|64)\((0?\.\d+|1\.0*)\))([^;&|]|&[^;&]|\|[^;|])*\.is_ok\(\)
     - kind: call_expression
       has:
         field: function

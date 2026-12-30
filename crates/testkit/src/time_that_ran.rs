@@ -74,9 +74,26 @@ fn is_real() -> bool {
 #[derive(Debug)]
 pub struct Limit {
     within: Duration,
-    since: Instant,
+    since: Since,
     /// Whose notes it goes by, and how long those had stood still when it began.
     notes: Option<(Arc<Notes>, Duration)>,
+}
+
+/// When a limit began, on the clock it goes by.
+#[derive(Debug)]
+enum Since {
+    /// Tokio's: the real one, or a test's own.
+    Tokios(Instant),
+    Real(Real),
+}
+
+impl Since {
+    fn elapsed(&self) -> Duration {
+        match self {
+            Self::Tokios(began) => began.elapsed(),
+            Self::Real(began) => began.elapsed(),
+        }
+    }
 }
 
 impl Limit {
@@ -84,10 +101,20 @@ impl Limit {
         Self::by(is_real().then(|| Arc::clone(&NOTES)), within)
     }
 
+    /// By the real clock, also where a test has one of its own: for a loop that holds its thread or never lets the runtime
+    /// rest. That test's clock stands still meanwhile, and a limit on it would never be over.
+    pub(crate) fn of_real_time(within: Duration) -> Self {
+        Self::since(|| Since::Real(Real::now()), Some(Arc::clone(&NOTES)), within)
+    }
+
     fn by(notes: Option<Arc<Notes>>, within: Duration) -> Self {
+        Self::since(|| Since::Tokios(Instant::now()), notes, within)
+    }
+
+    fn since(began: impl FnOnce() -> Since, notes: Option<Arc<Notes>>, within: Duration) -> Self {
         // The notes first, here, and last in `ran`: a halt between the two then makes a wait longer, never shorter.
         let notes = notes.map(|notes| (Arc::clone(&notes), notes.stood()));
-        Self { within, since: Instant::now(), notes }
+        Self { within, since: began(), notes }
     }
 
     /// How long it has run. A halt that comes while this is asked is left out before it is counted, so the next answer
@@ -98,7 +125,8 @@ impl Limit {
         passed.saturating_sub(stood.unwrap_or_default())
     }
 
-    /// Whether it has run out. Ask before a look, so that one is taken after the limit.
+    /// Whether it has run out. Ask before a look, so that one is taken after the limit. Where a test's own clock stands
+    /// still (`start_paused`), await tokio's `sleep` between two looks: nothing else lets that clock go on.
     pub fn is_over(&self) -> bool {
         self.ran() >= self.within
     }
@@ -148,7 +176,7 @@ pub fn answered<T: Send + 'static>(
     within: Duration,
     ask: impl FnOnce() -> Result<T, Box<dyn Error + Send + Sync>> + Send + 'static,
 ) -> Result<T, String> {
-    let asked = Asked::under(Limit::of(within), ask);
+    let asked = Asked::under(Limit::of_real_time(within), ask);
     loop {
         if let Some(got) = asked.look() {
             return got?.map_err(|error| error.to_string());

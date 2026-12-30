@@ -120,7 +120,7 @@ pub fn kept_listener() -> (TcpListener, ClosedPort) {
 /// program's are, and nobody else can listen. A port let go of is anyone's: a second after a scenario's app was killed,
 /// another scenario's app listened on its port, and the router, sending there still, found the dead app answering.
 pub fn port_of_the_killed(address: SocketAddrV4) -> ClosedPort {
-    let limit = Limit::of(ENDS_WITHIN);
+    let limit = Limit::of_real_time(ENDS_WITHIN);
     let held = rustix::net::socket(AddressFamily::INET, SocketType::STREAM, None).unwrap();
     fcntl_setfd(&held, FdFlags::CLOEXEC).unwrap();
     // To be let in beside the connections the program had, which the kernel keeps for a minute after it.

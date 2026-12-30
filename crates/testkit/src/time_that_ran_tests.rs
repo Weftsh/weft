@@ -216,6 +216,12 @@ fn a_call_is_waited_for_with_no_runtime() {
     assert_eq!(answered::<()>(MINUTE, || Err("refused".into())), Err("refused".to_owned()));
 }
 
+/// It holds its thread, so a clock of the test's own stands still for as long as it waits.
+#[tokio::test(start_paused = true)]
+async fn a_call_that_never_returns_ends_on_a_clock_of_the_tests_own() {
+    assert_eq!(answered(NOTED_EVERY, never), Err("no answer in 100ms".to_owned()));
+}
+
 #[test]
 fn a_call_that_panics_is_not_waited_for() {
     assert_eq!(answered::<()>(MINUTE, || panic!("made up")), Err("the call panicked".to_owned()));
