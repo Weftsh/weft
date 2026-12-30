@@ -2,7 +2,7 @@ use std::io::Cursor;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::time::Duration;
 
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, time_that_ran::Limit};
 
 use super::*;
 
@@ -36,7 +36,7 @@ fn takes_an_answer_whole_before_any_of_it_is_read_and_leaves_no_file_to_find() {
     let on_disk = file.try_clone().unwrap();
     let (answer, taken) = answer(Ok(0));
     let mut ahead = kept_in(Some(file), answer);
-    taken.recv_timeout(Duration::from_secs(5)).unwrap();
+    Limit::of(Duration::from_secs(5)).recv(&taken).unwrap();
     assert_eq!(on_disk.metadata().unwrap().len(), long().len() as u64, "on disk, not in memory");
     let mut read = Vec::new();
     ahead.read_to_end(&mut read).unwrap();
@@ -54,7 +54,7 @@ fn a_disk_with_no_room_or_no_disk_at_all_costs_no_line() {
         let mut read = Vec::new();
         kept_in(file, answer).read_to_end(&mut read).unwrap();
         assert!(read == long());
-        taken.recv_timeout(Duration::from_secs(5)).unwrap();
+        Limit::of(Duration::from_secs(5)).recv(&taken).unwrap();
     }
 }
 
@@ -87,5 +87,5 @@ fn an_answer_nobody_reads_any_more_is_let_go() {
     let mut ahead = kept_in(None, Box::new(Endless(letting_go)));
     ahead.read_exact(&mut [0; 8]).unwrap();
     drop(ahead);
-    let_go.recv_timeout(Duration::from_secs(5)).unwrap();
+    Limit::of(Duration::from_secs(5)).recv(&let_go).unwrap();
 }

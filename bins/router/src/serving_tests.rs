@@ -1,4 +1,5 @@
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use weft_testkit::time_that_ran::Limit;
 
 use super::*;
 use crate::waits::Waits;
@@ -10,7 +11,8 @@ async fn answering(_request: hyper::Request<Incoming>) -> Result<axum::response:
     Ok(axum::response::Response::new(Body::from("answered")))
 }
 
-#[tokio::test]
+/// On a paused clock, by which the router's limit goes too: a halt moves neither.
+#[tokio::test(start_paused = true)]
 async fn answers_a_visitor_whose_request_arrives_after_the_router_is_asked_to_stop() {
     // The connection was taken a moment before the router was asked to stop; its request is still on its way.
     let (mut visitor, server) = tokio::io::duplex(4096);
@@ -27,7 +29,8 @@ async fn answers_a_visitor_whose_request_arrives_after_the_router_is_asked_to_st
     serving.await.unwrap();
 }
 
-#[tokio::test]
+/// On a paused clock, by which the router's limit goes too: a halt moves neither.
+#[tokio::test(start_paused = true)]
 async fn closes_at_once_a_connection_whose_requests_are_answered_when_the_router_stops() {
     let (mut visitor, server) = tokio::io::duplex(4096);
     let (stopper, stop) = Stop::new();
@@ -37,17 +40,18 @@ async fn closes_at_once_a_connection_whose_requests_are_answered_when_the_router
     let read = visitor.read(&mut answer).await.unwrap();
     assert!(answer[..read].starts_with(b"HTTP/1.1 200"));
     // Kept alive and idle: nothing is on its way, so nothing waits for it.
-    let started = std::time::Instant::now();
+    let started = tokio::time::Instant::now();
     stopper.stop();
     serving.await.unwrap();
     assert!(started.elapsed() < FIRST_REQUEST_WITHIN, "{:?}", started.elapsed());
 }
 
-#[tokio::test]
+/// On a paused clock, by which the router's limit goes too: a halt moves neither.
+#[tokio::test(start_paused = true)]
 async fn closes_a_connection_that_never_asks_once_its_moment_has_passed() {
     let (mut visitor, server) = tokio::io::duplex(4096);
     let (stopper, stop) = Stop::new();
-    let started = std::time::Instant::now();
+    let started = tokio::time::Instant::now();
     stopper.stop();
     connection(server, hyper::service::service_fn(answering), stop, HEAD).await;
     assert!(started.elapsed() >= FIRST_REQUEST_WITHIN, "{:?}", started.elapsed());
@@ -101,8 +105,10 @@ async fn closes_a_connection_whose_request_head_never_ends() {
         () = drip(&mut visitor, &head, Duration::from_millis(50)) => {}
         () = tokio::time::sleep(Duration::from_secs(5)) => {}
     }
-    tokio::time::timeout(Duration::from_secs(5), serving).await.expect("the connection closed").unwrap();
-    assert!(started.elapsed() >= within, "{:?}", started.elapsed());
+    Limit::of(Duration::from_secs(5)).wait_for(serving).await.expect("the connection closed").unwrap();
+    // ast-grep-ignore: test-limit-counts-a-halt -- held against the router's own limit, which runs on the real clock.
+    let given = started.elapsed() >= within;
+    assert!(given, "{:?}", started.elapsed());
     let mut answer = Vec::new();
     let _read = visitor.read_to_end(&mut answer).await;
     assert!(!answer.starts_with(b"HTTP/1.1 200"), "{:?}", String::from_utf8_lossy(&answer));
@@ -129,12 +135,13 @@ async fn closes_a_connection_idle_between_requests_once_as_long_has_passed() {
     let read = visitor.read(&mut answer).await.unwrap();
     assert!(answer[..read].starts_with(b"HTTP/1.1 200"));
     // Kept alive, and then nothing more is asked.
-    tokio::time::timeout(Duration::from_secs(5), serving).await.expect("the connection closed").unwrap();
+    Limit::of(Duration::from_secs(5)).wait_for(serving).await.expect("the connection closed").unwrap();
     let idle = answered.get().unwrap().elapsed();
     assert!(idle >= within, "{idle:?}");
 }
 
-#[tokio::test]
+/// On a paused clock, by which the router's limit goes too: a halt moves neither.
+#[tokio::test(start_paused = true)]
 async fn answers_a_slow_visitor_whose_head_ends_in_time() {
     let within = Duration::from_secs(1);
     let (mut visitor, server) = tokio::io::duplex(4096);

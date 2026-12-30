@@ -1,6 +1,6 @@
 use weft_contracts::{
-    DeploymentStatus, DeploymentView, EnvValues, FreezeView, MemberAdded, ProjectView, StopState,
-    StoppedView, TakedownView,
+    DeploymentStatus, DeploymentView, EnvValues, FreezeView, LogLineView, LogView, MemberAdded, ProjectView,
+    StopState, StoppedView, TakedownView,
 };
 
 use super::*;
@@ -365,4 +365,19 @@ fn says_where_someone_asked_onto_the_team_says_yes_and_who_has_not_yet() {
     )
     .unwrap();
     assert_eq!(text(&Done::Members(listed)), "alice\nbob (asked by alice, not on the team yet)");
+}
+
+#[test]
+fn a_skipped_deployments_build_log_is_the_line_the_control_plane_says_of_it() {
+    let shown = |lines| text(&Done::BuildLog("rev_1".to_owned(), LogView { lines, next: 0 }));
+    let why = "Nothing was built: vercel.json's git.deploymentEnabled turns off deploys of `docs`";
+    let line = LogLineView {
+        seq: 0,
+        revision: "rev_1".to_owned(),
+        process: "build".to_owned(),
+        at: 45_296_000,
+        text: why.to_owned(),
+    };
+    assert_eq!(shown(vec![line]), format!("12:34:56  {why}"));
+    assert!(shown(Vec::new()).starts_with("Nothing of rev_1's build is kept: it has not started,"));
 }

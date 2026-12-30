@@ -58,11 +58,13 @@ pub mod metrics;
 pub mod moves;
 pub mod networks;
 pub mod object_store;
+pub mod passwords;
 pub mod projects;
 pub mod published_names;
 pub mod pull_requests;
 pub mod referrals;
 pub mod remote;
+pub mod repo_changes;
 pub mod repo_walk;
 pub mod rollouts;
 pub mod runtime;
@@ -158,11 +160,13 @@ pub use metrics::{
 pub use moves::MoveStore;
 pub use networks::{NetworkStore, NetworkStoreError};
 pub use object_store::{MOST_HELD, ObjectStore, StoreError, StoreOperation};
+pub use passwords::{NoDigest, NotADigest, PasswordDigest, Passwords};
 pub use projects::{FirewallChanged, ProjectStore, ProjectStoreError, Settings};
 pub use published_names::{PublishedName, PublishedNameStore};
 pub use pull_requests::{PullRequestError, PullRequests};
 pub use referrals::{ReferralStore, ReferralStoreError};
 pub use remote::{Credential, MOST_SAID, Ran, Remote, RemoteError, RemoteShell};
+pub use repo_changes::{ChangedFiles, Changes, ChangesBase, RepoChanges, RepoChangesError};
 pub use repo_walk::{Met, PastLimit, WalkLimits, walk_repo};
 pub use rollouts::{RolloutStore, RolloutStoreError};
 pub use runtime::{

@@ -88,3 +88,13 @@ fn refuses_a_release_behind_a_certificate_that_the_named_roots_do_not_hold_eithe
     assert!(unread.contains("invalid peer certificate"), "{unread}");
     assert!(unread.contains("could not read the root certificates in"), "{unread}");
 }
+
+/// Whoever serves releases may close a kept connection just as the next file is asked for on it.
+#[test]
+fn keeps_no_connection_from_one_file_of_a_release_to_the_next() {
+    let releases = weft_testkit::closing::Closing::after(1, "sums");
+    let client = client(None);
+    for _ in 0..2 {
+        assert_eq!(client.get(&releases.url).call().unwrap().body_mut().read_to_string().unwrap(), "sums");
+    }
+}

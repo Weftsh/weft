@@ -3,8 +3,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use weft_domain::{
-    FirewallChange, Project, ProjectId, ProjectSlug, RepoRef, RevisionId, RootDirectory, ServerId, Stop,
-    Stopping, TeamId, Timestamp,
+    DeployPaths, FirewallChange, Project, ProjectId, ProjectSlug, RepoRef, RevisionId, RootDirectory,
+    ServerId, Stop, Stopping, TeamId, Timestamp,
 };
 use weft_ports::{FirewallChanged, ProjectStore, ProjectStoreError, Settings};
 
@@ -101,6 +101,17 @@ impl ProjectStore for MemoryProjects {
         let mut projects = lock(&self.0);
         let Some(found) = projects.values_mut().find(|p| p.id == *project) else { return Ok(false) };
         found.auto_deploy = enabled;
+        Ok(true)
+    }
+
+    async fn set_deploy_paths(
+        &self,
+        project: &ProjectId,
+        paths: &DeployPaths,
+    ) -> Result<bool, ProjectStoreError> {
+        let mut projects = lock(&self.0);
+        let Some(found) = projects.values_mut().find(|p| p.id == *project) else { return Ok(false) };
+        found.deploy_paths = paths.clone();
         Ok(true)
     }
 

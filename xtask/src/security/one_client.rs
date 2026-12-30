@@ -36,7 +36,6 @@ const LISTED: &[Listed] = &[
         "`only_to` judges each address a team's endpoint resolves to (decision 0111)",
         &["crates/adapters/s3/src/lib.rs"],
     ),
-    ("not moved yet: #2230", &["bins/agent/src/client_roots.rs", "bins/agent/src/release_check.rs"]),
 ];
 
 /// The functions of `ureq` itself that make a client, or make one for the one call.

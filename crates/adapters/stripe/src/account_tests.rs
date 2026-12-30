@@ -20,7 +20,7 @@
 use std::collections::BTreeSet;
 use std::process::Command;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::Value;
 use weft_domain::{PriceTiers, TeamId};
@@ -32,6 +32,7 @@ use weft_reach::Trust;
 use weft_testkit::billing_events::EndpointsHost;
 use weft_testkit::billing_provider::StripeHost;
 use weft_testkit::real::{random_hex, setting};
+use weft_testkit::time_that_ran::Limit;
 
 use super::api::{Api, Call};
 use super::{API, Stripe};
@@ -54,12 +55,12 @@ fn text(value: &Value, field: &str) -> String {
 
 /// `check` until it answers, every half second for `seconds`, or the case fails saying `what` it waited for.
 fn until<T>(what: &str, seconds: u64, check: impl Fn() -> Option<T>) -> T {
-    let started = Instant::now();
+    let limit = Limit::of(Duration::from_secs(seconds));
     loop {
         if let Some(found) = check() {
             return found;
         }
-        assert!(started.elapsed() < Duration::from_secs(seconds), "{what}, not within {seconds} s");
+        assert!(!limit.is_over(), "{what}, not within {seconds} s");
         std::thread::sleep(Duration::from_millis(500));
     }
 }

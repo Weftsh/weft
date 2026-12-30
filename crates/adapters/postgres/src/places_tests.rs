@@ -5,11 +5,18 @@ use std::time::Duration;
 use tokio::time::timeout;
 use weft_domain::TeamId;
 use weft_ports::EdgeStore as _;
+use weft_testkit::time_that_ran::Limit;
 
 use super::*;
 use crate::connections::on_one_connection;
 use crate::connections::tests::{all_idle, idle, who};
 use crate::tests::run;
+
+/// Whether `asks` waits still after a moment.
+async fn waits_on(asks: impl Future) -> bool {
+    // ast-grep-ignore: test-limit-counts-a-halt -- a moment in which nothing may come.
+    timeout(Duration::from_millis(50), asks).await.is_err()
+}
 
 /// One place, to look at and to wait in.
 fn one_place() -> (Arc<Semaphore>, Places) {
@@ -91,9 +98,9 @@ fn what_waits_for_a_place_goes_on_without_one_once_they_are_closed() {
         let taken = free.acquire().await.unwrap();
         let (first, second) = (in_places(&places, who(&stores)), in_places(&places, who(&stores)));
         let mut both = std::pin::pin!(async { tokio::join!(first, second) });
-        assert!(timeout(Duration::from_millis(50), both.as_mut()).await.is_err());
+        assert!(waits_on(both.as_mut()).await);
         places.close();
-        timeout(Duration::from_secs(5), both).await.expect("one waits for a place still");
+        Limit::of(Duration::from_secs(5)).wait_for(both).await.expect("one waits for a place still");
         drop(taken);
     });
 }
@@ -111,14 +118,15 @@ fn who_has_a_teams_lock_asks_without_a_place_until_the_lock_is_given_up() {
                 let lock = stores.lock_edge(&team).await.unwrap();
                 let taken = free.acquire().await.unwrap();
                 let asks = async { (who(&stores).await, who(&stores).await) };
-                let (first, second) = timeout(Duration::from_secs(5), asks).await.expect("it is in line");
+                let (first, second) =
+                    Limit::of(Duration::from_secs(5)).wait_for(asks).await.expect("it is in line");
                 assert_eq!(first, second, "what it asks in a row has one connection here too");
                 match given_back {
                     true => stores.unlock_edge(lock).await,
                     false => drop(lock),
                 }
                 let mut next = std::pin::pin!(who(&stores));
-                assert!(timeout(Duration::from_millis(50), next.as_mut()).await.is_err(), "it has no place");
+                assert!(waits_on(next.as_mut()).await, "it has no place");
                 drop(taken);
                 next.await;
                 assert_eq!(free.available_permits(), 0);
@@ -147,9 +155,9 @@ fn what_is_begun_waits_behind_one_that_is_not_however_many_there_are() {
             who(&stores).await;
             // Nobody has the place until all of them wait for it, the one that is begun last.
             let taken = without_a_place(async { free.acquire().await.unwrap() }).await;
-            assert!(timeout(Duration::from_millis(50), new.as_mut()).await.is_err());
+            assert!(waits_on(new.as_mut()).await);
             let mut begun = std::pin::pin!(asks("begun"));
-            assert!(timeout(Duration::from_millis(50), begun.as_mut()).await.is_err());
+            assert!(waits_on(begun.as_mut()).await);
             drop(taken);
             tokio::join!(begun, new);
         })
@@ -183,7 +191,7 @@ fn a_new_one_waits_behind_one_new_one_of_another_kind_however_many_there_are() {
             tokio::join!(claims, reports)
         };
         let mut all = std::pin::pin!(all);
-        assert!(timeout(Duration::from_millis(50), all.as_mut()).await.is_err());
+        assert!(waits_on(all.as_mut()).await);
         drop(taken);
         all.await;
         assert_eq!(*answered.lock().unwrap(), ["a", "1", "b", "2", "c", "3"]);
@@ -203,14 +211,18 @@ fn another_kind_takes_a_place_beside_these_and_gives_it_back() {
             assert_eq!(beside.available_permits(), 0);
         })
         .await;
-        let its = timeout(Duration::from_secs(5), beside.acquire()).await.expect("it is given back").unwrap();
+        let its = Limit::of(Duration::from_secs(5))
+            .wait_for(beside.acquire())
+            .await
+            .expect("it is given back")
+            .unwrap();
         let mut waits = std::pin::pin!(in_places(&others, who(&stores)));
-        assert!(timeout(Duration::from_millis(50), waits.as_mut()).await.is_err());
+        assert!(waits_on(waits.as_mut()).await);
         let mut claim = std::pin::pin!(in_places(&places, who(&stores)));
-        assert!(timeout(Duration::from_millis(50), claim.as_mut()).await.is_err());
+        assert!(waits_on(claim.as_mut()).await);
         drop(its);
         waits.await;
-        assert!(timeout(Duration::from_millis(50), claim).await.is_err(), "a claim has none but its own");
+        assert!(waits_on(claim).await, "a claim has none but its own");
     });
 }
 
@@ -228,9 +240,9 @@ fn a_place_is_had_before_anything_is_asked_and_given_back_by_who_panics_with_it(
             have_a_place().await;
             assert_eq!(who(&stores).await, first, "it had one");
         }));
-        assert!(timeout(Duration::from_millis(50), asks.as_mut()).await.is_err(), "it did not wait");
+        assert!(waits_on(asks.as_mut()).await, "it did not wait");
         drop(taken);
-        timeout(Duration::from_secs(5), asks).await.expect("it waits for a second place");
+        Limit::of(Duration::from_secs(5)).wait_for(asks).await.expect("it waits for a second place");
         drop(free.acquire().await.unwrap());
         let shared = places.clone();
         let panics = tokio::spawn(async move {
@@ -257,10 +269,13 @@ fn who_has_a_teams_lock_is_in_line_where_the_places_are_for_that_too() {
         in_places(&places.under_locks_too(), async {
             who(&stores).await;
             let lock = stores.lock_edge(&team).await.unwrap();
-            let taken =
-                timeout(Duration::from_secs(5), free.acquire()).await.expect("held for a lock").unwrap();
+            let taken = Limit::of(Duration::from_secs(5))
+                .wait_for(free.acquire())
+                .await
+                .expect("held for a lock")
+                .unwrap();
             let mut asks = std::pin::pin!(who(&stores));
-            assert!(timeout(Duration::from_millis(50), asks.as_mut()).await.is_err(), "it has no place");
+            assert!(waits_on(asks.as_mut()).await, "it has no place");
             drop(taken);
             asks.await;
             stores.unlock_edge(lock).await;

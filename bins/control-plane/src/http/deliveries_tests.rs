@@ -10,6 +10,7 @@ use weft_application::ServerKeys;
 use weft_domain::background_job::BACKOFF;
 use weft_domain::{DELIVERY_LEASE, ProjectId, ServerId, TeamId, Timestamp};
 use weft_ports::ProjectStore;
+use weft_testkit::time_that_ran::Limit;
 
 use super::app_key_tests::{claimed_env_in, key_in};
 use super::held_claim_tests::moment_of;
@@ -218,7 +219,7 @@ async fn a_held_claim_is_answered_when_a_job_is_queued() {
     }
     call(&app, Method::POST, JOBS, Some(json!({"path": "/api/email"})), Some(TOKEN)).await;
     let (status, claimed) =
-        tokio::time::timeout(std::time::Duration::from_secs(5), held).await.unwrap().unwrap();
+        Limit::of(std::time::Duration::from_secs(5)).wait_for(held).await.unwrap().unwrap();
     assert_eq!(status, StatusCode::OK);
     assert_eq!(claimed["deliveries"][0]["path"], "/api/email", "{claimed}");
 }

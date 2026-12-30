@@ -105,6 +105,7 @@ weft-testkit = { path = "crates/testkit" }
 # External crates. Versions live here so every crate builds against the same ones.
 anyhow = "1"
 aes = "0.9"
+argon2 = "0.6"
 base64 = "0.22"
 block-padding = "0.4"
 cbc = { version = "0.2", features = ["alloc", "block-padding"] }

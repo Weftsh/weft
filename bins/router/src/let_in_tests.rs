@@ -12,6 +12,7 @@ use weft_adapter_fakes::ManualClock;
 use weft_contracts::{PREVIEW_COOKIE, PreviewGrant, ShareLink};
 use weft_ports::{Signer, Tokens};
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
 use super::*;
 use crate::stopping::Stop;
@@ -176,7 +177,7 @@ impl Shop {
 /// Whether the router closes `stream`, whatever it still sends on it first.
 async fn closes(mut stream: TcpStream) -> bool {
     let mut rest = Vec::new();
-    tokio::time::timeout(Duration::from_secs(2), stream.read_to_end(&mut rest)).await.is_ok()
+    Limit::of(Duration::from_secs(2)).wait_for(stream.read_to_end(&mut rest)).await.is_ok()
 }
 
 /// Whether the app still answers on the WebSocket `stream`.

@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use weft_domain::TeamId;
 use weft_ports::EdgeStore;
+use weft_testkit::time_that_ran::Limit;
 
 use crate::PgStores;
 use crate::tests::{database_url, fresh, on_one_thread, smallest};
@@ -34,17 +35,17 @@ fn those_waiting_for_a_teams_lock_never_take_the_connections_its_holder_and_the_
         // One thread: each of the ten has asked for its lock before this goes on.
         tokio::task::yield_now().await;
 
-        let read = tokio::time::timeout(SOON, stores.edge(&team)).await;
+        let read = Limit::of(SOON).wait_for(stores.edge(&team)).await;
         assert!(
             read.is_ok_and(|read| read.unwrap().is_none()),
             "the holder reads what it holds the lock for"
         );
-        let others = tokio::time::timeout(SOON, stores.lock_edge(&other)).await;
+        let others = Limit::of(SOON).wait_for(stores.lock_edge(&other)).await;
         stores.unlock_edge(others.expect("another team's lock is not kept waiting").unwrap()).await;
 
         stores.unlock_edge(held).await;
         for one in waiting {
-            tokio::time::timeout(SOON, one).await.expect("each has its turn").unwrap();
+            Limit::of(SOON).wait_for(one).await.expect("each has its turn").unwrap();
         }
     });
 }

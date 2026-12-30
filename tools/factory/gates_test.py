@@ -18,7 +18,7 @@ HERE = Path(__file__).resolve().parent
 SCRIPT = HERE / "gates.sh"
 # What xtask gives nextest besides the crates and the filter, from its source: a fixture with fewer once hid a command
 # that nextest refuses.
-RUN_ARGS = " ".join(re.findall(r'"([^"]+)"', re.search(r"let run = \[(.*?)\];", (HERE / "../../xtask/src/rust_tests.rs").read_text(), re.S)[1]))
+RUN_ARGS = " ".join(re.findall(r'"([^"]+)"', re.search(r"let run = \[(.*?)\];", (HERE / "../../xtask/src/rust_test_run.rs").read_text(), re.S)[1]))
 PINNED = re.findall(r"^(cargo-\S+) +(\S+) +(\S+) +([0-9a-f]{64}) (\S+)$", SCRIPT.read_text(), re.M)
 
 # Each stand-in reads what it answers from the folder $FAKE: a file that is not there is nothing special.

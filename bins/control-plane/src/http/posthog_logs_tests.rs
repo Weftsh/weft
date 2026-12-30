@@ -13,6 +13,7 @@ use weft_adapter_fakes::{AccountRead, RecordingControlPlaneLog};
 use weft_adapter_posthog::PostHog;
 use weft_domain::TeamId;
 use weft_reach::Trust;
+use weft_testkit::time_that_ran::Limit;
 
 use super::env_security_tests::{confirm_alert, mailing_shop};
 use super::router;
@@ -75,7 +76,7 @@ async fn a_5xx_is_an_exception_and_a_line_that_says_why_under_one_request_id() {
 
     let (mut exception, mut record) = (None, None);
     while exception.is_none() || record.is_none() {
-        let (path, body) = received.recv_timeout(Duration::from_secs(10)).expect("both are sent");
+        let (path, body) = Limit::of(Duration::from_secs(10)).recv(&received).expect("both are sent");
         if path == "/i/v1/logs" {
             record = Some(body["resourceLogs"][0]["scopeLogs"][0]["logRecords"][0].clone());
         } else {
@@ -240,7 +241,7 @@ fn answers_as_fast_with_a_posthog_that_never_answers_or_refuses_as_with_none() {
                 }
             };
             // Less than the ten seconds one batch may take: waiting for a single one would be too long.
-            let answered = tokio::time::timeout(Duration::from_secs(5), asked).await;
+            let answered = Limit::of(Duration::from_secs(5)).wait_for(asked).await;
             assert!(answered.is_ok(), "with {host:?} requests waited");
             assert_eq!(authed(&app, Method::GET, "/v1/projects", None).await.0, StatusCode::OK);
             assert!(sending.is_none_or(|sending| !sending.is_finished()), "the loop goes on");

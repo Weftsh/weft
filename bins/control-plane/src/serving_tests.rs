@@ -8,6 +8,7 @@ use tokio::time::timeout;
 use weft_adapter_fakes::MemoryChangeFeed;
 use weft_domain::TeamId;
 use weft_ports::{ChangeFeed, ChangeFeedError, Heard, Listening};
+use weft_testkit::time_that_ran::Limit;
 
 use super::*;
 
@@ -47,7 +48,7 @@ async fn answer(caller: &mut DuplexStream) -> String {
 /// How long the connection stays open while its caller does nothing more.
 async fn open_for(serving: tokio::task::JoinHandle<()>) -> Duration {
     let since = Instant::now();
-    tokio::time::timeout(Duration::from_secs(3600), serving).await.expect("held for an hour").unwrap();
+    Limit::of(Duration::from_secs(3600)).wait_for(serving).await.expect("held for an hour").unwrap();
     since.elapsed()
 }
 

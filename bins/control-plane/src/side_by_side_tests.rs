@@ -2,6 +2,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use tokio::sync::Barrier;
+use weft_testkit::time_that_ran::Limit;
 
 use super::*;
 
@@ -37,7 +38,7 @@ async fn a_team_whose_look_is_slow_or_fails_holds_up_no_other_teams() {
             if team.as_str() == "team_2" { Err("refused".to_owned()) } else { Ok(team) }
         }
     });
-    let looked = tokio::time::timeout(Duration::from_secs(10), looks).await.expect("one at a time");
+    let looked = Limit::of(Duration::from_secs(10)).wait_for(looks).await.expect("one at a time");
     assert_eq!(looked.iter().filter(|(team, said)| said.as_ref() == Ok(team)).count(), 18);
     assert_eq!(looked[1].1, Err("its look panicked".to_owned()));
     assert_eq!(looked[2].1, Err("refused".to_owned()));
@@ -67,6 +68,7 @@ async fn looks_end_each_in_their_own_time_and_a_team_has_one_at_once() {
     assert_eq!(looks.next().await, Some((quick, Ok(3))), "in the turn of the one that panicked");
     looks.begin(panics.clone(), std::future::pending());
     looks.begin(TeamId::parse("team_4").unwrap(), async { Ok(4) });
+    // ast-grep-ignore: test-limit-counts-a-halt (a real time, in which none may end)
     let waited = tokio::time::timeout(Duration::from_millis(50), looks.next()).await;
     assert!(waited.is_err(), "both turns are taken: {waited:?}");
     assert!(looks.has(&panics) && looks.has(&TeamId::parse("team_4").unwrap()));

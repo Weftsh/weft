@@ -13,6 +13,7 @@ use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 use weft_adapter_crypto::ed25519_spki;
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
 use super::*;
 use crate::calls::Caller;
@@ -108,7 +109,7 @@ async fn an_answer_given_without_reading_the_body_leaves_it_unread_and_ends_the_
     assert_eq!(bytes(answer.into_body()).await, b"moved", "the answer comes whole");
     // Not one byte of a body, nor the end of one, which would be read as an empty body.
     let mut after = Vec::new();
-    tokio::time::timeout(DONE_WITHIN, peer.read_to_end(&mut after)).await.expect("it ends").unwrap();
+    Limit::of(DONE_WITHIN).wait_for(peer.read_to_end(&mut after)).await.expect("it ends").unwrap();
     assert_eq!(after, b"");
 }
 
@@ -205,7 +206,7 @@ async fn channel_to(
     let pinned = ed25519_spki(&there_public).unwrap();
     let sender = router_at(&dir, port, Some(&caller.0))
         .forwarder
-        .connect_hop(THERE, pinned, &crate::waits::Waits::REAL)
+        .connect_hop(THERE, pinned, &crate::waits::Waits::GIVEN)
         .await
         .unwrap();
     (there, sender)
@@ -286,7 +287,7 @@ async fn an_app_that_goes_away_while_its_body_waits_leaves_no_connection_and_no_
     drop(app);
     let mut after = Vec::new();
     // Closed without TLS's own goodbye, or with it: ended either way.
-    let _ended = tokio::time::timeout(DONE_WITHIN, peer.read_to_end(&mut after)).await.expect("it ends");
+    let _ended = Limit::of(DONE_WITHIN).wait_for(peer.read_to_end(&mut after)).await.expect("it ends");
     assert_eq!(after, b"", "none of the body went");
     let tasks = async || tokio::runtime::Handle::current().metrics().num_alive_tasks();
     comes_to(DONE_WITHIN, "the number of tasks", tasks, |now| *now == before).await;

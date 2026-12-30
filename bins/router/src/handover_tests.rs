@@ -3,6 +3,7 @@ use std::os::unix::fs::symlink;
 use std::os::unix::net::UnixDatagram;
 
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
 use super::*;
 
@@ -104,9 +105,9 @@ async fn hands_the_same_listening_sockets_to_the_next_router() {
 
     // Once the old router says it is done, the new one carries on at once.
     let handed = Handed { stream: reader.into_inner(), pid: 1 };
-    let started = Instant::now();
+    let at_once = Limit::of(Duration::from_secs(5));
     tokio::join!(handed.done(), predecessor.done());
-    assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+    assert!(!at_once.is_over(), "{:?}", at_once.ran());
 }
 
 #[test]

@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use weft_adapter_fakes::MemoryDns;
 use weft_application::ServerKeys;
 use weft_domain::{ServerId, TeamId};
+use weft_testkit::time_that_ran::Limit;
 
 use super::super::tests::{AGENT_TOKEN, State, call, state};
 
@@ -54,7 +55,7 @@ async fn answers_once_the_value_is_published_and_takes_it_down_once_taken_back()
     assert_eq!(status, StatusCode::NO_CONTENT);
     let mut watching = state.challenges_published.subscribe();
     let gone = |all: &weft_domain::Challenges| all.get(AT).is_some_and(|v| !v.contains(&value('a')));
-    let waited = tokio::time::timeout(Duration::from_secs(10), watching.wait_for(gone)).await;
+    let waited = Limit::of(Duration::from_secs(10)).wait_for(watching.wait_for(gone)).await;
     assert!(waited.is_ok(), "the next pass takes it down");
     assert_eq!(published(&state), [value('b')], "and leaves the other server's");
 }

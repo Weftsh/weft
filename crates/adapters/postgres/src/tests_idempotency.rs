@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use weft_domain::Timestamp;
 use weft_ports::{IdempotencyStore as _, IdempotencyStoreError, Taken};
+use weft_testkit::time_that_ran::Limit;
 
 use crate::tests::failover::waiting_on_a_lock;
 use crate::tests::metrics::on_each_row;
@@ -33,13 +34,15 @@ fn a_take_keeps_an_expired_key_that_another_took_as_it_waited() {
             let stores = stores.clone();
             async move { stores.take("alice", "mine", "new", at(100), at(50)).await.unwrap() }
         });
-        tokio::time::timeout(Duration::from_secs(20), async {
+        let waits = async {
             while !waiting_on_a_lock(&stores).await {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
-        })
-        .await
-        .expect("the first take never waited for its key");
+        };
+        Limit::of(Duration::from_secs(20))
+            .wait_for(waits)
+            .await
+            .expect("the first take never waited for its key");
         assert_eq!(stores.take("alice", "theirs", "new", at(101), at(50)).await.unwrap(), Taken::Fresh);
         holding.rollback().await.unwrap();
         assert_eq!(first.await.unwrap(), Taken::Fresh);
