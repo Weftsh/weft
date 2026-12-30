@@ -15,7 +15,7 @@ use weft_adapter_s3::{S3Location, S3Store};
 use weft_contracts::{AgentBucket, AgentLogLine, AssignedJob, Work};
 use weft_domain::kept::{KeptObject, Whose};
 use weft_domain::{DeploySpec, ObjectKey, ProjectId, RevisionId};
-use weft_ports::ObjectStore;
+use weft_ports::{ObjectStore, StoreError};
 
 use crate::archive::{self, Built, Made};
 use crate::bucket_watch::Watched;
@@ -24,17 +24,30 @@ use crate::{Agent, keeping};
 
 /// What there was to hold of an object.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Held {
+pub(crate) enum Held<T = Vec<u8>> {
     Nothing,
     /// It is larger than whoever asked holds. The bucket answered all the same.
     Larger,
-    Whole(Vec<u8>),
+    Whole(T),
+}
+
+impl<T> Held<T> {
+    /// What a store answered that was asked for at most `most` bytes: a larger object is an answer, not a failure.
+    fn of(answer: Result<Option<T>, StoreError>, most: u64) -> Result<Self, String> {
+        match answer {
+            Ok(found) => Ok(found.map_or(Self::Nothing, Self::Whole)),
+            Err(refused) if refused.is_too_long(most) => Ok(Self::Larger),
+            Err(error) => Err(error.to_string()),
+        }
+    }
 }
 
 /// A bucket as the agent's threads use it: whole files in and out, blocking.
 pub(crate) trait Shelf: Send + Sync {
     fn put_file(&self, key: &ObjectKey, from: &Path) -> Result<(), String>;
-    fn get_file(&self, key: &ObjectKey, to: &Path) -> Result<bool, String>;
+    /// The object at `key`, whole at `to` where it is at most `most` bytes, and otherwise nothing there: no more than
+    /// one past them is written.
+    fn get_file(&self, key: &ObjectKey, to: &Path, most: u64) -> Result<Held<()>, String>;
     fn put(&self, key: &ObjectKey, bytes: Vec<u8>) -> Result<(), String>;
     /// The object at `key`, held whole where it is at most `most` bytes, for anyone may have put it there: no more than
     /// one past them is read.
@@ -49,11 +62,7 @@ impl<T: ObjectStore> Shelf for T {
     }
 
     fn get(&self, key: &ObjectKey, most: u64) -> Result<Held, String> {
-        match block_on(ObjectStore::get_at_most(self, key, most)) {
-            Ok(found) => Ok(found.map_or(Held::Nothing, Held::Whole)),
-            Err(refused) if refused.is_too_long(most) => Ok(Held::Larger),
-            Err(error) => Err(error.to_string()),
-        }
+        Held::of(block_on(ObjectStore::get_at_most(self, key, most)), most)
     }
 
     fn delete(&self, key: &ObjectKey) -> Result<(), String> {
@@ -68,8 +77,9 @@ impl<T: ObjectStore> Shelf for T {
         block_on(ObjectStore::put_file(self, key, from)).map_err(|e| e.to_string())
     }
 
-    fn get_file(&self, key: &ObjectKey, to: &Path) -> Result<bool, String> {
-        block_on(ObjectStore::get_file(self, key, to)).map_err(|e| e.to_string())
+    fn get_file(&self, key: &ObjectKey, to: &Path, most: u64) -> Result<Held<()>, String> {
+        let fetched = block_on(ObjectStore::get_file_at_most(self, key, to, most));
+        Held::of(fetched.map(|is_there| is_there.then_some(())), most)
     }
 }
 

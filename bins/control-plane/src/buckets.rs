@@ -131,10 +131,15 @@ impl ObjectStore for Opened {
         }
     }
 
-    async fn get_file(&self, key: &ObjectKey, to: &std::path::Path) -> Result<bool, StoreError> {
+    async fn get_file_at_most(
+        &self,
+        key: &ObjectKey,
+        to: &std::path::Path,
+        most: u64,
+    ) -> Result<bool, StoreError> {
         match self {
-            Self::S3(store) => store.get_file(key, to).await,
-            Self::Fake(store) => store.get_file(key, to).await,
+            Self::S3(store) => store.get_file_at_most(key, to, most).await,
+            Self::Fake(store) => store.get_file_at_most(key, to, most).await,
         }
     }
 }

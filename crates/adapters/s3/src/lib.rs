@@ -19,9 +19,7 @@ use weft_ports::{
     MOST_REFUSAL, ObjectStore, StoreError, StoreOperation, copy_at_most, read_at_most, text_at_most,
 };
 
-use crate::limits::{
-    ANSWERS_WITHIN, Deadline, LARGEST_FILE, LARGEST_PAGE, LONGEST, MOST_PAGES, Turns, endless, time_for,
-};
+use crate::limits::{ANSWERS_WITHIN, Deadline, LARGEST_PAGE, LONGEST, MOST_PAGES, Turns, endless, time_for};
 use crate::only::Only;
 
 /// Where a bucket is: its S3 endpoint (`https://s3.eu-central-1.amazonaws.com`,
@@ -366,9 +364,14 @@ impl ObjectStore for S3Store {
         blocking(self.clone(), StoreOperation::Put, move |store| store.put_file_now(&key, &from))
     }
 
-    fn get_file(&self, key: &ObjectKey, to: &Path) -> impl Future<Output = Result<bool, StoreError>> + Send {
+    fn get_file_at_most(
+        &self,
+        key: &ObjectKey,
+        to: &Path,
+        most: u64,
+    ) -> impl Future<Output = Result<bool, StoreError>> + Send {
         let (key, to) = (key.to_string(), to.to_owned());
-        blocking(self.clone(), StoreOperation::Get, move |store| store.get_file_now(&key, &to, LARGEST_FILE))
+        blocking(self.clone(), StoreOperation::Get, move |store| store.get_file_now(&key, &to, most))
     }
 }
 

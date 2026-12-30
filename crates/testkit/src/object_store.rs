@@ -100,7 +100,7 @@ pub async fn streams_a_file_in_and_out(store: &impl ObjectStore) {
     store.put_file(&k, &from).await.unwrap();
     assert_eq!(store.get(&k).await.unwrap().as_deref(), Some(bytes.as_slice()));
     let to = dir.path().join("fetched.tar.gz");
-    assert!(store.get_file(&k, &to).await.unwrap());
+    assert!(store.get_file_at_most(&k, &to, bytes.len() as u64).await.unwrap());
     assert_eq!(std::fs::read(&to).unwrap(), bytes);
     assert_eq!(store.list("images/").await.unwrap(), vec![k]);
 }
@@ -108,8 +108,19 @@ pub async fn streams_a_file_in_and_out(store: &impl ObjectStore) {
 pub async fn fetches_nothing_into_a_file_for_a_missing_key(store: &impl ObjectStore) {
     let dir = crate::TempDir::new("object-store-files");
     let to = dir.path().join("nothing");
-    assert!(!store.get_file(&key(BucketArea::Images, "proj_1/rev_9.tar.gz"), &to).await.unwrap());
+    assert!(!store.get_file_at_most(&key(BucketArea::Images, "proj_1/rev_9.tar.gz"), &to, 1).await.unwrap());
     assert!(!to.exists());
+}
+
+pub async fn refuses_to_fetch_an_object_larger_than_the_most_it_was_given(store: &impl ObjectStore) {
+    let dir = crate::TempDir::new("object-store-files");
+    let (k, to) = (key(BucketArea::Images, "proj_1/rev_3.tar.gz"), dir.path().join("fetched"));
+    store.put(&k, b"exactly".to_vec()).await.unwrap();
+    let refused = store.get_file_at_most(&k, &to, 6).await.unwrap_err();
+    assert!(refused.is_too_long(6), "the store answered: what it holds is not what may be held: {refused:?}");
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0, "something of it is left");
+    assert!(store.get_file_at_most(&k, &to, 7).await.unwrap());
+    assert_eq!(std::fs::read(&to).unwrap(), b"exactly");
 }
 
 pub async fn replaces_what_was_put_with_a_file_and_a_file_with_bytes(store: &impl ObjectStore) {
@@ -122,7 +133,7 @@ pub async fn replaces_what_was_put_with_a_file_and_a_file_with_bytes(store: &imp
     store.put(&k, b"newer".to_vec()).await.unwrap();
     let to = dir.path().join("fetched");
     std::fs::write(&to, b"what was here before").unwrap();
-    assert!(store.get_file(&k, &to).await.unwrap());
+    assert!(store.get_file_at_most(&k, &to, 5).await.unwrap());
     assert_eq!(std::fs::read(&to).unwrap(), b"newer");
 }
 
@@ -153,6 +164,7 @@ macro_rules! object_store_contract {
                 refuses_to_hold_an_object_larger_than_the_most_it_was_given,
                 streams_a_file_in_and_out,
                 fetches_nothing_into_a_file_for_a_missing_key,
+                refuses_to_fetch_an_object_larger_than_the_most_it_was_given,
                 replaces_what_was_put_with_a_file_and_a_file_with_bytes,
                 refuses_to_put_a_file_that_is_not_there);
         }
@@ -171,6 +183,7 @@ macro_rules! object_store_contract {
                 refuses_to_hold_an_object_larger_than_the_most_it_was_given,
                 streams_a_file_in_and_out,
                 fetches_nothing_into_a_file_for_a_missing_key,
+                refuses_to_fetch_an_object_larger_than_the_most_it_was_given,
                 replaces_what_was_put_with_a_file_and_a_file_with_bytes,
                 refuses_to_put_a_file_that_is_not_there);
         }
