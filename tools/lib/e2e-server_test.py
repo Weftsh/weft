@@ -291,10 +291,10 @@ exec rm -r "$5" """)
         self.assertEqual((self.runs("b"), self.runs("c"), self.runs("a")), ({}, c, a))
         self.assertEqual(sorted(self.cgroups.glob("*/weft-e2e-*")), own[1::2])
         self.run_it("down.sh")
-        end = time.monotonic() + 30
+        end = time.monotonic() + 60
         while (left := self.runs("c") | self.runs("a")) and time.monotonic() < end:
             time.sleep(0.05)
-        self.assertEqual(left, {})
+        self.assertEqual(left, {}, "down.sh left these running")
         self.assertEqual(list(self.cgroups.glob("*/weft-e2e-*")), [])
 
     def container(self, name, in_view):
@@ -338,7 +338,7 @@ exec rm -r "$5" """)
             self.assertEqual(one.stdout.readline(), "up\n")
             started.append(one)
         self.run_it("down.sh")
-        started[1].wait(timeout=30)
+        started[1].wait(timeout=60)
         self.assertEqual(self.runs("b"), {})
         first = subprocess.run(["pgrep", "-P", str(started[0].pid)], capture_output=True, text=True).stdout.strip()
         self.assertTrue(first, "down.sh ended all that ran in the view")
@@ -357,10 +357,10 @@ exec rm -r "$5" """)
             self.run_it("server.sh", "start", "b")
             app = self.runs("b")["made-up-app"]
             self.run_it(*script, WEFT_E2E=f"{self.e2e}/")
-            end = time.monotonic() + 10
+            end = time.monotonic() + 60
             while "made-up-app" in self.runs("b") and time.monotonic() < end:
                 time.sleep(0.05)
-            self.assertNotIn(app, self.runs("b").values(), script)
+            self.assertNotIn(app, self.runs("b").values(), f"{script} left the made-up app running")
 
     def test_an_address_something_else_listens_on_is_refused(self):
         with socket.create_server(("127.0.0.2", int(self.port))):

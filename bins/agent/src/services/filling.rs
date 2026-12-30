@@ -7,7 +7,7 @@
 //! looking at the disk: it has a thread of its own, also for a service this agent was not told of yet.
 
 use std::collections::BTreeMap;
-use std::io::ErrorKind;
+use std::io::{Error, ErrorKind};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -20,6 +20,7 @@ use super::image;
 use super::running::Running;
 use crate::Agent;
 use crate::apps::Apps;
+use crate::disk::{unless_gone, walk};
 use crate::disk_floor::MOST_ENTRIES;
 
 /// Why the floor stopped the service, there until it may start again.
@@ -49,25 +50,35 @@ impl ServiceFolder {
     }
 
     /// The whole of its data and of its folder for dumps, and what changed in its filesystem since that was fetched. A
-    /// database writes in place: by what changed, one page written in a file of 1 GB would count as 1 GB.
-    fn written(&self) -> Written {
-        // What cannot be looked at counts for nothing, and the next look is soon.
-        let held = [self.data(), self.dumps()].map(|folder| all_in(&folder).unwrap_or_default());
-        let mut written = held[0].and(held[1]);
-        if let (Some(since), Ok(rootfs)) = (image::fetched_at(self), Folder::open(&self.rootfs())) {
-            crate::disk::walk(&rootfs, since, MOST_ENTRIES, |_| true, |_, bytes| written.count(bytes));
+    /// database writes in place: by what changed, one page written in a file of 1 GB would count as 1 GB. An error where
+    /// any of it cannot be looked at: counted as nothing, all of it would read as growth at the next look.
+    fn written(&self) -> std::io::Result<Written> {
+        let mut written = Written::default();
+        for folder in [self.data(), self.dumps()] {
+            // Only the folder itself may be missing: one in it that goes as it is walked cuts the walk short.
+            if let Some(folder) = unless_gone(Folder::open(&folder))? {
+                written = written.and(all_of(&folder)?);
+            }
         }
-        written
+        if let Some(since) = image::fetched_at(self)? {
+            let rootfs = Folder::open(&self.rootfs())?;
+            walk(&rootfs, since, MOST_ENTRIES, |_| true, |_, bytes| written.count(bytes))?;
+        }
+        Ok(written)
     }
 }
 
 /// Every file in `folder`, however many.
 pub(super) fn all_in(folder: &Path) -> std::io::Result<Written> {
+    all_of(&Folder::open(folder)?)
+}
+
+fn all_of(folder: &Folder) -> std::io::Result<Written> {
     let mut all = Written::default();
-    Folder::open(folder)?.walk(|entry| {
+    folder.walk(|entry| {
         if entry.kind() == Kind::File {
             // One that is gone by now takes no room.
-            all.count(entry.meta().map_or(0, |meta| meta.size));
+            all.count(unless_gone(entry.meta())?.map_or(0, |meta| meta.size));
         }
         Ok(Next::In)
     })?;
@@ -82,7 +93,8 @@ fn stopped(apps: &Apps, id: &str) -> Result<(), String> {
 
 impl Agent {
     /// What each service running here takes of the disk, its output with it; `None` when the runtime cannot tell what
-    /// runs. One that is to be stopped and still runs is not counted, and is stopped again.
+    /// runs. One that is to be stopped and still runs is not counted, and is stopped again. One that cannot be measured
+    /// is left out, so that it is judged by looks that worked alone.
     pub(crate) fn services_written(&self) -> Option<BTreeMap<String, Written>> {
         let mut found = BTreeMap::new();
         for (id, status) in self.apps.runtime().processes().ok()? {
@@ -94,9 +106,17 @@ impl Agent {
                 self.stop_filled(&id);
                 continue;
             }
-            let mut written = folder.written();
-            written.count(self.apps.runtime().output_bytes(&id).unwrap_or_default());
-            found.insert(id, written);
+            let output = self.apps.runtime().output_bytes(&id);
+            let output = output.ok_or_else(|| Error::other("the runtime cannot size its output"));
+            match folder.written().and_then(|written| Ok((written, output?))) {
+                Ok((mut written, output)) => {
+                    written.count(output);
+                    found.insert(id, written);
+                }
+                Err(error) => {
+                    tracing::warn!(service = id, %error, "cannot tell what a service takes of the disk");
+                }
+            }
         }
         Some(found)
     }

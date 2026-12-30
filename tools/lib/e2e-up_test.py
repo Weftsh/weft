@@ -122,9 +122,11 @@ class Up(unittest.TestCase):
         up = subprocess.run(["bash", self.script], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
         self.assertEqual(up.returncode, code, up.stdout)
         # What it starts last is in the background, and may write itself down only after up.sh has ended.
-        end = time.monotonic() + (30 if code == 0 else 0)
+        end = time.monotonic() + (60 if code == 0 else 0)
         while time.monotonic() < end and "weft-control-plane" not in self.ran.read_text():
             time.sleep(0.02)
+        if code == 0:
+            self.assertIn("weft-control-plane", self.ran.read_text(), "up.sh ended well, and its control plane never began")
         return up.stdout
 
     def nothing_began(self):
@@ -180,9 +182,12 @@ require("net").createServer().listen(Number(process.argv[1]), "127.0.0.1", () =>
 
     def test_a_program_of_this_tree_that_takes_its_time_to_end_is_waited_for(self):
         """A busy control plane, asked to stop, was gone after nine seconds (issue 1588)."""
-        holder = self.of_this_tree("setTimeout(() => process.exit(0), 7000)")
+        ended = f'require("fs").appendFileSync("{self.ran}", "it ended\\n"); process.exit(0)'
+        holder = self.of_this_tree(f"setTimeout(() => {{ {ended} }}, 7000)")
         self.up()
-        self.assertEqual(holder.wait(timeout=5), 0)
+        self.assertEqual(holder.wait(timeout=60), 0)
+        # It ends by itself, waited for or not: what tells is that nothing began before.
+        self.assertRegex(self.ran.read_text(), r"\A(?:(?!nohup ).*\n)*it ended\n(?:.*\n)*nohup ")
 
     def late_look(self, number):
         """The look at the ports of that number makes the file `end`, and answers what it saw longer after than the whole
@@ -203,7 +208,7 @@ cat saw
         ends = f'setInterval(() => require("fs").existsSync("{self.tmp}/end") && process.exit(0), 20)'
         holder = self.of_this_tree(ends)
         self.up()
-        self.assertEqual(holder.wait(timeout=5), 0)
+        self.assertEqual(holder.wait(timeout=60), 0)
         self.assertEqual((self.tmp / "saw").read_text(), f"{self.ports['4700']}/tcp\n")
 
     def test_a_port_let_go_of_during_a_late_look_is_looked_at_again(self):

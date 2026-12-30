@@ -5,7 +5,7 @@ message: A test's limit goes by `Limit` in `crates/testkit/src/time_that_ran.rs`
 note: |
   The clock goes on while the machine stands still, and a limit that only means "this never comes" was over before the
   thing had run at all (#2354). `Limit::of(within)` with `is_over()` is for a loop, its `wait_for(future)` for
-  `tokio::time::timeout`, and its `recv(&receiver)` for `recv_timeout`.
+  `tokio::time::timeout`, and its `recv(&receiver)` for `recv_timeout`. `answered` is for a call that blocks.
   A line about a real time, such as "nothing comes in these 200 ms", or how long a thing took, keeps its clock:
   `// ast-grep-ignore: test-limit-counts-a-halt` on the line before, with why.
   A test marked `start_paused` is passed over: its clock stands still in a halt.

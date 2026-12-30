@@ -1,11 +1,12 @@
 //! What a limit does when the machine under it stands still. Both clocks are the test's own, so none of these waits.
 
 use std::cell::Cell;
+use std::error::Error;
 use std::sync::Arc;
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::{Duration, Instant as Real};
 
-use super::{Limit, NOTED_EVERY, Notes, is_real};
+use super::{Asked, Limit, NOTED_EVERY, Notes, answered, is_real};
 use crate::block_on;
 
 const LIMIT: Duration = Duration::from_secs(10);
@@ -185,6 +186,39 @@ fn a_loop_and_a_channel_have_a_limit_with_no_runtime() {
     assert_eq!(limit.recv(&from), Ok("it came"));
     sender.send("looked at once more").unwrap();
     assert_eq!(over.recv(&from), Ok("looked at once more"));
+}
+
+/// A call that never returns, as one to a server that takes the connection and says nothing.
+fn never() -> Result<(), Box<dyn Error + Send + Sync>> {
+    loop {
+        std::thread::park();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_call_that_never_returns_ends_at_its_limit_and_not_by_a_halt() {
+    let machine = Machine::new();
+    let asked = Asked::under(machine.limit(), never);
+    machine.runs(3 * SECOND).await;
+    machine.stands_still(MINUTE).await;
+    assert!(asked.look().is_none(), "the halt ended it");
+    // The first note after it is of the halt.
+    machine.runs(NOTED_EVERY + 5 * SECOND).await;
+    assert!(asked.look().is_none(), "it ended before its limit");
+    machine.runs(SECOND).await;
+    assert_eq!(asked.look().unwrap().unwrap_err(), "no answer in 10s");
+}
+
+#[test]
+fn a_call_is_waited_for_with_no_runtime() {
+    assert_eq!(answered(MINUTE, || Ok("it came")), Ok("it came"));
+    assert_eq!(answered(NOTED_EVERY, never), Err("no answer in 100ms".to_owned()));
+    assert_eq!(answered::<()>(MINUTE, || Err("refused".into())), Err("refused".to_owned()));
+}
+
+#[test]
+fn a_call_that_panics_is_not_waited_for() {
+    assert_eq!(answered::<()>(MINUTE, || panic!("made up")), Err("the call panicked".to_owned()));
 }
 
 #[tokio::test]

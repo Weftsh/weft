@@ -34,6 +34,8 @@ pub(crate) struct Services {
     unstopped: Mutex<Option<String>>,
     /// What a test does each time a process was stopped.
     as_stopped: Mutex<Option<AsStopped>>,
+    /// The process whose output it cannot size, when a test says so.
+    unsized_output: Mutex<Option<String>>,
 }
 
 impl std::fmt::Debug for Services {
@@ -64,6 +66,11 @@ impl MemoryRuntime {
         *lock(&self.services.unstopped) = why.map(str::to_owned);
     }
 
+    /// Makes it one that cannot tell how large the output of `id` is, until a test says `None`.
+    pub fn cannot_size_output(&self, id: Option<&str>) {
+        *lock(&self.services.unsized_output) = id.map(str::to_owned);
+    }
+
     /// Does `this` with a process's id each time one was stopped, or was not there to stop, before whoever stopped it
     /// goes on: as a start that waited for the stop.
     pub fn as_stopped(&self, this: impl Fn(&str) + Send + Sync + 'static) {
@@ -84,6 +91,10 @@ impl Services {
     pub(crate) fn may_stop(&self, id: &str) -> Result<(), RuntimeError> {
         let why = lock(&self.unstopped).clone();
         why.map_or(Ok(()), |reason| Err(RuntimeError::Stop { id: id.to_owned(), reason }))
+    }
+
+    pub(crate) fn sizes_output(&self, id: &str) -> bool {
+        lock(&self.unsized_output).as_deref() != Some(id)
     }
 
     pub(crate) fn stopped(&self, id: &str) {
@@ -180,6 +191,19 @@ mod tests {
         assert_eq!(runtime.commands_run(), [(words.to_vec(), Duration::from_secs(1))]);
         runtime.commands_end(|id, words| ended(Some(1), &format!("{id}: {words:?} failed")));
         assert_eq!(run(), ended(Some(1), "svc_1: [\"pg_dump\"] failed"));
+    }
+
+    #[test]
+    fn sizes_every_output_but_the_one_a_test_says_it_cannot() {
+        let (runtime, dir) = (MemoryRuntime::default(), TempDir::new("memory-runtime"));
+        for id in ["svc_1", "svc_2"] {
+            runtime.start(&service(id, dir.path())).unwrap();
+        }
+        let sized = || ["svc_1", "svc_2"].map(|id| runtime.output_bytes(id));
+        runtime.cannot_size_output(Some("svc_1"));
+        assert_eq!(sized(), [None, Some(0)]);
+        runtime.cannot_size_output(None);
+        assert_eq!(sized(), [Some(0), Some(0)]);
     }
 
     #[test]

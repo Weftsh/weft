@@ -1,8 +1,9 @@
 //! The limit of a wait that ends because something never came, in the time that ran. A machine can stand still for a
 //! minute, and the clock goes on: a limit read off it alone was over before the thing waited for had run at all.
 
+use std::error::Error;
 use std::pin::pin;
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError, channel};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant as Real};
 
@@ -136,6 +137,47 @@ impl Limit {
             if !again || self.is_over() {
                 return ended;
             }
+        }
+    }
+}
+
+/// What `ask` got within `within`, or why it got nothing: for a call that blocks and has only a clock of its own, such as
+/// one of `ureq`. All of it goes in `ask`, the reading of a body too. It holds its thread: `spawn_blocking` in a step that
+/// is `async`.
+pub fn answered<T: Send + 'static>(
+    within: Duration,
+    ask: impl FnOnce() -> Result<T, Box<dyn Error + Send + Sync>> + Send + 'static,
+) -> Result<T, String> {
+    let asked = Asked::under(Limit::of(within), ask);
+    loop {
+        if let Some(got) = asked.look() {
+            return got?.map_err(|error| error.to_string());
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// A call on a thread that nobody waits for, so one that never ends holds up neither its step nor the end of the run.
+#[derive(Debug)]
+struct Asked<T> {
+    limit: Limit,
+    came: Receiver<T>,
+}
+
+impl<T: Send + 'static> Asked<T> {
+    fn under(limit: Limit, ask: impl FnOnce() -> T + Send + 'static) -> Self {
+        let (tell, came) = channel();
+        std::thread::spawn(move || tell.send(ask()));
+        Self { limit, came }
+    }
+
+    /// What it got, or why nothing will come of it; `None` while something still may.
+    fn look(&self) -> Option<Result<T, String>> {
+        let last = self.limit.is_over();
+        match self.came.try_recv() {
+            Ok(got) => Some(Ok(got)),
+            Err(TryRecvError::Disconnected) => Some(Err("the call panicked".to_owned())),
+            Err(TryRecvError::Empty) => last.then(|| Err(format!("no answer in {:?}", self.limit.within))),
         }
     }
 }
