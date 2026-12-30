@@ -1,4 +1,5 @@
-# Refuses a wait in the `*_test.py` it is given that gives up in under a minute, or after a time it cannot read (issue 2380).
+# Refuses a wait in the `*_test.py` it is given that gives up in under a minute, or after a time it cannot read (issues 2380
+# and 2381).
 # xtask runs this with `python3 -B -c`; paths relative to the repository root follow as arguments.
 from __future__ import annotations
 
@@ -12,13 +13,13 @@ import tokenize
 
 AT_LEAST = 60
 SHORT = (
-    "gives up after {:.3g} seconds, and a crowded machine may take longer to start or stop a program (issue 2380): wait "
+    "gives up after {:.3g} seconds, and a crowded machine may take longer to start, answer or end (issue 2380): wait "
     "{} seconds or more, which costs nothing when it comes sooner. One that is meant to be short ends this line with "
     "`# short: <why>`"
 )
 UNREAD = (
     "how long this waits cannot be read here: say it in numbers, {} seconds or more in all. One that is meant to be "
-    "short ends this line with `# short: <why>`"
+    "short, or that passes on what its caller gave, ends this line with `# short: <why>`"
 )
 MEANT = re.compile(r"#\s*short:\s*\S")
 SUMS = {ast.Add: lambda a, b: a + b, ast.Sub: lambda a, b: a - b, ast.Mult: lambda a, b: a * b}
@@ -47,7 +48,7 @@ def of(source: str) -> list[tuple[int, str]]:
     tokens = tokenize.generate_tokens(io.StringIO(source).readline) if "short:" in source else ()
     meant = {token.start[0] for token in tokens if token.type == tokenize.COMMENT and MEANT.match(token.string)}
     found = set()
-    for first, last, limits in itertools.chain(deadlines(tree), waits(tree), counted(tree)):
+    for first, last, limits in itertools.chain(deadlines(tree), waits(tree), timeouts(tree), counted(tree)):
         if meant.intersection(range(first, last + 1)):
             continue
         if limits is None:
@@ -60,7 +61,7 @@ def of(source: str) -> list[tuple[int, str]]:
     return sorted(found)
 
 
-# Each of these three yields the first and last line a wait may be excused on, and its limits: none where they cannot be read.
+# Each of these four yields the first and last line a wait may be excused on, and its limits: none where they cannot be read.
 
 
 def deadlines(tree: list[ast.AST]):
@@ -101,12 +102,31 @@ def terms(node: ast.AST, within: set) -> tuple[list, list]:
 
 
 def waits(tree: list[ast.AST]):
-    """`.wait(N)` and `.wait(timeout=N)`. With no limit, or with None, it waits for ever."""
+    """`.wait(N)`, `.wait(timeout=N)` and `.settimeout(N)`. With no limit, or with None, it waits for ever."""
     for node in tree:
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "wait":
+        if is_method(node, "wait", "settimeout"):
             limits = [word.value for word in node.keywords if word.arg in ("timeout", None)] + node.args
             if limits:
                 yield node.func.end_lineno, node.end_lineno, numbers(limits[0])
+
+
+def is_method(node: ast.AST, *names: str) -> bool:
+    return isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in names
+
+
+def timeouts(tree: list[ast.AST]):
+    """`timeout=N` in any other call, and as what a function takes when it is given none."""
+    for node in tree:
+        if isinstance(node, ast.Call) and not is_method(node, "wait"):
+            limits = [(word, word.value) for word in node.keywords if word.arg == "timeout"]
+        elif isinstance(node, ast.arguments):
+            names = node.posonlyargs + node.args
+            taken = [*zip(names[len(names) - len(node.defaults):], node.defaults), *zip(node.kwonlyargs, node.kw_defaults)]
+            limits = [(name, value) for name, value in taken if name.arg == "timeout" and value]
+        else:
+            continue
+        for name, value in limits:
+            yield name.lineno, value.end_lineno, numbers(value)
 
 
 def counted(tree: list[ast.AST]):

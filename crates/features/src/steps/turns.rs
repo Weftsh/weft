@@ -10,9 +10,10 @@ use std::time::Duration;
 use tokio::time::Instant;
 use weft_contracts::{RouterLoad, Upstreams};
 
+use super::time_that_ran::Limit;
 use crate::world::Weft;
 
-/// How long the turns may take together, in real time: far past what they need on a busy machine, as the wait ends
+/// How long the turns may take together, in time that ran: far past what they need on a busy machine, as the wait ends
 /// with the turn that does it.
 const WITHIN: Duration = super::https::ANSWERED_WITHIN;
 
@@ -41,23 +42,25 @@ async fn take<T: Future<Output = String>>(
     (project, expected): (&str, usize),
     within: Duration,
 ) -> Result<(), String> {
-    let since = Instant::now();
+    let limit = Limit::of(within);
     let mut last = "none was taken".to_owned();
     let mut turns = 0_u32;
     let mut published = Published::default();
     published.look(data, project);
     while processes_of(data, project).len() != expected {
-        if since.elapsed() >= within {
+        if limit.is_over() {
             return Err(format!(
                 "after {turns} turns in {:.1} s the server runs {:?} of {project}, not {expected}; the last turn: {last}; {}",
-                since.elapsed().as_secs_f64(),
+                limit.ran().as_secs_f64(),
                 processes_of(data, project),
                 published.beside_the_report(data, project)
             ));
         }
+        // Only told: how long the turn took. What ends it is the limit.
+        // ast-grep-ignore: step-limit-counts-a-halt
         let began = Instant::now();
         // One that never ends fails the step too, saying so.
-        last = match tokio::time::timeout_at(since + within, turn()).await {
+        last = match limit.wait_for(turn()).await {
             Ok(returned) => format!("{returned} after {:.1} s", began.elapsed().as_secs_f64()),
             Err(_) => format!("still under way after {:.1} s", began.elapsed().as_secs_f64()),
         };

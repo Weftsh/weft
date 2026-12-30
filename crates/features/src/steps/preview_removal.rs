@@ -2,13 +2,14 @@
 //! about who asks for it.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use cucumber::{given, then, when};
 use weft_domain::{Removed, RevisionStatus, TeamId};
 use weft_ports::{Clock, DeploymentStore};
 
 use super::https::ANSWERED_WITHIN;
+use super::time_that_ran::Limit;
 use super::waiting_build;
 use crate::world::Weft;
 
@@ -62,14 +63,14 @@ async fn held_of(world: &mut Weft, n: usize) -> (String, Vec<String>) {
 /// minutes.
 #[when(regex = r"^the server has stopped deployment (\d+) and looks for builds that are gone$")]
 async fn looks_for_gone_builds(world: &mut Weft, n: usize) {
-    let deadline = Instant::now() + ANSWERED_WITHIN;
+    let limit = Limit::of(ANSWERED_WITHIN);
     loop {
         super::replicas::take_a_turn(world).await;
         let (id, held) = held_of(world, n).await;
         if !held.iter().any(|name| name.starts_with("run: ") && name.ends_with(".pid")) {
             break;
         }
-        assert!(Instant::now() < deadline, "the server still runs {id}: {held:?}");
+        assert!(!limit.is_over(), "the server still runs {id}: {held:?}");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     let agent = Arc::clone(world.agent.as_ref().expect("no server is connected"));
@@ -104,9 +105,9 @@ async fn in_the_bucket_of(world: &mut Weft, n: usize) -> Vec<String> {
 #[given(regex = r"^the bucket comes to hold the builds of deployments (\d+) and (\d+)$")]
 async fn comes_to_hold_builds(world: &mut Weft, first: usize, second: usize) {
     for n in [first, second] {
-        let deadline = Instant::now() + ANSWERED_WITHIN;
+        let limit = Limit::of(ANSWERED_WITHIN);
         while in_the_bucket_of(world, n).await.is_empty() {
-            assert!(Instant::now() < deadline, "the bucket never held the build of deployment {n}");
+            assert!(!limit.is_over(), "the bucket never held the build of deployment {n}");
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     }

@@ -18,52 +18,6 @@ files:
 ignores:
   - "**/*_tests.rs"
   #
-  # #2358
-  - crates/features/src/steps/crossing.rs
-  #
-  - crates/features/src/steps/disk_floor.rs
-  #
-  - crates/features/src/steps/down.rs
-  #
-  - crates/features/src/steps/failover.rs
-  #
-  - crates/features/src/steps/folder_deploys.rs
-  #
-  - crates/features/src/steps/held.rs
-  #
-  - crates/features/src/steps/late.rs
-  #
-  - crates/features/src/steps/moves.rs
-  #
-  - crates/features/src/steps/moves_https.rs
-  #
-  - crates/features/src/steps/networks.rs
-  #
-  - crates/features/src/steps/pool.rs
-  #
-  - crates/features/src/steps/preview_removal.rs
-  #
-  - crates/features/src/steps/project_stop.rs
-  #
-  - crates/features/src/steps/promoted.rs
-  #
-  - crates/features/src/steps/pull_requests.rs
-  #
-  - crates/features/src/steps/shared_moves.rs
-  #
-  - crates/features/src/steps/spreads_roll.rs
-  #
-  - crates/features/src/steps/taking.rs
-  #
-  - crates/features/src/steps/traffic.rs
-  #
-  - crates/features/src/steps/turns.rs
-  #
-  - crates/features/src/steps/under_way.rs
-  #
-  - crates/features/src/steps/visitors.rs
-  #
-  - crates/features/src/steps/waiting_build.rs
   #
 rule:
   any:

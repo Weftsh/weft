@@ -3,13 +3,14 @@
 //! `/ls` with the names in its folder, so a scenario sees what was packed.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use cucumber::{given, then, when};
 use weft_domain::TeamId;
 use weft_ports::{DeploymentStore, ObjectStore, ServerStore, UploadStore};
 use weft_testkit::TempDir;
 
+use super::time_that_ran::Limit;
 use crate::steps::pool::WITHIN;
 use crate::steps::projects::weft;
 use crate::world::{TOKEN, Weft};
@@ -110,9 +111,9 @@ async fn docs_is_live(world: &mut Weft, id: String) {
     }
     let state = world.control_plane.clone().expect("the control plane is not running");
     let docs = state.projects().get(&TeamId::first(), "docs").await.unwrap().id;
-    let deadline = Instant::now() + WITHIN;
+    let limit = Limit::of(WITHIN);
     while state.deployments.alias(&docs).await.unwrap().current().is_none() {
-        assert!(Instant::now() < deadline, "docs is not live");
+        assert!(!limit.is_over(), "docs is not live");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     let placements = state.servers.placements().await.unwrap();

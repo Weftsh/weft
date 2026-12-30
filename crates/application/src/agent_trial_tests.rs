@@ -92,3 +92,38 @@ fn a_count_it_cannot_read_starts_again_from_none() {
     assert_eq!(std::fs::read_to_string(dir.path().join("trial")).unwrap(), "1.4.0\n1\n");
     assert!(!dir.path().join("pwned").exists() && !Path::new("pwned").exists());
 }
+
+#[test]
+fn a_trial_that_cannot_be_read_is_one_of_the_release_that_is_current() {
+    // There for root too, and not to be read: a link to itself, and a file whose read fails as on a broken disk.
+    for unreadable in [None, Some(Path::new("/proc/self/mem"))] {
+        let dir = taken();
+        let trial = dir.path().join("trial");
+        std::fs::remove_file(&trial).unwrap();
+        std::os::unix::fs::symlink(unreadable.unwrap_or(&trial), &trial).unwrap();
+        for starts in 1..=3 {
+            start(dir.path());
+            assert_eq!(
+                std::fs::read_to_string(&trial).unwrap(),
+                format!("1.4.0\n{starts}\n"),
+                "{unreadable:?}"
+            );
+        }
+        assert!(start(dir.path()).contains("went back to 1.3.0"));
+        assert_eq!(link(dir.path(), "current"), Some("1.3.0".into()));
+    }
+}
+
+#[test]
+fn a_trial_that_cannot_be_read_is_left_alone_where_no_release_is_current() {
+    let dir = taken();
+    let trial = dir.path().join("trial");
+    std::fs::remove_file(&trial).unwrap();
+    std::os::unix::fs::symlink(&trial, &trial).unwrap();
+    std::fs::remove_file(dir.path().join("current")).unwrap();
+    for _ in 0..5 {
+        start(dir.path());
+    }
+    assert_eq!(link(dir.path(), "trial"), Some(trial));
+    assert_eq!(link(dir.path(), "previous"), Some("1.3.0".into()), "nothing was gone back from");
+}

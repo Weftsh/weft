@@ -206,6 +206,19 @@ await step("the agent moves itself to the next release, behind a certificate tha
   await until("the runtime service to follow", async () => (await there.sh("readlink /usr/local/lib/weft/runtime/current")).out.trim() === "0.2.1", { timeout: 100_000, every: 2000 });
   await op("agents rollout");
 });
+await step("a release on trial there whose note cannot be read is started three times, and the fourth start goes back to the one before", async () => {
+  released();
+  const at = "/tmp/unread";
+  // Beside the folder the agent runs from, with its links and what systemd runs before each start: that agent runs on.
+  await there.sh(`install -d -o weft -g weft ${at} && cp -dp /var/lib/weft/releases/{current,previous} ${at} && ln -s trial ${at}/trial`);
+  const points = async (name) => (await there.sh(`readlink ${at}/${name}`)).out.trim();
+  const [taken, before] = [await points("current"), await points("previous")];
+  const started = () => there.sh(`setpriv --reuid weft --regid weft --init-groups /usr/local/lib/weft/agent-trial ${at}`);
+  for (const starts of [1, 2, 3]) equal((await started(), await there.sh(`cat ${at}/trial`)).out, `${taken}\n${starts}\n`, "the trial");
+  includes((await started()).all, `went back to ${before}`);
+  equal(await points("current"), before, "the release that starts next");
+  includes((await there.sh(`cat ${at}/went-back`)).out, `${taken}\nit was started three times`);
+});
 await step("the agent takes its work from a control plane behind a certificate that only its SSL_CERT_FILE knows, and from none once that line is gone", async () => {
   released();
   let through = 0;
