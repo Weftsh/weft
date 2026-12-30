@@ -1,6 +1,12 @@
 use std::path::Path;
 
-use super::{FORGETS, refused};
+use super::FORGETS;
+use crate::tools_lib::quotes;
+
+fn refused(rel: &str, text: &str) -> Option<String> {
+    super::refused(rel, &quotes::read(text))
+}
+
 use crate::own_tree;
 use crate::temp_folder::TempFolder;
 use crate::test_programs::program;
@@ -58,6 +64,65 @@ fn lets_by_what_only_reads_or_is_no_command() {
     for line in others {
         assert_eq!(refused("tools/a.sh", line), None, "{line}");
     }
+}
+
+#[test]
+fn lets_by_what_only_names_a_write() {
+    for line in [
+        r#"echo "run git commit""#,
+        "echo 'then: git add -A'",
+        r#"say "$(date): git clone failed""#,
+        "echo \"next:\n  git commit -m x\"",
+        r#"echo "${1:-git init}""#,
+        r"printf '%s: run git commit\n' a >&2",
+        r#">&2 echo "run git commit""#,
+        r#"LC_ALL=C grep -q 'git commit' "$tmp/calls""#,
+        r#"[ "$said" = "run git commit" ] || fail "no git commit""#,
+    ] {
+        assert_eq!(refused("tools/a.sh", line), None, "{line}");
+    }
+}
+
+#[test]
+fn refuses_a_write_that_quotes_stand_around_or_before() {
+    for line in [
+        "x=$(git commit)",
+        r#"x="$(git commit)""#,
+        r#"echo "made $(git -C "$a b" commit -m "x y")""#,
+        r#"echo "don't"; git commit"#,
+        "cat <<EOF\ndon't\nEOF\ngit commit",
+        "bash -c 'cd x && git commit'",
+        "trap 'git commit' EXIT",
+        "trap -- 'git commit' EXIT",
+        "\"$BASH\" -c \"git commit -m x\"",
+        "bash -c $'git commit -m x'",
+        "sh -c $'cd /tmp && git commit -m x'",
+        r"eval $'cd x\ngit add -A'",
+        r"eval $'cd x\n\tgit add \'a b\''",
+        "trap $'git commit -m x' EXIT",
+        "watch 'git commit -m x'",
+        "ssh host 'git commit -m x'",
+        "x='git commit -m x'; $x",
+        "printf -v cmd 'cd %q && git commit -m x' \"$d\"",
+        "printf -v c 'git commit -m x'; eval \"$c\"",
+        ": \"${CMD:=git commit -m x}\"; $CMD",
+        "echo \"${cmd:=git commit -m x}\"",
+        "c=(echo 'git commit -m x'); \"${c[@]:1}\"",
+        // As `tools/pin-actions.sh` has it.
+        "version=${named##* # }\ngit commit -m x",
+        "x=\"a\nb.\" # don't\ngit commit",
+    ] {
+        let problem = refused("tools/a.sh", line).expect(line);
+        assert!(problem.starts_with(&format!("tools/a.sh:{}: ", line.lines().count())), "{line}: {problem}");
+        let quoted = format!("echo \"\n{FORGETS}\n\"\n{line}");
+        assert!(refused("tools/a.sh", &quoted).is_some(), "{quoted}");
+    }
+}
+
+#[test]
+fn refuses_a_write_that_a_shell_is_given_on_the_next_line() {
+    let problem = refused("tools/a.sh", "timeout 60 bash -c \\\n  'git add -A && git commit -m x'").unwrap();
+    assert!(problem.starts_with("tools/a.sh:2: "), "{problem}");
 }
 
 /// As `cargo xtask check` asks: of every folder below `tools/`, without the comments.
