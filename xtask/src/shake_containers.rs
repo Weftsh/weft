@@ -9,7 +9,7 @@ use std::process::{Child, ChildStdout, Command, Stdio};
 use std::time::Duration;
 
 use super::{
-    Batch, LOOPS_A_PROCESSOR, RUNS, Test, USAGE, by_a_macro, edited, plural, selection, since, tests_of,
+    Batch, LOOPS_A_PROCESSOR, Of, RUNS, Test, USAGE, by_a_macro, edited, plural, selection, since, tests_of,
 };
 use crate::Result;
 use crate::containers::{self, AsRoot};
@@ -26,7 +26,7 @@ pub(super) const RUN_ONE: &str = "to run one, as root or with sudo: cargo xtask 
 
 /// For all the runs of a change's own together, after the build: beside the loops, eight of them got five in this (#2207).
 const LIMIT: Duration = Duration::from_secs(180);
-/// Until when their first run may go on where none had come to its end by then.
+/// Until when their first run may go on where one of them had not come to its end by then: red if it still has not.
 const CEILING: Duration = Duration::from_secs(300);
 
 /// Runs the tests that the change adds or edits beside the loops, each of which is `program`.
@@ -67,7 +67,11 @@ fn shaken(root: &Path, program: &Path, own: &[Test], mode: Mode, last: &mut Vec<
     if !own.is_empty() {
         let held = Held::start(root)?;
         if let Some(listed) = super::tests(root, own, None)? {
-            batch = Some(Batch { held: Some(held), ..able(listed, mode, &|can| can(), last)? });
+            batch = Some(Batch {
+                of: Of::Containers,
+                held: Some(held),
+                ..able(listed, mode, &|can| can(), last)?
+            });
         }
     }
     let Some(mut batch) = batch.filter(|batch| !batch.listed.is_empty()) else {

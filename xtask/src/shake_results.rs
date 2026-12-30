@@ -18,6 +18,8 @@ const WORDS: usize = 40;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Of {
     Tests,
+    /// Tests that make containers, `--containers`.
+    Containers,
     Scenarios,
     /// Scenarios that need a browser, `--dashboard`.
     Dashboard,
@@ -28,7 +30,7 @@ pub(super) enum Of {
 impl Of {
     pub(super) fn count(self, of: usize) -> String {
         let one = match self {
-            Self::Tests => "test",
+            Self::Tests | Self::Containers => "test",
             Self::Scenarios | Self::Dashboard => "scenario",
             Self::Scripts => "file",
         };
@@ -42,7 +44,7 @@ impl Of {
     /// The arguments that run `failed` again: a run that failed by itself, with all it was of.
     fn again(self, failed: &Test, listed: &BTreeSet<Test>) -> String {
         match self {
-            Self::Tests => format!(" --test {}", function(&failed.1)),
+            Self::Tests | Self::Containers => format!(" --test {}", function(&failed.1)),
             Self::Scenarios if failed.1 == THE_RUN => {
                 listed.iter().map(|(place, _)| format!(" --scenario {place}")).collect()
             }
@@ -50,6 +52,18 @@ impl Of {
             Self::Dashboard => format!(" --dashboard --scenario {}", failed.0),
             Self::Scripts => format!(" --script {}", failed.0),
         }
+    }
+
+    /// Whether enough came to its end for a stop at the limit, by the JSON nextest has written so far, whose last line
+    /// may be half a one: any of them, and of the tests that make containers each.
+    pub(super) fn tried(self, json: &str, listed: &BTreeSet<Test>) -> bool {
+        let events = json.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok());
+        let mut ended = events.filter(|event| failed(event).is_some());
+        if self != Self::Containers {
+            return ended.next().is_some();
+        }
+        let ended: BTreeSet<Test> = ended.filter_map(|event| Some(run_of(&event)?.1)).collect();
+        listed.is_subset(&ended)
     }
 
     const fn advice(self) -> &'static str {
@@ -61,7 +75,7 @@ impl Of {
                 "Wait for what the script itself says, not for a time, or hold the clock in the test (`date` and \
                  `sleep` of its own first in `PATH`; in node, `Date.now` and mocked timers)."
             }
-            Self::Tests | Self::Scenarios => {
+            Self::Tests | Self::Containers | Self::Scenarios => {
                 "Wait for what the code itself says, not for a time, or hold the clock in the test (`ManualClock`)."
             }
         }
@@ -114,16 +128,12 @@ impl Ended {
         for line in self.json.lines() {
             let Ok(event) = serde_json::from_str::<Value>(line) else { continue };
             let Some(failed) = failed(&event) else { continue };
-            // `weft-router::bin/weft-router@stress-3$serve::tests::the_name`, counted from 0.
-            let name = field(&event, "name").as_str().and_then(|name| name.split_once('$'));
-            let Some((from, name)) = name else { continue };
-            let Some((binary, run)) = from.split_once("@stress-") else { continue };
-            let test = (package_of(binary), name.to_owned());
+            let Some((run, test)) = run_of(&event) else { continue };
             if failed && run.parse().is_ok_and(|run: usize| cut.contains(&(run + 1, test.clone()))) {
                 continue;
             }
             let outcomes = match self.of {
-                Of::Tests => vec![(test, failed.then(|| end(&words(&event))))],
+                Of::Tests | Of::Containers => vec![(test, failed.then(|| end(&words(&event))))],
                 _ => in_scenarios::outcomes(&event, failed, listed),
             };
             for (test, why) in outcomes {
@@ -185,7 +195,7 @@ impl Runs<'_> {
         }
         if most > 0 && fewest < ENOUGH {
             let more = match self.of {
-                Of::Tests => "run the ones that matter alone, with --test",
+                Of::Tests | Of::Containers => "run the ones that matter alone, with --test",
                 Of::Scenarios => "run the ones that matter alone, with --scenario",
                 Of::Dashboard => "run the ones that matter alone, with --dashboard --scenario",
                 Of::Scripts => "run it again for more",
@@ -203,6 +213,13 @@ impl Runs<'_> {
         if most == 0 && failed.is_empty() {
             said += "\nno run came to its end, so none of them was tried: take a part of them by itself, in a change of \
                      its own, or make the slowest quicker";
+            return (said, false);
+        }
+        // A few tests of the change itself: one that hangs is not passed for the others that ended.
+        if fewest == 0 && failed.is_empty() && self.of == Of::Containers {
+            said += "\nnot every test had a run that came to its end, and one that was not tried has not passed: it \
+                     waits for what a busy machine never does, or all of them are too slow together, and then take a \
+                     part of them by itself, in a change of its own";
             return (said, false);
         }
         if failed.is_empty() {
@@ -235,9 +252,11 @@ fn failed(event: &Value) -> Option<bool> {
     }
 }
 
-/// Whether any test came to its end yet, by the JSON nextest has written so far: its last line may be half a one.
-pub(super) fn any(json: &str) -> bool {
-    json.lines().filter_map(|line| serde_json::from_str(line).ok()).any(|event| failed(&event).is_some())
+/// Which run of which test an event is of: `weft-router::bin/weft-router@stress-3$serve::tests::the_name`, counted from 0.
+fn run_of(event: &Value) -> Option<(&str, Test)> {
+    let (from, name) = field(event, "name").as_str()?.split_once('$')?;
+    let (binary, run) = from.split_once("@stress-")?;
+    Some((run, (package_of(binary), name.to_owned())))
 }
 
 /// What a failed test printed.

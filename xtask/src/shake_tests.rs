@@ -277,7 +277,9 @@ fn a_test_stopped_at_the_limit_has_not_failed_and_one_that_failed_before_it_has(
 #[test]
 fn is_stopped_at_the_limit_or_once_something_came_to_its_end_and_never_after_the_ceiling() {
     let begun = "{\"type\":\"suite\",\"event\":\"started\"}\n{\"type\":\"test\",\"event\":\"started\"}\n{\"type\":\"te";
-    let over = |spent, json| is_over(Duration::from_secs(spent), LIMIT, CEILING, results::any(json));
+    let over = |spent, json| {
+        is_over(Duration::from_secs(spent), LIMIT, CEILING, Of::Tests.tried(json, &BTreeSet::new()))
+    };
     assert!(!over(44, JSON) && over(45, JSON));
     for none_ended in ["", begun] {
         assert!(!over(45, none_ended) && !over(179, none_ended) && over(180, none_ended));
@@ -294,6 +296,22 @@ fn a_stop_with_no_failure_passes_and_names_what_never_got_to_its_end() {
     assert!(passed, "{said}");
     assert!(said.contains("2 tests ran, 0 to 2 times each"), "{said}");
     assert!(said.contains("\nnever got to its end: toy tests::endless\nnone failed"), "{said}");
+}
+
+/// They are few and the pull request's own, so each is to have had a run: one that hangs is not passed for the others'.
+#[test]
+fn a_container_test_that_never_got_to_its_end_is_red_though_another_one_did() {
+    let without: String =
+        JSON.lines().filter(|line| !line.contains("bad")).map(|l| format!("{l}\n")).collect();
+    let ended = Ended { of: Of::Containers, ..ended(&without, true, false) };
+    let mut listed = tests(&[("toy", "tests::quick"), ("toy", "tests::slow")]);
+    assert!(Of::Containers.tried(&without, &listed) && ended.judge(&listed).1);
+    listed.insert(("toy".to_owned(), "tests::endless".to_owned()));
+    // Nor is it stopped before the ceiling, so that one which is only slow gets there.
+    assert!(!Of::Containers.tried(&without, &listed) && Of::Tests.tried(&without, &listed));
+    let (said, passed) = ended.judge(&listed);
+    assert!(!passed && !said.contains("none failed"), "{said}");
+    assert!(said.contains("\nnever got to its end: toy tests::endless\nnot every test had a run"), "{said}");
 }
 
 /// Without the stop, an end with no answer is a failure, whatever nextest's own status.
@@ -338,6 +356,8 @@ fn says_what_failed_in_the_lines_the_factorys_brief_reads() {
         let answer = serde_json::json!({"trouble": "a port is taken", "scenarios": [one]});
         in_a_browser::judge(&answer, LIMIT, &tests(&[(&format!("{place}:11"), "It opens")]))
     };
+    let hung = JSON.replace("failed", "ok");
+    let hung = Ended { of: Of::Containers, ..ended(&hung, true, false) };
     // No folder can be made under a file.
     let no_folder = file("Cargo.toml").join("run");
     let all = [
@@ -345,6 +365,7 @@ fn says_what_failed_in_the_lines_the_factorys_brief_reads() {
         said(Of::Scenarios, "specs/features/toy.feature:49", "It waits, until it is built", (9, 10), false),
         said(Of::Scenarios, "weft-features", in_scenarios::THE_RUN, (1, 10), false),
         said(Of::Tests, "weft-toy", "tests::slow", (0, 0), true),
+        hung.judge(&tests(&[("toy", "tests::quick"), ("toy", "tests::endless")])),
         ended("", false, false).judge(&tests(&[("weft-toy", "tests::slow")])),
         browser(1),
         browser(0),

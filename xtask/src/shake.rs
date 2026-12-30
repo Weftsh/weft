@@ -370,14 +370,14 @@ fn shake(root: &Path, batch: &mut Batch, limit: Duration, ceiling: Duration) -> 
     let read =
         |path: &Path| Ok::<_, std::io::Error>(String::from_utf8_lossy(&std::fs::read(path)?).into_owned());
     let started = Instant::now();
+    let tried = |json: &str| batch.of.tried(json, &batch.listed);
     let mut stopped = None;
     let status = loop {
         if let Some(status) = nextest.try_wait()? {
             break status;
         }
         let spent = started.elapsed();
-        if stopped.is_none() && spent >= limit && is_over(spent, limit, ceiling, results::any(&read(&json)?))
-        {
+        if stopped.is_none() && spent >= limit && is_over(spent, limit, ceiling, tried(&read(&json)?)) {
             if let Some(held) = &mut batch.held {
                 held.note()?;
             }
