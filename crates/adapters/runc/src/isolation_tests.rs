@@ -71,16 +71,21 @@ fn gives_no_port_twice_and_says_which_service_the_app_starts_without() {
     assert_eq!(
         said,
         [
-            without(5432, 21903, "another of its services has that port"),
-            without(80, 21904, "that port leads elsewhere already"),
-            without(3128, 21905, "that port leads elsewhere already"),
+            without(
+                5432,
+                21903,
+                "another of its services has that port, and the names of both lead to that one"
+            ),
+            without(80, 21904, "that port leads elsewhere already, and the service's name leads there too"),
+            without(3128, 21905, "that port leads elsewhere already, and the service's name leads there too"),
         ]
     );
     let config = ImageConfig { exposed_ports: vec![5432], ..ImageConfig::default() };
     let image = ImageProcess { rootfs: PathBuf::from("/b/rootfs"), config, port: 20001 };
     let (given, said) = services(&weft_ports::ProcessSpec { image: Some(image), ..app }, &[]);
     assert_eq!(given, [to(3128, 21905), to(6379, 21906)], "both on 5432 give way to the image's own");
-    assert_eq!(said[..2], [21902, 21903].map(|port| without(5432, port, "it listens on that port itself")));
+    let itself = "it listens on that port itself, and the service's name leads to the app itself";
+    assert_eq!(said[..2], [21902, 21903].map(|port| without(5432, port, itself)));
 }
 
 #[test]
@@ -100,12 +105,17 @@ fn forwards_an_apps_calls_unless_its_image_listens_where_they_go() {
     };
     let on_3000 = weft_ports::ProcessSpec { image: Some(image(3000)), ..calling.clone() };
     assert_eq!((caller(&on_3000), calls_out(&on_3000)), (Some(21901), true));
+    assert_eq!(calls_nobody(&on_3000), None, "it calls them, and nothing is said");
     let on_80 = weft_ports::ProcessSpec { image: Some(image(80)), ..calling };
     assert_eq!(caller(&on_80), None, "nginx on 80 keeps it: pasta cannot listen there too");
     assert!(!calls_out(&on_80), "with no service either, every name would reach nginx itself");
+    let none = "weft: its image listens on port 80, where calls to the team's other apps go: it calls none of them by name";
+    assert_eq!(calls_nobody(&on_80), Some(format!("{none}\n")), "it is shown no names");
     let mut linked = on_80;
     linked.calls.as_mut().unwrap().services = vec![to(5432, 21902)];
     assert!(calls_out(&linked), "it finds its service by name");
+    let itself = format!("{none}, and `<project>.internal` leads to the app itself\n");
+    assert_eq!(calls_nobody(&linked), Some(itself), "the file that names its service names them too");
 }
 
 #[test]

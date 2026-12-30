@@ -14,6 +14,10 @@ is deleted, its server is drained or lost, a newer image is out, or the disk is 
    processes, gVisor, an older release) takes no service and says why.
 2. **An app reaches it on a port for that app and that service, which the router listens on.** The port says who asks, and
    nothing an app sends can change it (0167). On one port for all, only the password would keep an app from another's data.
+   - **A service's name leads to what has its port in the app**: each is 127.0.0.1. In an app linked to one
+     service, the name of another on the same port leads to the linked one.
+   - So **linking a second one on a port the project already reaches another by** in that environment is refused, dry run
+     too, naming that one (#2265 builds it). No winner is picked: one is never reached.
 3. **A service stays on its server**, where its data is: copying it while it is written to is a feature of its own. A drain
    leaves it there and says so. A server with a service on it is not removed. One that is lost takes the data with it: the
    backups remain. 0214's name would let it move; nothing does.
@@ -37,13 +41,9 @@ is deleted, its server is drained or lost, a newer image is out, or the disk is 
 
 `specs/tla/ServiceRuns.tla` holds 3 and 4 (`ServiceRuns.md` has its claims). It asks of the code:
 
-- **The control plane** remembers every deleted service that had a server, which may have asked a moment before (since
-  #2056; until then, only one an answer had named). It places a service in the step that finds the server active, and
-  retires a server in the step that finds no service on it.
-- **The runtime's start**, which may come after its agent is gone, leaves a container that is there, and does nothing where
-  there is no data folder. A look at what runs waits for a start under way, also an earlier agent's.
-- **The agent** looks at what runs once more after the folder is gone, before it says "removed", and asks again until it was
-  told what is kept now. Its steps on one service run in turn, each judged on what it was told last.
+- **The control plane** remembers every deleted service that had a server, which may have asked a moment before. It places
+  a service in the step that finds the server active, and retires a server in the step that finds no service on it.
+- **The runtime's start and the agent's steps**: what `ServiceRuns.md` lists under "What it asks of the code".
 
 The changes that build 1, 2, 5 and 6 hold those, 6 with `DiskFloor.tla`.
 
