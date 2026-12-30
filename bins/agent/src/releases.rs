@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use weft_contracts::{Update, WentBack};
 
+use crate::kept_file::read_if_there;
 use crate::release_check;
 
 pub(crate) const CURRENT: &str = "current";
@@ -79,22 +80,47 @@ impl Releases {
         }
     }
 
-    /// What it last went back from and why, until a claim has said so.
+    /// What it last went back from and why, until a claim has said so. One that cannot be read is said in the log.
     pub fn went_back(&self) -> Option<WentBack> {
-        let text = std::fs::read_to_string(self.dir.join(WENT_BACK)).ok()?;
-        let (version, why) = text.split_once('\n')?;
-        let why = why.trim_end();
-        let unanswered = why == crate::moving::UNANSWERED;
-        (!version.is_empty()).then(|| WentBack { version: version.into(), why: why.into(), unanswered })
+        self.went_back_noted().unwrap_or_default()
+    }
+
+    /// As `went_back`, or why it cannot be read: it may have gone back from one.
+    fn went_back_noted(&self) -> std::io::Result<Option<WentBack>> {
+        let path = self.dir.join(WENT_BACK);
+        let held = read_if_there(&path).inspect_err(|error| {
+            tracing::error!(path = %path.display(), %error, "cannot read which release this server went back from");
+        })?;
+        Ok(held.and_then(|held| String::from_utf8(held).ok()).and_then(|text| {
+            let (version, why) = text.split_once('\n')?;
+            let why = why.trim_end();
+            let unanswered = why == crate::moving::UNANSWERED;
+            (!version.is_empty()).then(|| WentBack { version: version.into(), why: why.into(), unanswered })
+        }))
     }
 
     /// The release on trial: taken, and not yet called in on. A trial noted for a release that never became
-    /// `current` (the power went between the two) is not the running one's.
+    /// `current` (the power went between the two) is not the running one's. One that cannot be read may be: the current
+    /// release counts as on trial, or nothing would take it back.
     pub fn on_trial(&self) -> Option<String> {
-        let text = std::fs::read_to_string(self.dir.join(TRIAL)).ok()?;
-        let version = text.lines().next().filter(|v| !v.is_empty())?;
-        let current = std::fs::read_link(self.dir.join(CURRENT)).ok()?;
-        (current == Path::new(version)).then(|| version.to_owned())
+        let current = std::fs::read_link(self.dir.join(CURRENT)).ok()?.to_str()?.to_owned();
+        let Ok(held) = read_if_there(&self.dir.join(TRIAL)) else { return Some(current) };
+        let text = String::from_utf8(held?).ok()?;
+        (text.lines().next() == Some(current.as_str())).then_some(current)
+    }
+
+    /// Makes `claim`, which says what this server last went back from. Once it is answered, the release running is
+    /// healthy and that has been said. What could not be read was not, and is kept for the next claim.
+    pub fn said_in<T, E>(&self, claim: impl FnOnce(Option<WentBack>) -> Result<T, E>) -> Result<T, E> {
+        let noted = self.went_back_noted();
+        let unread = noted.is_err();
+        let claimed = claim(noted.unwrap_or_default())?;
+        if unread {
+            remove(&self.dir.join(TRIAL));
+        } else {
+            self.called_in();
+        }
+        Ok(claimed)
     }
 
     /// A claim was answered: the release running is healthy, and the control plane has heard what it went back from.
