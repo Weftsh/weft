@@ -850,3 +850,6 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   `runc` in front of the real one makes `list` fail: the agent asks up to five times within a second as it starts, and
   ends when none is answered, as it should (decision 0207). Let the first `list` through and fail the later ones (count
   them in a file); the second is the builds' own, whose failure is only a warning.
+- `Memory cgroup out of memory: Killed process (ip)` while a loop changes a server's neighbours (`ip neigh`): one
+  long-lived `ip -batch -` that a loop feeds never gives its memory back, some 700 MB a second. Write the lines to a file
+  and loop `ip -batch <file>; sleep 0.05`.
