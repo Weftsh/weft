@@ -30,11 +30,15 @@ export interface ConfirmProps {
   /** What is about to go, typed to confirm (unless `undoable`): a variable's or a domain's name. */
   readonly subject: string;
   readonly title: string;
-  /** What happens, in a sentence: it is also what a browser agent is told needs a person. */
+  /** What happens, in a sentence, or a line for each thing: it is also what a browser agent is told needs a person. */
   readonly consequence: string;
   readonly action: () => Promise<unknown>;
   /** Exact impact above the consequence: apps, infrastructure, billing. */
   readonly details?: ReactNode;
+  /** Another way to do it, a box to tick, under the consequence: ticked, the page gives another `consequence`. */
+  readonly choice?: ReactNode;
+  /** Keeps the button shut, also once the name is typed: while the page does not know the consequence. */
+  readonly held?: boolean;
   /** Trigger look; ghost by default. Use danger for irreversible destroys. */
   readonly triggerVariant?: ButtonVariant;
   /** Accessible name of the trigger; defaults to `${verb} ${subject}`. */
@@ -58,6 +62,8 @@ export function Confirm({
   consequence,
   action,
   details,
+  choice,
+  held = false,
   triggerVariant = "ghost",
   name,
   confirmLabel,
@@ -94,9 +100,14 @@ export function Confirm({
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
           <AlertDialogTitle className="min-w-0 wrap-anywhere text-lg font-semibold">{title}</AlertDialogTitle>
           {details ? <div className="min-w-0 wrap-anywhere text-sm text-muted-foreground">{details}</div> : null}
-          <AlertDialogDescription className="min-w-0 wrap-anywhere text-sm text-muted-foreground">
+          <AlertDialogDescription
+            // Where it can change under who reads it, a screen reader says so.
+            aria-live={choice ? "polite" : undefined}
+            className="min-w-0 whitespace-pre-line wrap-anywhere text-sm text-muted-foreground"
+          >
             {consequence}
           </AlertDialogDescription>
+          {choice}
         </div>
         {undoable ? null : (
           <Field className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
@@ -114,7 +125,7 @@ export function Confirm({
         <AlertDialogClose
           value="confirm"
           action={action}
-          disabled={!ready}
+          disabled={!ready || held}
           data-agent-confirm={consequence}
           render={(props, state) => (
             <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">

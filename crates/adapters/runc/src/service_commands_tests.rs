@@ -1,9 +1,8 @@
 //! Commands in a real service: see `services_tests.rs`. What each leaves is looked for on the server, by the processes
 //! that were in its cgroup and by what they go on writing.
 
-use std::time::Instant;
-
 use weft_ports::{ProcessSpec, ProcessStatus, Runtime, RuntimeError};
+use weft_testkit::time_that_ran::Limit;
 
 use super::*;
 use crate::procs::child_named;
@@ -148,11 +147,11 @@ fn ends_with_its_first_process_and_takes_along_what_that_left_running() {
     let runtime = fixture.runtime();
     let spec = serving(runtime, fixture.dir.path());
     let first = network::first_pid(runtime, ID);
-    let begun = Instant::now();
+    let limit = Limit::of(LONG / 2);
     let left = GOES_ON.replace("& beats)", "& sleep 1; exit 3)").replace(") & beats", ")");
     let ended = runtime.run_in(ID, &sh(&left), LONG).unwrap();
     assert_eq!((ended.exit_code, ended.timed_out), (Some(3), false), "{ended:?}");
-    assert!(begun.elapsed() < LONG / 2, "waited for what it left: {:?}", begun.elapsed());
+    assert!(!limit.is_over(), "waited for what it left: {:?}", limit.ran());
     nothing_left(runtime, &spec, &[], first);
 }
 

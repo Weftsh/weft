@@ -4,10 +4,10 @@
 // Covers: bins/control-plane/src/marketplace_reads
 // Covers: bins/control-plane/src/http/{marketplace,secret_key,drain} crates/adapters/postgres/src/marketplace
 // Covers: bins/cli/src/{marketplace,args_marketplace,secret_key}
-// Covers: web/dashboard/src/{marketplace-catalog,marketplace-install,marketplace-page,marketplace-service-card,marketplace-words,use-change}
+// Covers: web/dashboard/src/{marketplace-catalog,marketplace-delete,marketplace-install,marketplace-page,marketplace-service-card,marketplace-words,use-change}
 // Covers: web/sdk/src/{marketplace-operations,marketplace-types} web/dashboard/app/marketplace
 // Covers: bins/control-plane/src/secret_keys crates/application/src/server_removal
-import { api, area, ask, check, done, equal, includes, lacks, quietly, repo, step, until, write } from "../lib.mjs";
+import { api, area, ask, check, done, equal, includes, lacks, quietly, repo, step, TREE, until, write } from "../lib.mjs";
 import { close, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
 import { agentWith } from "../over-mcp.mjs";
 import { database, ownControl } from "../own-control.mjs";
@@ -276,5 +276,43 @@ await step("from Projects a person reaches the marketplace, sees what is on its 
   equal(page.met, [], "what went wrong in the browser");
   await page.context().close();
 });
+await step("the dashboard deletes a service that cannot be backed up only once a box is ticked, and says what is lost, at 1280 and at 375", async () => {
+  const { url, psql, gone } = await database("weft_walk_market_screen");
+  const own = ownControl(4799);
+  const stop = await own.start("market-screen", { WEFT_DATABASE_URL: url, WEFT_OPEN_SIGN_UP: "1", WEFT_DASHBOARD_DIR: `${TREE}/web/dashboard/out` });
+  const page = await person();
+  try {
+    await signIn(page, "mk-screen", { at: `${own.at}/` });
+    // None can be made yet, so this is a row as a server that runs one without a bucket for its backups would leave it.
+    await psql("INSERT INTO marketplace_services (id, team, name, template, status, port, sealed_password, created_at) SELECT 'mks_screen', team, 'ran', 'neon', 'running', 5432, '\\x00', 1 FROM teams_founded");
+    await page.goto(`${own.at}/marketplace/`);
+    await page.getByRole("button", { name: "Delete ran" }).click();
+    const dialog = page.getByRole("alertdialog");
+    const box = dialog.getByRole("checkbox", { name: "Delete it without a last backup" });
+    const remove = dialog.getByRole("button", { name: "Delete ran" });
+    includes(await dialog.innerText(), "If the backup fails, nothing is deleted.", "the dialog as it opens");
+    equal(await box.isChecked(), false, "whether the box is ticked as it opens");
+    await dialog.getByLabel("Type ran to confirm").fill("ran");
+    await remove.click();
+    await dialog.getByRole("alert").filter({ hasText: "it has no bucket for its backups" }).waitFor();
+    await box.click();
+    await dialog.getByText("It has no complete backup, so all it holds is lost.").first().waitFor();
+    for (const width of [1280, 375]) {
+      await page.setViewportSize({ width, height: 812 });
+      equal(await sideways(page), 0, `pixels it scrolls sideways at ${width}`);
+      await shot(page, `market-delete-${width}`);
+    }
+    equal(await psql("SELECT count(*) FROM marketplace_services"), "1", "services, until it is said a second time");
+    await remove.click();
+    await page.getByText("None yet.").waitFor();
+    equal(await psql("SELECT count(*) FROM marketplace_services"), "0", "services left");
+    // The refusal is the one thing that may go wrong in it.
+    equal(page.met.filter((met) => !/\b409\b/.test(met)), [], "what else went wrong in the browser");
+  } finally {
+    await page.context().close();
+    await stop();
+    await gone();
+  }
+}, { guarded: true, timeout: 60_000 });
 await close();
 done();

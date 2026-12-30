@@ -4,11 +4,12 @@ use std::io::Write;
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::os::unix::fs::{MetadataExt, symlink};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use weft_domain::{AppLimits, ImageConfig};
 use weft_ports::{ProcessSpec, ProcessStatus, Runtime, ServiceFolder, ServiceProcess};
 use weft_testkit::free_port;
+use weft_testkit::time_that_ran::Limit;
 
 use crate::config::{NOBODY, fingerprint};
 use crate::image::tests::{image_of, start_on_one_of};
@@ -207,10 +208,10 @@ fn has_a_minute_to_end_by_itself() {
     let fixture = fixture();
     let script = "trap 'sleep 6; echo whole >/data/ended; exit 0' INT; echo up; while :; do sleep 0.1; done";
     let spec = started(fixture.runtime(), &service(&fixture, "image", script, AGENT));
-    let begun = Instant::now();
+    let limit = Limit::of(Duration::from_secs(40));
     fixture.runtime().stop(ID).unwrap();
     assert_eq!(kept(&spec, "ended"), "whole\n");
-    assert!(begun.elapsed() < Duration::from_secs(40), "gone on waiting: {:?}", begun.elapsed());
+    assert!(!limit.is_over(), "gone on waiting: {:?}", limit.ran());
 }
 
 #[test]

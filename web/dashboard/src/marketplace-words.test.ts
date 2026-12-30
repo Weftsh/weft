@@ -13,7 +13,7 @@ import {
   standing,
   takes,
   unlinking,
-  untilStarted,
+  untilSettled,
 } from "./marketplace-words.ts";
 
 const service = (more: Partial<MarketplaceService> = {}): MarketplaceService => ({
@@ -60,10 +60,19 @@ test("says of a service whose server is offline how it was, and since when nothi
   assert.equal(standing(failed, 300_000), `Failed: no such object. ${since}`);
 });
 
-test("reads the services again while one starts, and not once each runs or has failed", () => {
-  assert.equal(untilStarted([service(), service({ status: "provisioning" })]), 3000);
-  assert.equal(untilStarted([service(), service({ status: "failed" })]), undefined);
-  assert.equal(untilStarted(undefined), undefined);
+test("says of a service that is to be deleted that it is, or why it was not", () => {
+  const last = service({ status: "backing_up", detail: "deleted once this last backup is complete" });
+  assert.equal(standing(last), "Running, and being backed up: deleted once this last backup is complete");
+  const failed = service({ detail: "not deleted, as its last backup failed: no space" });
+  assert.equal(standing(failed), "Running: not deleted, as its last backup failed: no space");
+});
+
+test("reads the services again while one starts, less often while one is backed up, and not once all are settled", () => {
+  const [starting, backedUp] = [service({ status: "provisioning" }), service({ status: "backing_up" })];
+  assert.equal(untilSettled([service(), backedUp, starting]), 3000);
+  assert.equal(untilSettled([service(), backedUp]), 5000);
+  assert.equal(untilSettled([service(), service({ status: "failed" })]), undefined);
+  assert.equal(untilSettled(undefined), undefined);
 });
 
 test("says what an app takes, and offers it the servers that are online and run services", () => {
@@ -107,15 +116,33 @@ test("says what a link changed and what is deployed again for it", () => {
   );
 });
 
-test("says before it is done what an unlink, a delete and a restore take away", () => {
+test("says before it is done what an unlink and a restore take away", () => {
   assert.match(unlinking(service(), "shop"), /^shop loses the variables shop-db set in it/);
-  const both = deleting(service({ projects: ["shop", "blog"] }));
-  assert.match(
-    both,
-    /^Everything shop-db holds goes with it\. shop and blog lose the variables it set, and are deployed/,
-  );
-  assert.match(both, /completed backups stay, for another neon service/);
-  assert.doesNotMatch(deleting(service({ projects: [] })), /variables/);
   assert.match(restoring(service(), backup("shop-db")), /^Everything shop-db holds now is replaced by backup bak_1\./);
   assert.match(restoring(service(), backup("old-db")), /backup bak_1 of old-db\./);
+});
+
+test("says that a service is backed up before it is deleted, and what its projects lose", () => {
+  const first =
+    "shop-db is backed up one last time to its bucket, and deleted with everything it holds only once that backup is " +
+    "complete. If the backup fails, nothing is deleted. What apps write while it is made may not be in it.";
+  const stay = "Its completed backups stay, for another neon service to be restored from.";
+  assert.equal(deleting(service({ projects: [] })), `${first}\n${stay}`);
+  const both = "shop and blog lose the variables shop-db set, and are deployed again without them.";
+  assert.equal(deleting(service({ projects: ["shop", "blog"] })), `${first}\n${both}\n${stay}`);
+  // One that failed after it had run has data, and so a port.
+  assert.equal(deleting(service({ status: "failed", port: 5432, projects: [] })), `${first}\n${stay}`);
+});
+
+test("says of a service that never ran that there is nothing to back up", () => {
+  const nothing = "shop-db never ran, so there is nothing to back up.";
+  assert.equal(deleting(service({ status: "provisioning", projects: [] })), nothing);
+  assert.equal(deleting(service({ status: "failed", port: null, projects: [] })), nothing);
+});
+
+test("says what is lost without a last backup, in place of what one would keep", () => {
+  const lost = "It has no complete backup, so all it holds is lost.";
+  const shop = "shop loses the variables shop-db set, and is deployed again without them.";
+  assert.equal(deleting(service(), lost), `${lost}\n${shop}`);
+  assert.equal(deleting(service({ projects: [] }), lost), lost);
 });

@@ -200,35 +200,6 @@ ignores:
   #
   - bins/agent/src/turns_tests.rs
   #
-  # #2367, containers
-  - crates/adapters/runc/src/builds_tests.rs
-  #
-  - crates/adapters/runc/src/delegation_tests.rs
-  #
-  - crates/adapters/runc/src/gvisor_not_root_tests.rs
-  #
-  - crates/adapters/runc/src/gvisor_tests.rs
-  #
-  - crates/adapters/runc/src/memory_stops_tests.rs
-  #
-  - crates/adapters/runc/src/network_tests.rs
-  #
-  - crates/adapters/runc/src/runtime_tests.rs
-  #
-  - crates/adapters/runc/src/service_answers_tests.rs
-  #
-  - crates/adapters/runc/src/service_client_tests.rs
-  #
-  - crates/adapters/runc/src/service_commands_tests.rs
-  #
-  - crates/adapters/runc/src/service_listening_tests.rs
-  #
-  - crates/adapters/runc/src/service_tests.rs
-  #
-  - crates/adapters/runc/src/services_tests.rs
-  #
-  - crates/adapters/runc/src/ssh_guard_tests.rs
-  #
   # #2368, the other adapters and the CLI
   - bins/cli/src/ahead_tests.rs
   #
