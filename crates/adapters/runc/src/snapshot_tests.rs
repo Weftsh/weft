@@ -103,7 +103,6 @@ fn unless_taken(back: Result<(), RuntimeError>) -> Result<(), PortTaken> {
 }
 
 #[test]
-// Tried.
 fn does_a_test_again_where_its_port_was_taken_and_for_nothing_else() {
     let times_done = |reasons: &[&str]| {
         let times = std::cell::Cell::new(0);

@@ -120,7 +120,6 @@ fn runs_the_words_as_they_are_as_the_services_user_with_its_variables_and_its_li
 
 /// `Outlives` in `specs/tla/ServiceOps.tla`: a restore that went on past its end would write beside the next.
 #[test]
-// Tried.
 fn leaves_nothing_of_a_command_past_its_limit_that_made_children_and_ignores_every_signal() {
     let fixture = fixture();
     let runtime = fixture.runtime();
@@ -135,7 +134,6 @@ fn leaves_nothing_of_a_command_past_its_limit_that_made_children_and_ignores_eve
 }
 
 #[test]
-// Tried.
 fn ends_with_its_first_process_and_takes_along_what_that_left_running() {
     let fixture = fixture();
     let runtime = fixture.runtime();
