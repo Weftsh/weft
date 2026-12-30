@@ -9,7 +9,8 @@ use weft_domain::marketplace::{
 };
 use weft_domain::{BackupId, BucketPlace, ServiceWorkId, TeamId, Timestamp};
 use weft_ports::{
-    Clock, EnvStore, Ids, MarketplaceStore, MoveStore, ProjectStore, Sealer, ServerStore, SpreadStore, Tokens,
+    Clock, EnvStore, Finished, Ids, MarketplaceStore, MoveStore, ProjectStore, Sealer, ServerStore,
+    SpreadStore, Tokens,
 };
 
 use super::marketplace_deleting::did_not_fail_to_start;
@@ -99,10 +100,10 @@ where
         let found = self.services.find(team, &parsed).await?;
         let mut service = found.ok_or_else(|| MarketplaceError::NoService(name.to_owned()))?;
         let mut backups = self.services.backups(team, &service.id).await?;
-        if let Some((over, state)) = service.settle(self.clock.now())
-            && let Some(record) = backups.iter_mut().find(|record| record.id == over)
+        if let Some(ended) = service.settle(self.clock.now())
+            && let Some(record) = backups.iter_mut().find(|record| record.id == ended.backup)
         {
-            record.state = state;
+            record.state = ended.state;
         }
         backups.extend(self.services.backups_of_deleted(team, &service.template).await?);
         Ok(backups)
@@ -145,7 +146,7 @@ where
     I: ?Sized,
     T: ?Sized,
 {
-    /// How a backup or a restore ended, with the service as that leaves it; `None` when that one is over already, and this
+    /// How a backup or a restore ended, with what that leaves; `None` when that one is over already, and this
     /// changes nothing.
     pub async fn work_ended(
         &self,
@@ -153,7 +154,7 @@ where
         name: &str,
         id: &ServiceWorkId,
         end: WorkEnd,
-    ) -> Result<Option<MarketplaceService>, MarketplaceError> {
+    ) -> Result<Option<Finished>, MarketplaceError> {
         let service = MarketplaceName::parse(name)?;
         Ok(self.services.finish(team, &service, id, end, self.clock.now()).await?)
     }

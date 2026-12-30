@@ -4,7 +4,7 @@
 
 use weft_domain::Standing;
 use weft_domain::marketplace::MarketplaceService;
-use weft_ports::{GoneServices, MarketplaceStore, ServerStore};
+use weft_ports::{Deletes, GoneServices, MarketplaceStore, ServerStore};
 
 use crate::marketplace_room::{calls, holding};
 use crate::marketplace_store::{name, team};
@@ -22,7 +22,7 @@ pub async fn retires_no_server_a_service_is_on((services, servers): &(impl GoneS
     for service in ["shop-db", "cache"] {
         assert!(!servers.retire(&on).await.unwrap(), "{service} is on it");
         assert!(!servers.retired(&on).await.unwrap(), "{service} is on it");
-        services.delete(&ours(), &name(service)).await.unwrap().unwrap();
+        services.delete(&ours(), &name(service), Deletes::Any).await.unwrap().unwrap();
     }
     assert_eq!(services.to_remove(&ours(), &on).await.unwrap().len(), 2, "it has yet to remove both");
     assert!(servers.retire(&on).await.unwrap(), "and is not kept for them, nor for one on another server");
@@ -40,7 +40,7 @@ pub async fn names_the_services_on_a_teams_server(
     services.create(MarketplaceService { server: None, ..holding("nowhere", "srv_1", 1) }).await.unwrap();
     let theirs = holding("theirs", "srv_theirs", 1);
     services.create(MarketplaceService { team: team("team_b"), ..theirs }).await.unwrap();
-    services.delete(&ours(), &name("cache")).await.unwrap().unwrap();
+    services.delete(&ours(), &name("cache"), Deletes::Any).await.unwrap().unwrap();
     for (of, on, named) in [
         (ours(), "srv_1", vec![name("shop-db"), name("shop1")]),
         (team("team_b"), "srv_1", vec![]),

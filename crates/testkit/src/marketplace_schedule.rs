@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use weft_domain::marketplace::{MarketplaceBackupConfig, NEVER, NewWork, ServiceStatus, WORK_LASTS, WorkEnd};
 use weft_domain::{Activity, BucketPlace, CronSchedule, Timestamp};
-use weft_ports::{ActivityStore, MarketplaceStoreError, ScheduledBackups};
+use weft_ports::{ActivityStore, Finished, MarketplaceStoreError, ScheduledBackups};
 
 use crate::marketplace_store::{name, service, starts, team};
 use crate::marketplace_work::{DB, at, backup, bak, dumped, running, work};
@@ -59,7 +59,9 @@ async fn look(store: &impl ScheduledBackups, id: &str, now: Timestamp) -> &'stat
 
 async fn ends(store: &impl ScheduledBackups, id: &str, end: WorkEnd, now: Timestamp) {
     let ended = store.finish(&team("team_a"), &name(DB.1), &work(&format!("wrk_{id}")), end, now).await;
-    assert_eq!(ended.unwrap().unwrap().status, ServiceStatus::Running);
+    let ended = ended.unwrap();
+    let runs = |of: &Finished| matches!(of, Finished::There(of) if of.status == ServiceStatus::Running);
+    assert!(ended.as_ref().is_some_and(runs), "{ended:?}");
 }
 
 async fn log(activity: &impl ActivityStore) -> Vec<Activity> {
