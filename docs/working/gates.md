@@ -182,7 +182,8 @@ not before the push (decision 0250).
   `main` a pull request is merged into, the first parent of the merge that is checked out (never the event's
   `pull_request.base.sha`, which often trails it: `xtask/src/workflows_base.rs`), or the newest commit on `main` whose
   run passed, so the changes of a run that gave its place to the next push, or of a red one, are checked by the next run rather than never; CI fetches only that one commit,
-  never the history. An unknown base runs everything, and so does a push when GitHub does not say which commit passed.
+  never the history. Each leg takes the base from the job `plan`, and `cargo xtask check` refuses one that does not
+  (`xtask/src/workflows_ci.rs`). An unknown base runs everything, and so does a push when GitHub does not say which commit passed.
   Nothing is skipped because it is slow: it is skipped only because its inputs did not change.
 - Runs on pushes to `main` and on pull requests only; work-branch pushes run nothing. Before
   pushing, run `cargo xtask check` and the tests of what you changed (decision 0250). CI runs every gate the change reaches, in minutes

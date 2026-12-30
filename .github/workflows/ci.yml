@@ -76,9 +76,8 @@ env:
   CADDY_SHA256: 5af0ee65a0220108b7b96322b0418abcda526d5f7fec5afaea029f1aebcca62a
   # Larger / Blacksmith runners: set the repository or org variable WEFT_LINUX_RUNNER (e.g. blacksmith-4vcpu-ubuntu-2404).
   LINUX_RUNNER: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
-  # The commit this change is compared against: main before this push, until the steps of the job `plan` find the last
-  # commit a run passed on, or the main a pull request is merged into.
-  BASE: ${{ github.event.before }}
+  # No `BASE` here: the job `plan` finds the commit this change is compared with, and each leg takes it from there
+  # (`cargo xtask check` holds them to it). One from here would stand in for a leg's own unseen (#2341).
 
 jobs:
   plan:
