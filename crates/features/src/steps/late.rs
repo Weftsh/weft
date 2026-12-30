@@ -9,6 +9,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use super::server_data::Writes;
+use super::time_that_ran::Limit;
 
 /// The run's own: its scenarios share one process, and are waited for together at its end.
 static OF_THE_RUN: Late = Late::new();
@@ -46,8 +47,11 @@ impl Late {
         writes: Writes,
         within: Duration,
     ) {
+        let limit = Limit::of(within);
+        // Only told, once it has stopped; the wait ends by the limit above.
+        // ast-grep-ignore: step-limit-counts-a-halt
         let told = Instant::now();
-        while !thread.is_finished() && told.elapsed() < within {
+        while !thread.is_finished() && !limit.is_over() {
             std::thread::sleep(Duration::from_millis(10));
         }
         if thread.is_finished() {
@@ -78,7 +82,7 @@ impl Late {
 
     /// Waits up to `within` for every agent that outlived its wait to end; the folders of those that have not.
     fn ended(&self, within: Duration) -> Vec<PathBuf> {
-        let deadline = Instant::now() + within;
+        let limit = Limit::of(within);
         loop {
             let waiting: Vec<PathBuf> = {
                 let mut late = self.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -90,7 +94,7 @@ impl Late {
                 }
                 late.iter().map(|(folder, _)| folder.clone()).collect()
             };
-            if waiting.is_empty() || Instant::now() >= deadline {
+            if waiting.is_empty() || limit.is_over() {
                 return waiting;
             }
             std::thread::sleep(Duration::from_millis(50));

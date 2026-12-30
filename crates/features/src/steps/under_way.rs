@@ -42,6 +42,8 @@ impl UnderWay {
         let mut requests = self.requests();
         requests.came += 1;
         let number = requests.came;
+        // Only told: how long it has waited. No wait ends by it.
+        // ast-grep-ignore: step-limit-counts-a-halt
         requests.since.insert(number, Instant::now());
         Asked { at: self.clone(), number }
     }

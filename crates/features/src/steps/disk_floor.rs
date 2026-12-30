@@ -5,12 +5,13 @@
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
 
 use cucumber::{given, then, when};
 use weft_domain::{FreeDisk, TeamId};
 
 use super::https::ANSWERED_WITHIN;
+use super::time_that_ran::Limit;
 use crate::world::Weft;
 
 /// How big the scenario's disk is, once a step makes it nearly full; none while it has room.
@@ -123,7 +124,7 @@ async fn the_first_revision_stopped(world: &mut Weft, project: String) {
     let (id, revisions) = revisions(world, &project).await;
     let first = revisions.last().expect("no revision");
     let prefix = format!("{id}.{first}.");
-    let deadline = Instant::now() + ANSWERED_WITHIN;
+    let limit = Limit::of(ANSWERED_WITHIN);
     loop {
         crate::steps::replicas::take_a_turn(world).await;
         let runs = std::fs::read_dir(data(world).join("run")).into_iter().flatten().flatten().any(|entry| {
@@ -132,10 +133,7 @@ async fn the_first_revision_stopped(world: &mut Weft, project: String) {
         if !runs {
             return;
         }
-        assert!(
-            Instant::now() < deadline,
-            "the server still runs {first} after {ANSWERED_WITHIN:?} of turns"
-        );
+        assert!(!limit.is_over(), "the server still runs {first} after {ANSWERED_WITHIN:?} of turns");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }

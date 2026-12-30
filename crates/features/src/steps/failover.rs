@@ -13,6 +13,7 @@ use weft_ports::{Clock, ServerStore, UptimeProbe};
 
 use super::https::ANSWERED_WITHIN;
 use super::pool::{everyone_calls_in, join, pool};
+use super::time_that_ran::Limit;
 use crate::world::Weft;
 
 /// When the scenario's control plane started, by its clock (`ManualClock::at(1_000)`): a pass a minute after it
@@ -95,10 +96,10 @@ async fn fails(world: &mut Weft, id: String) {
     // Its loop's thread may take a moment to end, which the runtime's own threads must not wait on.
     tokio::task::spawn_blocking(move || drop(server)).await.unwrap();
     // Its router's tasks were aborted, and its listener closes once the runtime drops them.
-    let deadline = std::time::Instant::now() + ANSWERED_WITHIN;
+    let limit = Limit::of(ANSWERED_WITHIN);
     while tokio::net::TcpStream::connect(address).await.is_ok() {
         assert!(
-            std::time::Instant::now() < deadline,
+            !limit.is_over(),
             "{id}'s router still answers at {address} {ANSWERED_WITHIN:?} after it failed"
         );
         tokio::time::sleep(Duration::from_millis(20)).await;

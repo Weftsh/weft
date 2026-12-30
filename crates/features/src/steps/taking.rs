@@ -4,7 +4,7 @@
 //! it or refuses it and says why at its next claim.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use cucumber::{given, then, when};
 use flate2::Compression;
@@ -16,6 +16,7 @@ use weft_testkit::TempDir;
 
 use super::builds::connect;
 use super::https::ANSWERED_WITHIN;
+use super::time_that_ran::Limit;
 use crate::world::{TOKEN, Weft};
 
 /// Where the scenario's releases are published, and the key its agents take for Weft's.
@@ -91,10 +92,10 @@ async fn a_server_that_updates_itself_connects(world: &mut Weft) {
 
 #[then(expr = "it takes release {string} and stops for it to start")]
 async fn takes_and_stops(world: &mut Weft, version: String) {
-    let deadline = Instant::now() + ANSWERED_WITHIN;
+    let limit = Limit::of(ANSWERED_WITHIN);
     loop {
         // Judged before the look, so that however long this thread was held up, one look is taken after the limit.
-        let last = Instant::now() >= deadline;
+        let last = limit.is_over();
         if running(world).stopped() {
             break;
         }
@@ -117,9 +118,9 @@ fn keeps_the_one_before(world: &mut Weft) {
 
 #[then(regex = r#"^`weft agents rollout` comes to say it halted because a server "(.+)"$"#)]
 async fn comes_to_say_it_halted(world: &mut Weft, why: String) {
-    let deadline = Instant::now() + ANSWERED_WITHIN;
+    let limit = Limit::of(ANSWERED_WITHIN);
     loop {
-        let last = Instant::now() >= deadline;
+        let last = limit.is_over();
         if super::agent_updates::rollout(world).await.halted {
             break;
         }
