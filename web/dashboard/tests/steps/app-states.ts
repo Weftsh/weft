@@ -3,9 +3,10 @@
 // the agent API, says what its apps are doing and that one went over its memory, as a server's agent does when that changes (`POST /v1/agent/apps`).
 
 import { type APIRequestContext, expect, type Page } from "@playwright/test";
-import { createBdd } from "playwright-bdd";
+import { createBdd, type DataTable } from "playwright-bdd";
 
 import { rows } from "./deployment-details.ts";
+import { drawnAsLines } from "./drain.ts";
 import { asAgent, asOperator, SERVER, test } from "./fixtures.ts";
 import { row } from "./servers.ts";
 
@@ -179,8 +180,15 @@ Then(
 
 /** The test server says it has yet to build the newest deployment of `name` and serves the one before. Only the
  * autoscaler spreads a production, after minutes of load, so the servers it runs on, and that its `home` is behind too
- * where it is, are put into the control plane's answer here (`spreads_tests.rs` there holds a real spread). */
-async function spreadAndBehind(page: Page, request: APIRequestContext, name: string, home: string, homeToo: boolean) {
+ * where `homeBehind` is given, with what that holds, are put into the control plane's answer here (`spreads_tests.rs`
+ * there holds a real spread). */
+async function spreadAndBehind(
+  page: Page,
+  request: APIRequestContext,
+  name: string,
+  home: string,
+  homeBehind?: { failed?: string },
+) {
   const project = (await asOperator(request, "GET", `/v1/projects/${name}`)) as { id: string };
   const [newest, before] = (await asOperator(request, "GET", `/v1/projects/${name}/deployments`)) as { id: string }[];
   if (!newest || !before) throw new Error(`${name} has fewer than two deployments`);
@@ -192,7 +200,7 @@ async function spreadAndBehind(page: Page, request: APIRequestContext, name: str
       { server: home, runs_as: "home" },
       { server: SERVER, runs_as: "catching up" },
     ],
-    ...(homeToo ? { also_moving_over: [{ server: home, serves: before.id }] } : {}),
+    ...(homeBehind ? { also_moving_over: [{ server: home, serves: before.id, ...homeBehind }] } : {}),
   };
   await page.route(`**/v1/projects/${name}/deployments`, async (route) => {
     const response = await route.fetch();
@@ -206,12 +214,18 @@ async function spreadAndBehind(page: Page, request: APIRequestContext, name: str
 
 Given(
   "production of {string} runs on {string} and the test server, which says it has yet to build the newest and serves the one before",
-  ({ page, request }, name: string, home: string) => spreadAndBehind(page, request, name, home, false),
+  ({ page, request }, name: string, home: string) => spreadAndBehind(page, request, name, home),
 );
 
 Given(
   "production of {string} runs on {string} and the test server, which both say they have yet to build the newest and serve the one before",
-  ({ page, request }, name: string, home: string) => spreadAndBehind(page, request, name, home, true),
+  ({ page, request }, name: string, home: string) => spreadAndBehind(page, request, name, home, {}),
+);
+
+Given(
+  "production of {string} runs on {string}, which could not build the newest for {string}, and the test server, which has yet to, and both serve the one before",
+  ({ page, request }, name: string, home: string, failed: string) =>
+    spreadAndBehind(page, request, name, home, { failed }),
 );
 
 Then(
@@ -231,6 +245,14 @@ Then(
     await expect(rows(page).first().getByText(both)).toHaveText(
       new RegExp(`^${both.replace(".", "\\.")} Until it is, visitors get main@[0-9a-f]{7}\\.$`),
     );
+  },
+);
+
+Then(
+  "the newest deployment's row says these of production's servers, each on a line of its own, at desktop and phone widths:",
+  async ({ page }, table: DataTable) => {
+    const lines = table.raw().map(([line]) => line ?? "");
+    await drawnAsLines(page, rows(page).first().locator("p").filter({ hasText: lines[0] }), lines);
   },
 );
 
