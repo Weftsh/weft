@@ -106,10 +106,8 @@ pub(crate) fn ensure_dropin(units: &Path, unit: &str) -> Result<bool, String> {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
-
     use super::*;
-    use weft_testkit::{TempDir, traced};
+    use weft_testkit::{TempDir, traced, write_program};
 
     #[test]
     fn writes_a_limitnofile_dropin_once_and_leaves_a_matching_one_alone() {
@@ -181,8 +179,7 @@ mod tests {
             ["awk", "chgrp", "chmod", "chown", "getent", "nft", "pkill", "runc", "systemctl", "userdel"]
                 .map(|name| (name, "")),
         ) {
-            std::fs::write(bin.join(name), format!("#!/bin/sh\n{body}\n")).unwrap();
-            std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+            write_program(&bin.join(name), &format!("#!/bin/sh\n{body}\n"));
         }
         let out = Command::new("/bin/sh")
             .args(["-c", uninstall])

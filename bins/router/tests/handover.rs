@@ -4,7 +4,7 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::fs::symlink;
 use std::os::unix::net::{UnixDatagram, UnixListener};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, copy_program, write_program};
 
 /// An agent that answers every hello, and everything else as done.
 fn agent(data: &Path) {
@@ -163,11 +163,13 @@ fn folders(dir: &TempDir) -> (PathBuf, PathBuf) {
         std::fs::create_dir_all(releases.join(version)).unwrap();
     }
     for version in ["1.4.0", "1.5.0"] {
-        std::fs::copy(env!("CARGO_BIN_EXE_weft-router"), releases.join(version).join("weft-router")).unwrap();
+        copy_program(
+            Path::new(env!("CARGO_BIN_EXE_weft-router")),
+            &releases.join(version).join("weft-router"),
+        );
     }
     let broken = releases.join("1.6.0").join("weft-router");
-    std::fs::write(&broken, "#!/bin/sh\necho 'this release is broken' >&2\nexit 1\n").unwrap();
-    std::fs::set_permissions(&broken, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&broken, "#!/bin/sh\necho 'this release is broken' >&2\nexit 1\n");
     switch(&releases, "1.4.0");
     (data, releases)
 }
