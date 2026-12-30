@@ -21,16 +21,17 @@ weft_e2e_put_edge_tool() {
   return 1
 }
 
-# weft_e2e_open_tun: before an agent that may run containers. pasta, which makes each app its network, gives root up before it
-# opens this device. udev has it open to every user on a server; a cloud sandbox may hold it for root alone, and there the
-# agent would run every app as a plain process. Never fails: an agent whose device stays closed says so itself.
+# weft_e2e_open_tun: before an agent that may run containers, or tests that do (open-tun.sh). pasta, which makes each app
+# its network, gives root up before it opens this device. udev has it open to every user on a server; a cloud sandbox may
+# hold it for root alone, and there the agent would run every app as a plain process. Never fails: an agent whose device
+# stays closed says so itself.
 weft_e2e_open_tun() {
   local tun=/dev/net/tun why
   [ -e "$tun" ] && [ -z "$(find -L "$tun" -prune -perm -0666)" ] || return 0
   if why=$(chmod 0666 "$tun" 2>&1); then
     echo "$tun is now open to every user, as it is on a server: apps in containers get their network through it"
   else
-    echo "$tun is not open to every user, and could not be opened, so apps may not run in containers: $why"
+    echo "$tun is not open to every user, and could not be opened ($why), so apps may not run in containers: sudo chmod 0666 $tun"
   fi
 }
 

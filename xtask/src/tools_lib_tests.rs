@@ -43,6 +43,17 @@ fn the_tests_of_what_runs_on_a_mac_get_a_temporary_folder_that_is_a_link() {
     }
 }
 
+/// Without it, 141 tests failed where `/dev/net/tun` is root's alone, and were left to CI (issue 2374).
+#[test]
+fn the_container_tests_start_with_the_device_open_that_their_networks_are_made_with() {
+    let config = std::fs::read_to_string(file(".config/nextest.toml")).unwrap();
+    let sections: Vec<&str> = config.split("\n[").collect();
+    let script = "scripts.setup.open-tun]\ncommand = \"bash tools/lib/open-tun.sh\"";
+    assert!(sections.iter().any(|section| section.starts_with(script)), "no {script}");
+    let before = "filter = \"package(weft-adapter-runc)\"\nsetup = \"open-tun\"";
+    assert!(sections.iter().any(|section| section.contains(before)), "no {before}");
+}
+
 /// What a Mac leaves out is there to be left out, and Linux leaves out nothing.
 #[test]
 fn only_a_mac_leaves_out_a_test_and_only_one_that_is_there() {
