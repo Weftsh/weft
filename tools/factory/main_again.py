@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
-"""Runs the failed jobs of a red CI run on main again, once, and has the deploy follow when they pass.
+"""Asks for what the newest commit on main lost: its CI run, and its deploy.
 
-  main_again.py REPO RUN
+  main_again.py REPO
 
-RUN is a CI run that ended. Its failed jobs run again when it is of a push to main, or was started there by hand, failed at
-its first attempt and is the newest there. Never for a pull request, never a second time, and not while an open issue has
-stop-all. It says which run it started again, which job and which test or step failed, and then waits for how that ends.
+GitHub starts the runs of two pushes in any order, and keeps the one that came last waiting. So an older push's CI run may
+take the place of the newest one's, and an older commit's deploy that of a newer one's (decision 2195). And a test that
+fails now and then holds back the deploy of everything merged (decision 0267). This looks at main as it is, whatever
+started it. The newest commit is the newest one of main's history that has a CI run, never the one of the newest run.
 
-A push may come between its look and its request, and the run it asks for then takes the place of that push's run, if that
-one waits. So it looks again for as long as it waits, and asks for the newest run when that was cancelled before it began.
+  - Its CI run was cancelled before a job of it began: it runs again.
+  - Its CI run failed at the first attempt: the failed jobs run again, once. It says which job and which test or step failed.
+  - The deploy of the newest commit CI passed on was cancelled before it began, or none came after a run asked for here: it
+    starts one.
+
+It asks for nothing else, never for a pull request, and not while an open issue has stop-all. A request may itself take the
+place of a run that came since the look. So it looks again until what it asked for has ended, and the deploy after it began.
 
 It hides no failure: the deploy watcher opens its issue for the first attempt, whatever the second one says (decision 0267).
 
@@ -38,6 +44,10 @@ PAUSE = 30
 LOOKS = 120
 # Looks in a row that may fail, and looks without a deploy before it starts one: GitHub's own comes within seconds.
 MISSES, GRACE = 5, 2
+# Commits looked at for the newest with a run: pushes of nothing but documents start none.
+BACK = 50
+# A deploy in one of these has not begun: another may still take its place.
+WAITS = ("pending", "queued", "requested")
 RED = ("failure", "timed_out")
 # As cargo-nextest, and as Playwright and the scenarios' own runner, name what failed. nextest's words are in nextest_lines_test.txt.
 TESTS = re.compile(
@@ -75,7 +85,7 @@ class Main:
     """CI's runs on main, and the deploys after them."""
 
     def __init__(self, repo):
-        self.repo, self.asked, self.without = repo, {}, {}
+        self.repo, self.asked, self.without, self.before = repo, {}, {}, {}
 
     def runs(self):
         """The newest first. The helper leaves out a fork's, whose branch may be called main too."""
@@ -88,58 +98,109 @@ class Main:
         self.asked[run["id"]] = run["run_attempt"]
         ran("gh", "api", "-X", "POST", f"repos/{self.repo}/actions/runs/{run['id']}/{how}")
 
+    def newest(self, shas):
+        """The newest commit of main that is one of these, or None. Each push's commit is the first parent of the next one's."""
+        tip = read(f"repos/{self.repo}/commits/main", dict)
+        self.before[tip["sha"]] = tip["parents"]
+        sha = tip["sha"]
+        for _ in range(BACK):
+            if sha in shas:
+                return sha
+            if sha not in self.before:
+                self.before[sha] = read(f"repos/{self.repo}/commits/{sha}", dict)["parents"]
+            if not self.before[sha]:
+                return None
+            sha = self.before[sha][0]["sha"]
+        return None
+
     def replaced(self, run):
-        """Whether it was cancelled while it waited: no job of it began. One that a person stopped has some."""
+        """Whether it was cancelled while it waited: no job of it began. One that a person stopped has some. The jobs that
+        passed before are listed with the attempt that runs the failed ones again, as they were."""
         if run["conclusion"] != "cancelled":
             return False
-        return read(f"repos/{self.repo}/actions/runs/{run['id']}/jobs", dict)["total_count"] == 0
+        jobs = read(f"repos/{self.repo}/actions/runs/{run['id']}/jobs?per_page=100", dict)["jobs"]
+        return not any(job["conclusion"] != "skipped" and (job["started_at"] or "") >= run["run_started_at"] for job in jobs)
+
+    def stopped(self):
+        """Asked before each request."""
+        if any("pull_request" not in issue for issue in every(f"repos/{self.repo}/issues?state=open&labels=stop-all")):
+            say("An open issue has the label stop-all: nothing is asked for.")
+            return True
+        return False
 
     def link(self, run, attempt=None):
         at = f"https://github.com/{self.repo}/actions/runs/{run['id']}" + (f"/attempts/{attempt}" if attempt else "")
         return f"[{run['id']}]({at}) of `{run['head_sha'][:8]}`"
 
-    def undeployed(self, runs):
-        """The commit to deploy: the newest that CI passed on, if one run asked for here passed, and no deploy took it."""
-        if not any(run["id"] in self.asked and run["conclusion"] == "success" for run in runs):
-            return None
-        sha = next(run["head_sha"] for run in runs if run["conclusion"] == "success")
-        deploys = read(f"repos/{self.repo}/actions/workflows/{DEPLOY}/runs?per_page=100", dict)["workflow_runs"]
+    def deploys(self, runs):
+        """The newest commit that CI passed on, and its deploys."""
+        sha = self.newest({run["head_sha"] for run in runs if run["conclusion"] == "success"})
+        listed = read(f"repos/{self.repo}/actions/workflows/{DEPLOY}/runs?per_page=100", dict)["workflow_runs"]
         # One made for the attempt that failed was skipped.
-        ours = [d for d in deploys if d["display_title"] == f"Deploy {sha}" and d["conclusion"] != "skipped"]
-        return None if any(not self.replaced(deploy) for deploy in ours) else sha
+        return sha, [d for d in listed if d["display_title"] == f"Deploy {sha}" and d["conclusion"] != "skipped"]
 
-    def settled(self):
-        """One look, and at most one request. Whether nothing is left to wait for."""
+    def look(self):
+        """One look at main, and at most one request. Whether nothing is left to ask or to wait for."""
         runs = self.runs()
-        if self.replaced(runs[0]):
-            say(f"The newest run, {self.link(runs[0])}, was cancelled while it waited. Asking for it again.")
-            self.again(runs[0], "rerun")
+        sha = self.newest({run["head_sha"] for run in runs})
+        its = [run for run in runs if run["head_sha"] == sha]
+        if not its:
+            raise Failed(f"none of main's last {BACK} commits has a CI run")
+        run = next((run for run in its if not self.replaced(run)), None)
+        if not run:
+            if self.stopped():
+                return True
+            say(f"The newest commit's run, {self.link(its[0])}, was cancelled while it waited. Asking for it again.")
+            self.again(its[0], "rerun")
+            return False
+        if run["conclusion"] == "failure" and run["run_attempt"] == 1:
+            if self.stopped():
+                return True
+            self.again(run, "rerun-failed-jobs")
+            say(f"Started the failed jobs of {self.link(run)} again. Its first attempt, with the log: {self.link(run, 1)}")
+            try:
+                self.what_failed(run)
+            except Failed as why:
+                say(f"What failed there GitHub did not say: {code(str(why))}")
             return False
         ours = [run for run in runs if run["id"] in self.asked]
         if len(ours) < len(self.asked):
             raise Failed("GitHub's list of main's runs lacks one that was asked for")
         if any(run["status"] != "completed" or run["run_attempt"] <= self.asked[run["id"]] for run in ours):
             return False
-        sha = self.undeployed(runs)
-        if sha:
-            self.without[sha] = self.without.get(sha, 0) + 1
-            if self.without[sha] > GRACE:
-                say(f"No deploy started for `{sha[:8]}`, the newest commit CI passed on. Starting it.")
-                start = f"repos/{self.repo}/actions/workflows/{DEPLOY}/dispatches"
-                ran("gh", "api", "-X", "POST", start, "-f", "ref=main", "-f", f"inputs[sha]={sha}")
-                # Only now: one that GitHub refused is asked for again at the next look.
-                self.without[sha] = 0
+        sha, deploys = self.deploys(runs)
+        lost = all(self.replaced(deploy) for deploy in deploys)
+        # Without a run asked for here GitHub starts the first one itself.
+        if sha and lost and (deploys or any(run["conclusion"] == "success" for run in ours)):
+            return self.deploy(sha)
+        if (self.asked or self.without) and any(deploy["status"] in WAITS for deploy in deploys):
             return False
         for run in ours:
             say(f"{self.link(run)} ended at attempt {run['run_attempt']}: {run['conclusion']}.")
+        if not self.asked and not self.without:
+            how = f"{run['conclusion'] or run['status']} at attempt {run['run_attempt']}"
+            say(f"Nothing to ask for. The newest commit's run, {self.link(run)}: {how}.")
         return True
+
+    def deploy(self, sha):
+        self.without[sha] = self.without.get(sha, 0) + 1
+        if self.without[sha] > GRACE:
+            if self.stopped():
+                return True
+            say(f"No deploy of `{sha[:8]}`, the newest commit CI passed on, is under way. Starting it.")
+            start = f"repos/{self.repo}/actions/workflows/{DEPLOY}/dispatches"
+            ran("gh", "api", "-X", "POST", start, "-f", "ref=main", "-f", f"inputs[sha]={sha}")
+            # Only now: one that GitHub refused is asked for again at the next look.
+            self.without[sha] = 0
+        return False
 
     def follow(self):
         missed = 0
-        for _ in range(LOOKS):
-            time.sleep(PAUSE)
+        for looked in range(LOOKS):
+            if looked:
+                time.sleep(PAUSE)
             try:
-                if self.settled():
+                if self.look():
                     return
                 missed = 0
             except Failed:
@@ -147,22 +208,6 @@ class Main:
                 if missed == MISSES:
                     raise
         raise Failed(f"what was asked for did not end in {LOOKS * PAUSE // 60} minutes: {', '.join(map(str, self.asked))}")
-
-    def refusal(self, run):
-        """Why this run is not run again, or None. The look for a newer one is the last before the request."""
-        whose = (run["head_repository"] or {}).get("full_name")
-        if run["path"].partition("@")[0] != f".github/workflows/{CI}" or whose != self.repo or run["head_branch"] != "main":
-            return "it is no CI run of this repository's main"
-        if run["event"] not in ("push", "workflow_dispatch"):
-            return f"it was started by {run['event']}"
-        if run["status"] != "completed" or run["conclusion"] != "failure":
-            return f"it did not fail: {run['conclusion'] or run['status']}"
-        if run["run_attempt"] != 1:
-            return f"it was run again already: this is attempt {run['run_attempt']}"
-        if any("pull_request" not in issue for issue in every(f"repos/{self.repo}/issues?state=open&labels=stop-all")):
-            return "an open issue has the label stop-all"
-        newest = self.runs()[0]
-        return None if newest["id"] == run["id"] else f"{self.link(newest)} is newer, and answers for both"
 
     def what_failed(self, run):
         """Each job that failed at the first attempt, with its tests, or its steps when the log names no test."""
@@ -182,22 +227,8 @@ class Main:
 def main(args):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("repo", metavar="REPO", help="owner/name")
-    parser.add_argument("run", metavar="RUN", type=int, help="the id of a CI run")
-    asked = parser.parse_args(args)
-    ci = Main(asked.repo)
     try:
-        run = read(f"repos/{asked.repo}/actions/runs/{asked.run}", dict)
-        why_not = ci.refusal(run)
-        if why_not:
-            say(f"Not run again: {ci.link(run)}: {why_not}.")
-            return 0
-        ci.again(run, "rerun-failed-jobs")
-        say(f"Started the failed jobs of {ci.link(run)} again. Its first attempt, with the log: {ci.link(run, 1)}")
-        try:
-            ci.what_failed(run)
-        except Failed as why:
-            say(f"What failed there GitHub did not say: {code(str(why))}")
-        ci.follow()
+        Main(parser.parse_args(args).repo).follow()
         return 0
     except Failed as why:
         say(f"error: {code(str(why))}")

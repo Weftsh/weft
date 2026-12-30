@@ -128,6 +128,9 @@ impl VercelApi {
             .timeout_global(Some(CALL_LIMIT))
             // Its own host alone: a redirect is never followed (decision 0111).
             .max_redirects(0)
+            // Each call on a connection of its own: Vercel may close one kept for the next just as that call is
+            // written on it (#2234).
+            .max_idle_connections(0)
             .user_agent("weft-import")
             .build()
             .into();
@@ -233,5 +236,7 @@ impl Importer for VercelApi {
     }
 }
 
+#[cfg(test)]
+mod closing_tests;
 #[cfg(test)]
 mod tests;

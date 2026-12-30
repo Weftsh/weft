@@ -87,7 +87,8 @@ impl HttpImages {
 }
 
 /// A client over HTTPS (or HTTP) with the system's certificate authorities, that connects only to public
-/// addresses and `trusted`, giving up on a connection after `connect_within`.
+/// addresses and `trusted`, giving up on a connection after `connect_within`. None is kept for the next call: the other
+/// side may be closing it just then, and nobody knows whether a call lost so was done.
 fn client<B>(trusted: &Arc<[IpAddr]>, connect_within: Duration) -> io::Result<Client<Connector, B>>
 where
     B: hyper::body::Body + Send + 'static,
@@ -102,7 +103,7 @@ where
         .https_or_http()
         .enable_http1()
         .wrap_connector(http);
-    Ok(Client::builder(TokioExecutor::new()).build(https))
+    Ok(Client::builder(TokioExecutor::new()).pool_max_idle_per_host(0).build(https))
 }
 
 /// Whether the resolver refused the name: somewhere in the error's sources.

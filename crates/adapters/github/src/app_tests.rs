@@ -13,6 +13,7 @@ use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use ring::signature::{KeyPair, RSA_PKCS1_2048_8192_SHA256, UnparsedPublicKey};
 use serde_json::{Value, json};
+use weft_testkit::closing::Closing;
 use weft_testkit::github_app::AppHost;
 
 use super::*;
@@ -376,6 +377,15 @@ fn reads_no_more_of_an_answer_without_end_than_its_most() {
         assert!(app.account(7).await.is_err());
         vendor.assert_cut_off_at(weft_ports::MOST_ANSWER);
     });
+}
+
+#[test]
+fn asks_on_no_connection_github_may_be_closing() {
+    let github = Closing::after(1, r#"{"account":{"login":"acme","type":"Organization"}}"#);
+    let app = GitHubAppClient::at("1", "weft", the_apps_key(), &github.url, &github.url).unwrap();
+    app.account_blocking(7).expect("the first installation");
+    app.account_blocking(8).expect("the second");
+    assert_eq!(github.arrived(), ["GET /app/installations/7", "GET /app/installations/8"]);
 }
 
 #[path = "app_events_tests.rs"]

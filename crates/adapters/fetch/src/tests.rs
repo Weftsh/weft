@@ -1,5 +1,6 @@
 use std::net::Ipv4Addr;
 
+use weft_testkit::closing::Closing;
 use weft_testkit::image_fetcher::serve_canned;
 
 use super::*;
@@ -29,5 +30,19 @@ fn never_fetches_from_its_own_machine() {
             let refused = fetcher.fetch(&url, 1 << 20).await;
             assert!(matches!(refused, Err(FetchError::Private(_))), "{host}: {refused:?}");
         }
+    });
+}
+
+/// A host lets go of a connection nothing was asked on for a while, and may do so just as the next fetch arrives.
+#[test]
+fn fetches_on_no_connection_the_host_may_be_closing() {
+    run(async {
+        let host = Closing::after(1, "an image");
+        let fetcher = HttpImages::trusting(vec![IpAddr::V4(Ipv4Addr::LOCALHOST)]).unwrap();
+        for path in ["/1.png", "/2.png"] {
+            let url = RemoteUrl::parse(&format!("{}{path}", host.url)).unwrap();
+            assert_eq!(fetcher.fetch(&url, 1 << 20).await.expect(path), b"an image");
+        }
+        assert_eq!(host.arrived(), ["GET /1.png", "GET /2.png"]);
     });
 }

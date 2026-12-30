@@ -54,7 +54,7 @@ fn more_failures_change_nothing_while_blocked_and_five_new_ones_block_again() {
     let mut guesses = Guesses::default();
     assert_eq!(fails(&mut guesses, GUESSER, &[0; 5]), block(GUESSER, 10 * MINUTE));
     assert_eq!(fails(&mut guesses, GUESSER, &[9 * MINUTE; 7]), None);
-    assert_eq!((guesses.blocked(at(10 * MINUTE - 1)), guesses.blocked(at(10 * MINUTE))), (1, 0));
+    assert_eq!((guesses.blocks(at(10 * MINUTE - 1)).len(), guesses.blocks(at(10 * MINUTE)).len()), (1, 0));
     assert_eq!(fails(&mut guesses, GUESSER, &[10 * MINUTE; 5]), block(GUESSER, 20 * MINUTE));
 }
 
@@ -94,6 +94,18 @@ fn an_address_somebody_signed_in_from_is_not_blocked_for_seven_days() {
 }
 
 #[test]
+fn a_sign_in_ends_the_block_of_its_address_and_no_other() {
+    let mut guesses = Guesses::default();
+    let other = fails(&mut guesses, "198.51.100.1", &[0; 5]).unwrap();
+    fails(&mut guesses, GUESSER, &[0; 5]).unwrap();
+    fails(&mut guesses, "2001:db8:1:2::1", &[0; 5]).unwrap();
+    guesses.signed_in(ip(GUESSER), at(1));
+    guesses.signed_in(ip("2001:db8:1:2::9"), at(1));
+    assert_eq!(guesses.blocks(at(1)), [other]);
+    assert_eq!(fails(&mut guesses, GUESSER, &[2; 9]), None);
+}
+
+#[test]
 fn loopback_is_never_blocked() {
     for loopback in ["127.0.0.1", "127.255.255.254", "::ffff:127.0.0.1"] {
         assert_eq!(fails(&mut Guesses::default(), loopback, &[0; 50]), None, "{loopback}");
@@ -121,7 +133,7 @@ fn more_guessers_than_are_remembered_do_not_make_a_known_address_unknown() {
         assert!((0..5).filter_map(|_| guesses.failed(from, at(1))).count() == 1, "{from}");
     }
     assert_eq!(guesses.guessers.entries.len(), MOST_GUESSERS);
-    assert_eq!(guesses.blocked(at(2)), MOST_GUESSERS);
+    assert_eq!(guesses.blocks(at(2)).len(), MOST_GUESSERS);
     assert_eq!(fails(&mut guesses, "198.51.100.1", &[2]), None, "the oldest went first, its four forgotten");
     assert_eq!(fails(&mut guesses, GUESSER, &[2; 50]), None);
 }
@@ -144,14 +156,15 @@ fn past_the_limit_the_sign_in_told_of_longest_ago_is_forgotten_first() {
 }
 
 #[test]
-fn it_says_how_many_addresses_are_blocked() {
+fn it_says_which_addresses_are_blocked_and_until_when() {
     let mut guesses = Guesses::default();
-    assert_eq!(guesses.blocked(at(0)), 0);
+    assert_eq!(guesses.blocks(at(0)).len(), 0);
     fails(&mut guesses, GUESSER, &[0; 5]);
     fails(&mut guesses, "2001:db8::1", &[MINUTE; 5]);
     fails(&mut guesses, "198.51.100.1", &[MINUTE; 4]);
-    let counts = [MINUTE, 10 * MINUTE, 11 * MINUTE].map(|second| guesses.blocked(at(second)));
+    let counts = [MINUTE, 10 * MINUTE, 11 * MINUTE].map(|second| guesses.blocks(at(second)).len());
     assert_eq!(counts, [2, 1, 0]);
+    assert_eq!(guesses.blocks(at(10 * MINUTE)).first().copied(), block("2001:db8::/64", 11 * MINUTE));
 }
 
 #[test]
@@ -160,7 +173,7 @@ fn a_clock_set_back_blocks_nobody_for_fewer_than_five_failures() {
     assert_eq!(fails(&mut guesses, GUESSER, &[DAY, DAY, DAY, DAY, 0, 0, 0, 0]), None, "four, and four again");
     assert_eq!(fails(&mut guesses, GUESSER, &[0]), block(GUESSER, 600));
     assert_eq!(guesses.failed(ip(GUESSER), Timestamp::from_millis(0)), None);
-    assert_eq!(guesses.blocked(Timestamp::from_millis(0)), 0, "a block from before that is over");
+    assert_eq!(guesses.blocks(Timestamp::from_millis(0)).len(), 0, "a block from before that is over");
 
     guesses.signed_in(ip("198.51.100.1"), at(8 * DAY));
     guesses.signed_in(ip("198.51.100.1"), at(0));

@@ -1,18 +1,19 @@
 //! A team's services as their own server hears of them (decision 2051): what it is to run, with the passwords that takes,
-//! and what it is to remove (`GET /v1/agent/services`); and what it says of them (`POST /v1/agent/services`).
+//! what it is to remove and which backup or restore is in hand, with its bucket's key (`GET /v1/agent/services`); and what
+//! it says of them (`POST /v1/agent/services`).
 
 use std::collections::BTreeMap;
 
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Extension, Query, State};
-use weft_application::{SaidOfService, ServiceToRun};
+use weft_application::{SaidOfService, ServiceToRun, WordOnService, WorkToRun};
 use weft_contracts::{
-    AgentService, AgentServices, RoutesFor, ServiceCheck, ServiceLimits, ServiceState, ServicesReport,
-    StartStep,
+    AgentBucket, AgentService, AgentServices, AssignedServiceWork, EndedServiceWork, RoutesFor, ServiceCheck,
+    ServiceLimits, ServiceState, ServiceTask, ServiceWorkEnd, ServicesReport, StartStep,
 };
-use weft_domain::marketplace::{HealthCheck, ServiceChange};
-use weft_domain::{AppLimits, ServiceId};
+use weft_domain::marketplace::{Dump, HealthCheck, ServiceChange, Sha256Hex, WorkEnd};
+use weft_domain::{AppLimits, ServiceId, ServiceWorkId};
 
 use super::agent_caller::AgentCaller;
 use super::failure::Failure;
@@ -72,13 +73,36 @@ fn told(one: &ServiceToRun) -> AgentService {
             cpu_millis: limits.cpu_millis,
             pids: limits.pids,
         },
-        work: None,
+        work: one.work.as_ref().map(assigned),
         cannot_start: one.cannot_start().map(Into::into),
     }
 }
 
+fn assigned(work: &WorkToRun) -> AssignedServiceWork {
+    let (command, place) = (work.command.clone(), work.place.clone());
+    AssignedServiceWork {
+        id: work.id.to_string(),
+        until: work.until.as_millis(),
+        task: match &work.restores {
+            None => ServiceTask::BackUp { command },
+            Some(Dump { bytes, sha256 }) => {
+                ServiceTask::Restore { command, bytes: *bytes, sha256: sha256.as_str().to_owned() }
+            }
+        },
+        object: work.object.clone(),
+        bucket: AgentBucket {
+            endpoint: place.endpoint,
+            region: place.region,
+            bucket: place.bucket,
+            prefix: place.prefix,
+            access_key_id: work.access_key.clone(),
+            secret_access_key: work.secret.clone(),
+        },
+    }
+}
+
 /// Keeps what a server says of its services, the last word on each, and counts those on one of its own. An id that is none
-/// and a state from a newer agent are passed over, as is how a backup or a restore ended, which nothing hands out yet.
+/// is passed over, as are a state and an end from a newer agent.
 pub(super) async fn record<S: Stores>(
     State(state): State<AppState<S>>,
     Extension(agent): Extension<AgentCaller>,
@@ -86,15 +110,16 @@ pub(super) async fn record<S: Stores>(
 ) -> Result<Json<serde_json::Value>, Failure> {
     let Json(report) = body?;
     let server = agent.speaking_for(&state, &report.server).await?;
-    let words = report
-        .services
-        .into_iter()
-        .filter_map(|said| Some((ServiceId::parse(&said.id).ok()?, word(said.state)?)));
+    let words = report.services.into_iter().filter_map(|said| {
+        let word = WordOnService { stands: stands(said.state), ended: said.ended.and_then(ended) };
+        let id = ServiceId::parse(&said.id).ok()?;
+        (word.stands.is_some() || word.ended.is_some()).then_some((id, word))
+    });
     let kept = state.marketplace().heard(&agent.team, &server, words.collect::<BTreeMap<_, _>>()).await?;
     Ok(Json(serde_json::json!({ "kept": kept })))
 }
 
-fn word(state: ServiceState) -> Option<SaidOfService> {
+fn stands(state: ServiceState) -> Option<SaidOfService> {
     Some(SaidOfService::Stands(match state {
         ServiceState::Starting { step, why } => {
             let step = match step {
@@ -109,6 +134,21 @@ fn word(state: ServiceState) -> Option<SaidOfService> {
         ServiceState::Removed => return Some(SaidOfService::Removed),
         ServiceState::Unknown => return None,
     }))
+}
+
+/// A backup is only kept with a size and a SHA-256 to know its dump by: one said to be done without them has failed.
+fn ended(work: EndedServiceWork) -> Option<(ServiceWorkId, WorkEnd)> {
+    let end = match work.end {
+        ServiceWorkEnd::BackedUp { bytes, sha256 } => match Sha256Hex::parse(&sha256) {
+            // The store counts no further.
+            Some(sha256) if i64::try_from(bytes).is_ok() => WorkEnd::BackedUp(Dump { bytes, sha256 }),
+            _ => WorkEnd::Failed("its server said no size and SHA-256 that a dump can have".to_owned()),
+        },
+        ServiceWorkEnd::Restored => WorkEnd::Restored,
+        ServiceWorkEnd::Failed { why } => WorkEnd::Failed(why.to_string()),
+        ServiceWorkEnd::Unknown => return None,
+    };
+    Some((ServiceWorkId::parse(&work.id).ok()?, end))
 }
 
 #[cfg(test)]

@@ -133,3 +133,13 @@ Owed by the change that runs services, and to be reviewed with it, before any st
 - **One that fails is told in the team's activity log**, once, in the step that ends it, since nobody was there to see it: also
   when its server never said how it ended, which the next look notices. A backup somebody asked for is told to them, and
   makes no entry. So a backup's record says which of the two it is.
+
+## Changed 29 December 2026: the server is told of the work in hand
+
+- **The bucket's key goes to one server, while it needs it**: the one the service runs on, with the backup or the restore in
+  hand, and no longer than that is in hand. It is opened each time the server asks, and is in no log line.
+- **Work that cannot be handed out has failed at once, with why** (`GiveUp` in `specs/tla/ServiceOps.tla`): the bucket's key
+  no longer opens, the service's backups go to another bucket by now or to none, the backup's record does not say its size
+  and SHA-256, or the catalog does not say how it is done. It would hold the service until its end, six hours on, and nobody
+  would know the reason. The server may run it by then: it stops what it is asked for no more before it begins the next.
+- **A backup said to be done without a size and a SHA-256 has failed**: there is no complete one without them.

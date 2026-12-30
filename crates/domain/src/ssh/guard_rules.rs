@@ -67,17 +67,37 @@ pub fn guard_rules(ports: &BTreeSet<u16>) -> Option<String> {
 /// out what is not there fails.
 #[must_use]
 pub fn guard_block(address: IpAddr, lasts: Duration) -> String {
+    let seconds = lasts.as_millis().div_ceil(1000).max(1);
+    let (element, blocked) = element(address);
+    format!(
+        "add {element} {{ {blocked} timeout {seconds}s }}\n\
+         delete {element} {{ {blocked} }}\n\
+         add {element} {{ {blocked} timeout {seconds}s }}\n"
+    )
+}
+
+/// Ends the block of `address` in a table [`guard_rules`] made. One that is not blocked is no error: it is added first,
+/// for the reason [`guard_block`] has.
+#[must_use]
+pub fn guard_unblock(address: IpAddr) -> String {
+    let (element, blocked) = element(address);
+    format!("add {element} {{ {blocked} timeout 1s }}\ndelete {element} {{ {blocked} }}\n")
+}
+
+/// Ends every block in a table [`guard_rules`] made, and leaves its rules. For a run of nft by itself: in one with
+/// [`guard_block`] or [`guard_unblock`] of an IPv6 /64 that was blocked before, the kernel refuses it all.
+#[must_use]
+pub fn guard_unblock_all() -> String {
+    format!("flush set inet {SSH_GUARD_TABLE} {IPV4}\nflush set inet {SSH_GUARD_TABLE} {IPV6}\n")
+}
+
+/// What nft calls an entry of the set `address` belongs in, and the address as that set holds it.
+fn element(address: IpAddr) -> (String, String) {
     let (set, blocked) = match rate_key(address) {
         IpAddr::V4(v4) => (IPV4, v4.to_string()),
         IpAddr::V6(v6) => (IPV6, format!("{v6}/64")),
     };
-    let seconds = lasts.as_millis().div_ceil(1000).max(1);
-    let set = format!("element inet {SSH_GUARD_TABLE} {set}");
-    format!(
-        "add {set} {{ {blocked} timeout {seconds}s }}\n\
-         delete {set} {{ {blocked} }}\n\
-         add {set} {{ {blocked} timeout {seconds}s }}\n"
-    )
+    (format!("element inet {SSH_GUARD_TABLE} {set}"), blocked)
 }
 
 /// Removes the table and with it every block. Where there is none it is made first, so removing it does not fail.
@@ -161,6 +181,21 @@ mod tests {
         assert_eq!(
             block("::ffff:203.0.113.7", Duration::from_secs(9)),
             block("203.0.113.7", Duration::from_secs(9))
+        );
+    }
+
+    #[test]
+    fn ends_the_block_of_one_address_or_of_all_and_leaves_the_rules() {
+        assert_eq!(
+            guard_unblock("203.0.113.7".parse().unwrap()),
+            "add element inet weft_ssh_guard blocked4 { 203.0.113.7 timeout 1s }\n\
+             delete element inet weft_ssh_guard blocked4 { 203.0.113.7 }\n"
+        );
+        let text = guard_unblock("2001:db8:1:2:3:4:5:6".parse().unwrap());
+        assert_eq!(lines(&text, "blocked6 { 2001:db8:1:2::/64 ").len(), 2, "{text}");
+        assert_eq!(
+            guard_unblock_all(),
+            "flush set inet weft_ssh_guard blocked4\nflush set inet weft_ssh_guard blocked6\n"
         );
     }
 

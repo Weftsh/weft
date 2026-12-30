@@ -1,14 +1,16 @@
 //! The table the runtime service keeps to shut an address out of SSH, loaded as it loads it (nft is given the text as
 //! its argument), in a network namespace of the test's own and never on this machine's network. Then SSH and the
-//! router's ports are called from outside, by an address that is blocked and by one that is not. The test does the
-//! blocking: nothing in Weft does yet.
+//! router's ports are called from outside, by an address that is blocked and by one that is not. Whom the service blocks
+//! is tried in `bins/agent/src/ssh_guard_blocking_tests.rs`.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, TcpStream};
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
-use weft_domain::ssh::guard_rules::{SSH_GUARD_TABLE, guard_block, guard_removal, guard_rules};
+use weft_domain::ssh::guard_rules::{
+    SSH_GUARD_TABLE, guard_block, guard_removal, guard_rules, guard_unblock, guard_unblock_all,
+};
 use weft_domain::{LOCKDOWN_TABLE, lockdown_rules};
 
 use crate::lockdown_tests::{Namespace, run};
@@ -233,6 +235,43 @@ fn lets_an_address_in_again_by_itself() {
 }
 
 #[test]
+fn lets_one_address_in_again_when_told_to_or_all() {
+    let server = Server::new();
+    server.guard(&SSH);
+    server.block(server.ns.outside, LONG);
+    server.block(server.other, LONG);
+    // Told twice, as of an address whose block ended by itself, it is no error.
+    server.load(&guard_unblock(server.ns.outside.into()));
+    server.load(&guard_unblock(server.ns.outside.into()));
+    assert_eq!(server.visit(server.ns.outside, &[22]), "answered");
+    assert_eq!(server.visit(server.other, &[22]), "silent");
+    server.load(&guard_unblock_all());
+    assert_eq!(server.visit(server.other, &[22]), "answered");
+    server.block(server.other, LONG);
+    assert_eq!(server.visit(server.other, &[22]), "silent", "the rules are still there");
+}
+
+/// As the service does when it starts again. Only the table is looked at, so this needs no IPv6 on the machine.
+#[test]
+fn blocks_anew_who_was_blocked_before_all_were_let_in() {
+    let server = Server::new();
+    server.guard(&SSH);
+    for _ in 0..2 {
+        server.load(&guard_unblock_all());
+        assert!(!server.listed().contains("expires"), "{}", server.listed());
+        let changes = [
+            guard_block(server.ns.outside.into(), LONG),
+            guard_block(outside6(0, 5).into(), LONG),
+            guard_block(outside6(1, 5).into(), LONG),
+        ];
+        server.load(&changes.concat());
+        assert_eq!(server.listed().matches("expires").count(), 3, "{}", server.listed());
+    }
+    server.load(&[guard_unblock(outside6(0, 5).into()), guard_block(outside6(1, 5).into(), LONG)].concat());
+    assert_eq!(server.listed().matches("expires").count(), 2, "{}", server.listed());
+}
+
+#[test]
 fn shuts_out_the_whole_64_of_an_ipv6_address_and_not_the_next() {
     let server = Server::over_ipv6();
     server.guard(&SSH);
@@ -240,6 +279,8 @@ fn shuts_out_the_whole_64_of_an_ipv6_address_and_not_the_next() {
     assert_eq!(server.visit(outside6(0, 5), &[22, 2222, 80]), "silent silent answered");
     assert_eq!(server.visit(outside6(0, 6), &SSH), "silent silent", "another address of the same /64");
     assert_eq!(server.visit(outside6(1, 5), &SSH), "answered answered", "the next /64");
+    server.load(&guard_unblock(outside6(0, 6).into()));
+    assert_eq!(server.visit(outside6(0, 5), &SSH), "answered answered", "let in as its /64 too");
 }
 
 #[test]

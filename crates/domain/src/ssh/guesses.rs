@@ -39,10 +39,11 @@ enum Standing {
 }
 
 impl Guesses {
-    /// Somebody signed in. From a blocked address, over a connection that was open already, that is to end the block, in
-    /// the firewall and in the count (decision 2042): #2031 builds it, and until then the block is left as it is.
+    /// Somebody signed in. From a blocked address, over a connection that was open already, that ends the block
+    /// (decision 2042).
     pub fn signed_in(&mut self, from: IpAddr, at: Timestamp) {
         let key = rate_key(from);
+        self.guessers.take(key);
         // The later of the two: a clock set back does not make a known address unknown sooner.
         let last = self.known.take(key).map_or(at, |before| before.max(at));
         self.known.put(key, last, MOST_KNOWN);
@@ -65,12 +66,16 @@ impl Guesses {
             return None;
         }
         self.guessers.put(key, Standing::BlockedAt(at), MOST_GUESSERS);
-        Some(Block { address: net(key), until: at.plus(BLOCK_LENGTH) })
+        Some(block(key, at))
     }
 
-    /// How many addresses are blocked at `at`.
-    pub fn blocked(&self, at: Timestamp) -> usize {
-        self.guessers.entries.iter().filter(|(_, standing)| standing.blocks(at)).count()
+    /// The blocks that hold at `at`.
+    pub fn blocks(&self, at: Timestamp) -> Vec<Block> {
+        let block = |(key, standing): &(IpAddr, Standing)| match standing {
+            Standing::BlockedAt(start) if standing.blocks(at) => Some(block(*key, *start)),
+            _ => None,
+        };
+        self.guessers.entries.iter().filter_map(block).collect()
     }
 
     fn is_known(&self, key: IpAddr, at: Timestamp) -> bool {
@@ -97,6 +102,10 @@ fn near(one: Timestamp, other: Timestamp) -> bool {
 /// Loopback, and the rest of the /64 that `::1` is in: a block of that would hold `::1` too.
 fn is_loopback(ip: IpAddr) -> bool {
     canonical(ip).is_loopback() || rate_key(ip) == IpAddr::V6(Ipv6Addr::UNSPECIFIED)
+}
+
+fn block(key: IpAddr, start: Timestamp) -> Block {
+    Block { address: net(key), until: start.plus(BLOCK_LENGTH) }
 }
 
 /// Everything `rate_key` counts as `key`.

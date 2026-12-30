@@ -56,7 +56,7 @@ pub(crate) fn run_here(runtime: &RuncRuntime) -> Result<(), String> {
 /// Whether `spec` may be started, and why not; every app may. A service needs its folders: without them it would begin
 /// anew, or bring back what a delete removed.
 pub(crate) fn may_start(runtime: &RuncRuntime, spec: &ProcessSpec) -> Result<(), String> {
-    let Some(service) = &spec.service else { return Ok(()) };
+    let Some(service) = runtime.service_of(spec) else { return Ok(()) };
     run_here(runtime)?;
     for folder in [&service.data.on_server, &service.dumps.on_server] {
         if !folder.symlink_metadata().is_ok_and(|found| found.is_dir()) {
@@ -79,7 +79,7 @@ pub(crate) fn ending(bundle: &Path) -> Option<(&'static str, Duration)> {
 /// Marks a service's bundle as one, and readies its folders and its image's filesystem for the user it runs as;
 /// nothing for an app.
 pub(crate) fn ready(runtime: &RuncRuntime, spec: &ProcessSpec) -> std::io::Result<()> {
-    let Some(service) = &spec.service else { return Ok(()) };
+    let Some(service) = runtime.service_of(spec) else { return Ok(()) };
     std::fs::write(runtime.bundle(&spec.id).join(SERVICE), "")?;
     let user = runtime.user_for(spec);
     if std::fs::symlink_metadata(&service.data.on_server)?.uid() == 0 {
