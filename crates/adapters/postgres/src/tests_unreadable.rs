@@ -47,7 +47,8 @@ fn a_project_with_a_setting_nobody_can_read_stops_no_other_and_can_be_set_right(
             &stores,
             "UPDATE projects SET root_directory = '.. ', build_settings = '{\"build_command\": [1]}', \
              firewall_rules = 'block=203.0.113.7 challenge=198.51.100.0/24', \
-             access_grantees = 'user:ann group:finance', downtime_alert_delay_seconds = -5 WHERE id = 'prj_b'",
+             access_grantees = 'user:ann group:finance', downtime_alert_delay_seconds = -5, \
+             deploy_paths = '{docs,src/a?.ts}' WHERE id = 'prj_b'",
         )
         .await;
 
@@ -76,6 +77,8 @@ fn a_project_with_a_setting_nobody_can_read_stops_no_other_and_can_be_set_right(
         let named: Vec<String> = shop.access.grantees().iter().map(ToString::to_string).collect();
         assert_eq!(named, ["user:ann", "group:finance"], "a person sees who is named");
         assert!(!shop.access.team_members, "and nobody else is let in");
+
+        assert!(shop.deploy_paths.counts(&["web/a.ts"]), "a push of what the list may name deploys");
 
         assert!(stores.set_root(&shop.id, None).await.unwrap());
         let mut anew = |settings: &mut weft_ports::Settings| {
