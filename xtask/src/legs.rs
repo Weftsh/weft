@@ -12,7 +12,7 @@ use crate::gates::{self, Mode, step};
 use crate::shake::Wanted;
 use crate::specs::Specs;
 use crate::{
-    app_sdk, containers, coverage, dashboard, layout, rule_pack, rust_tests, semgrep, site, tlc, web_lint,
+    app_sdk, containers, coverage, dashboard, layout, rule_pack, rust_test_run, semgrep, site, tlc, web_lint,
 };
 
 /// Which gates a `ci` / `affected` / `gates` run carries out.
@@ -107,9 +107,9 @@ pub(crate) fn run(root: &Path, mode: Mode, plan: &Plan, leg: Leg, part: Part) ->
         Leg::Specs => step("TLA+ specs", || tlc::check(root, mode, &plan.specs, part))?,
         Leg::Rust => {
             let scope = split_off(&plan.rust, &coverage::names(root, &plan.measure)?);
-            step("tests", || rust_tests::part(root, &scope, mode, part))?;
+            step("tests", || rust_test_run::part(root, &scope, mode, part))?;
         }
-        Leg::Containers => step("container tests", || rust_tests::containers_alone(root, mode))?,
+        Leg::Containers => step("container tests", || rust_test_run::containers_alone(root, mode))?,
         Leg::Coverage => measured(root, mode, &coverage::chosen(root, mode, &plan.measure)?)?,
         Leg::Site => marketing_site(root, mode, plan)?,
         // It has no control plane the tests just built: `now` has it build its own.
@@ -126,7 +126,7 @@ fn all(root: &Path, mode: Mode, plan: &Plan) -> Result {
     let floors = coverage::chosen(root, mode, &plan.measure)?;
     let names = floors.iter().map(|c| c.name.clone()).collect();
     let tests_started = SystemTime::now();
-    step("tests", || rust_tests::tests(root, &plan.rust.without_all(&names), mode))?;
+    step("tests", || rust_test_run::tests(root, &plan.rust.without_all(&names), mode))?;
     last(root, mode, plan, &plan.specs, beside)?;
     // Last of the Rust gates: in CI it builds the workspace's crates again, instrumented.
     measured(root, mode, &floors)?;

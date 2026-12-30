@@ -9,7 +9,7 @@ use crate::Result;
 use crate::gates::{command, has_tool, run_with};
 use crate::legs::Part;
 use crate::metadata::cargo;
-use crate::rust_tests::leaving_out;
+use crate::rust_test_run::leaving_out;
 
 pub(crate) const NEEDS_NEXTEST: &str = "a part of the tests needs cargo-nextest";
 /// The crate that runs the scenarios, its one test that does, and what tells it its part (`crates/features/src/part.rs`).
@@ -98,7 +98,7 @@ fn scenarios(selected: &[String]) -> Vec<String> {
 }
 
 fn nextest(selected: &[String], args: &[&str]) -> Vec<String> {
-    // Every failing test in one run, as `rust_tests.rs` says.
+    // Every failing test in one run, as `rust_test_run.rs` says.
     let run = ["nextest", "run", "--locked", "--status-level", "fail", "--no-fail-fast"];
     run.into_iter()
         .map(str::to_owned)

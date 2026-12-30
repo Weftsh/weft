@@ -167,5 +167,5 @@ fn started(program: &str) -> Vec<String> {
 }
 
 #[cfg(test)]
-#[path = "web_tests_tests.rs"]
+#[path = "web_suites_tests.rs"]
 mod tests;

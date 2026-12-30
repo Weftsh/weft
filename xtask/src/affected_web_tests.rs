@@ -51,7 +51,7 @@ fn every_stand_in_the_dashboards_tests_start_runs_the_dashboards_gate() {
 /// starts them in `web/package.json`, whose change runs this test (`READ_BY_TESTS`).
 #[test]
 fn every_file_the_walks_browser_tests_import_runs_them() {
-    let tests: Vec<String> = crate::web_tests::Suite::Walk
+    let tests: Vec<String> = crate::web_suites::Suite::Walk
         .patterns(whole())
         .unwrap()
         .into_iter()

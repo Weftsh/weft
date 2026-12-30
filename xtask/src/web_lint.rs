@@ -9,7 +9,7 @@ use std::path::Path;
 use crate::Result;
 use crate::background::Background;
 use crate::gates::{Mode, has_tool, missing};
-use crate::web_tests::Suite;
+use crate::web_suites::Suite;
 
 /// Starts the install and the lint, or says why it cannot.
 pub(crate) fn start(root: &Path, mode: Mode) -> Result<Option<Background>> {
