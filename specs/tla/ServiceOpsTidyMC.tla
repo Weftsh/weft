@@ -1,7 +1,7 @@
 ------------------------- MODULE ServiceOpsTidyMC -------------------------
 (* One service, two backups or restores, and an agent that gets to stop and remove what it is to. Apart from           *)
 (* `ServiceOpsMC`, whose every claim of what happens in the end would cost more with these.                           *)
-EXTENDS ServiceOps
+EXTENDS ServiceOpsClaims
 
 \* What the agent is asked for no more, it ends.
 Drops == \E w \in Works : w # work /\ End(w, FALSE)

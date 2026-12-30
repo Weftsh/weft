@@ -153,7 +153,20 @@ impl Running {
         // While the runtime cannot say what runs, it may run.
         let Ok(listed) = self.apps.runtime().processes() else { return true };
         let is = listed.into_iter().find_map(|(id, is)| (id == self.id).then_some(is));
+        if !self.works.starts_anew() && !self.folder.is_settled() {
+            // An agent before this one left two folders. What runs is looked at again at the next look.
+            self.settles(service, clock());
+            return true;
+        }
+        let started_anew = self.works.starts_anew();
         self.tend_work(service, is == Some(ProcessStatus::Running), clock());
+        if started_anew || self.works.starts_anew() {
+            // Until it ended, the restore alone starts and stops it.
+            if self.works.starts_anew() {
+                self.say_it_starts_anew(service);
+            }
+            return true;
+        }
         if self.upkeep.is_given_up() {
             // Also one whose container came late, from a start that an earlier agent asked for.
             if is.is_some() || !matches!(self.said, Some(Stands::Failed { .. })) {
@@ -264,7 +277,7 @@ impl Running {
     }
 
     /// How it runs: as its image does, or by its own command in place of that.
-    fn spec(&self, service: &AgentService, image: ImageConfig, port: u16) -> ProcessSpec {
+    pub(super) fn spec(&self, service: &AgentService, image: ImageConfig, port: u16) -> ProcessSpec {
         let config = match service.command.as_slice() {
             [] => image,
             own => ImageConfig { entrypoint: own.to_vec(), cmd: Vec::new(), ..image },

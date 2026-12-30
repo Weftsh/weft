@@ -108,7 +108,7 @@ pub struct AssignedServiceWork {
     pub bucket: AgentBucket,
 }
 
-/// What to run in the service's container. `{path}` in a command is where the dump is there.
+/// What to do on the service. A command runs in its container, and `{path}` in it is where the dump is there.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ServiceTask {
@@ -116,6 +116,9 @@ pub enum ServiceTask {
     BackUp { command: Vec<String> },
     /// Reads the dump, once the object was found to have this size and SHA-256 (64 lowercase hex digits).
     Restore { command: Vec<String>, bytes: u64, sha256: String },
+    /// Runs nothing in it: the service stops, and starts on an empty data folder with the dump, found to be the same, at
+    /// the path `backup_at` in its container. That folder takes the place of its data once it listens.
+    StartAnew { backup_at: String, bytes: u64, sha256: String },
     /// One this release does not know, from a newer control plane: the agent runs nothing, and says that it failed.
     #[serde(other)]
     Unknown,

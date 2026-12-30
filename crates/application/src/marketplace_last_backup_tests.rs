@@ -13,7 +13,7 @@ use weft_ports::{ActivityStore, Clock, GoneServices, MarketplaceStore};
 use weft_testkit::block_on;
 
 use super::super::{
-    Deleted, GoneByItsLast, HowToDelete, LastBackup, MarketplaceError, SaidOfService, WordOnService,
+    Deleted, GoneByItsLast, HowToDelete, LastBackup, MarketplaceError, SaidOfService, WordOnService, WorkDoes,
 };
 use super::backups::{bucket, dumped, found, told, work_of};
 use super::{AT_ONCE, WOULD, World, team};
@@ -312,5 +312,5 @@ fn the_last_backup_of_a_service_that_went_is_restored_into_another_of_its_app() 
     assert_eq!(listed.iter().map(|record| &record.id).collect::<Vec<_>>(), [&last.id]);
     block_on(m.restore(&team(), "shop-db-2", last.id.as_str())).unwrap();
     let work = block_on(m.on_server(&team(), &srv_1())).unwrap().to_run.remove(0).work.expect("a restore");
-    assert_eq!((work.object, work.restores.is_some()), (last.object_key, true));
+    assert!(matches!(work.does, WorkDoes::Restore(..)) && work.object == last.object_key);
 }

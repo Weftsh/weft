@@ -67,6 +67,10 @@ impl Printed {
         }
     }
 
+    pub(super) fn quoted(&self, service: &AgentService) -> String {
+        quoted(service, self.kept.clone())
+    }
+
     /// Why it ended, where the runtime says `code` and `tail`. A last line of that which the service did not print is
     /// the runtime's own, as that its network ended.
     pub(super) fn why_ended(&self, service: &AgentService, code: Option<i32>, tail: &str) -> String {
@@ -218,7 +222,7 @@ impl Running {
         said_with(why, printed)
     }
 
-    fn say(&mut self, service: &AgentService, stands: Stands) {
+    pub(super) fn say(&mut self, service: &AgentService, stands: Stands) {
         if self.said.as_ref() != Some(&stands) {
             self.log(service, &stands);
             self.said = Some(stands.clone());
