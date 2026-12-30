@@ -6,9 +6,10 @@ use std::io::{Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use weft_domain::{ApiFunction, ApiFunctions, BuildOutput, ConfigKind, DeploySpec, Service, ServiceKind};
+use weft_testkit::time_that_ran::Limit;
 use weft_testkit::{TempDir, free_port, write_program};
 
 use super::write;
@@ -144,9 +145,9 @@ impl Host {
 
     /// Waits until `holds`, and says whether the host still runs, and what it said, when it never does.
     pub(super) fn until(&mut self, what: &str, mut holds: impl FnMut(&mut Self) -> bool) {
-        let started = Instant::now();
+        let limit = Limit::of(Duration::from_secs(20));
         while !holds(self) {
-            if started.elapsed() >= Duration::from_secs(20) {
+            if limit.is_over() {
                 let ended = self.child.try_wait().unwrap();
                 let state =
                     ended.map_or_else(|| "still runs".to_owned(), |status| format!("ended, {status}"));

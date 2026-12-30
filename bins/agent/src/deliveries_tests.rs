@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use weft_adapter_fakes::ScriptedRunner;
 use weft_contracts::RoutingTable;
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
 use super::*;
 use crate::claimed::beside_a_job::{SOON, routing};
@@ -85,10 +86,11 @@ fn a_job_handed_out_before_its_app_is_routed_here_keeps_its_only_attempt_for_the
         write(&data, &before);
         let handed = handed(&data, &["shop.weft.test"]);
         let under_way = handed.agent.deliver_jobs(None).unwrap();
+        // ast-grep-ignore: test-limit-counts-a-halt (a real time, in which none may come)
         let early = handed.reports.recv_timeout(Duration::from_millis(300));
         assert!(early.is_err(), "reported before the app was routed: {early:?}, {before}");
         write(&data, &after);
-        let report = handed.reports.recv_timeout(SOON).expect("never reported");
+        let report = Limit::of(SOON).recv(&handed.reports).expect("never reported");
         assert_eq!((&report["attempt"], &report["status"]), (&json!(1), &json!(200)), "{after}");
         under_way.into_iter().for_each(|delivery| delivery.join().unwrap());
         assert_eq!(*handed.sent.lock().unwrap(), ["/shop.weft.test"], "sent once");
@@ -105,10 +107,12 @@ fn a_job_of_an_app_that_is_routed_waits_for_no_other() {
     write(&data, &routing("rev_1", None));
     let handed = handed(&data, &["docs.weft.test", "shop.weft.test"]);
     let under_way = handed.agent.deliver_jobs(None).unwrap();
-    let first = handed.reports.recv_timeout(SOON).expect("never reported");
+    let first = Limit::of(SOON).recv(&handed.reports).expect("never reported");
     assert_eq!(first["status"], 200, "the app that is routed answered first: {first}");
     assert_eq!(*handed.sent.lock().unwrap(), ["/shop.weft.test"]);
-    assert!(handed.reports.recv_timeout(Duration::from_millis(100)).is_err(), "the other waits");
+    // ast-grep-ignore: test-limit-counts-a-halt (a real time, in which none may come)
+    let other = handed.reports.recv_timeout(Duration::from_millis(100));
+    assert!(other.is_err(), "the other waits");
     assert!(under_way.iter().any(|delivery| !delivery.is_finished()));
 }
 
@@ -120,7 +124,7 @@ fn a_job_whose_app_is_never_routed_here_is_sent_nowhere_and_its_report_says_why(
     Arc::get_mut(&mut handed.agent.deliverer).unwrap().routed_within = Duration::from_secs(1);
     let under_way = handed.agent.deliver_jobs(None).unwrap();
     under_way.into_iter().for_each(|delivery| delivery.join().unwrap());
-    let report = handed.reports.recv_timeout(SOON).expect("never reported");
+    let report = Limit::of(SOON).recv(&handed.reports).expect("never reported");
     let why = "this server's routing table did not route shop.weft.test within 1 s";
     assert_eq!(
         (&report["attempt"], &report["status"], &report["why"]),

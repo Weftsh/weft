@@ -7,7 +7,8 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 /// What a check may ask for, by the name its `shape` gives it, and how it is handed over.
-const GIVEN: [(&str, &str); 3] = [("root", "root"), ("files", "files"), ("code", "&code")];
+const GIVEN: [(&str, &str); 4] =
+    [("root", "root"), ("files", "files"), ("code", "&code"), ("tests", "tests")];
 
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo::rerun-if-changed=src/security");
@@ -39,7 +40,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         let given = asked.split(',').map(str::trim).filter(|asked| !asked.is_empty()).map(|asked| {
             let name = asked.split(':').next().unwrap_or_default();
             GIVEN.iter().find(|(known, _)| *known == name).map(|(_, given)| *given).ok_or_else(|| {
-                format!("src/security/{check}.rs asks for `{name}`: a check is given root, files or code")
+                format!(
+                    "src/security/{check}.rs asks for `{name}`: a check is given root, files, code or tests"
+                )
             })
         });
         let given = given.collect::<Result<Vec<_>, _>>()?.join(", ");
@@ -49,7 +52,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     // Every file is read once, for all the checks that read code.
     let code = if calls.contains("&code") { "    let code = code(root, files);\n" } else { "" };
     let checks = format!(
-        "{modules}\npub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {{\n{code}    \
+        "{modules}\npub(crate) fn shape(root: &Path, files: &[String], tests: &TestFiles) -> Vec<String> {{\n{code}    \
          let mut problems = Vec::new();\n{calls}    problems\n}}\n"
     );
     Ok(std::fs::write(Path::new(&std::env::var("OUT_DIR")?).join("checks.rs"), checks)?)

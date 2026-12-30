@@ -1,5 +1,7 @@
 //! The service answers only the agent's user: anyone else is told why, and only once what they sent has been read.
 
+use weft_testkit::time_that_ran::Limit;
+
 use super::*;
 
 #[test]
@@ -13,7 +15,7 @@ fn answers_only_the_agents_user() {
     let service = Arc::clone(fixture.service.as_ref().unwrap());
     let path = socket.clone();
     std::thread::spawn(move || service.serve(&path));
-    let started = std::time::Instant::now();
+    let limit = Limit::of(Duration::from_secs(5));
     let said = loop {
         match ServiceRuntime::connect(&socket) {
             Ok(_) => panic!("answered root, not the agent's user"),
@@ -22,7 +24,7 @@ fn answers_only_the_agents_user() {
                 if matches!(
                     e.kind(),
                     std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
-                ) && started.elapsed() < Duration::from_secs(5) =>
+                ) && !limit.is_over() =>
             {
                 std::thread::sleep(Duration::from_millis(20));
             }

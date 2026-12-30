@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::json;
 use weft_adapter_fakes::{MemoryRuntime, ScriptedRunner};
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
 use crate::Agent;
 use crate::claimed::beside_a_job::{SOON, assigned, build, routed, routing, running, soon};
@@ -116,7 +117,7 @@ fn the_routing_table_is_read_while_a_report_waits_for_its_answer() {
                 return (AWAY.0, AWAY.1.to_owned());
             }
             reporting.send(()).unwrap();
-            answered.lock().unwrap().recv_timeout(SOON * 2).unwrap();
+            Limit::of(SOON * 2).recv(&answered.lock().unwrap()).unwrap();
         }
         (200, served.lock().unwrap().to_string())
     });
@@ -126,7 +127,7 @@ fn the_routing_table_is_read_while_a_report_waits_for_its_answer() {
     assert!(agent.do_claimed(&serde_json::from_value(assigned("rev_2")).unwrap()).is_err());
     std::thread::scope(|scope| {
         let turn = scope.spawn(|| agent.run_once());
-        reported.recv_timeout(SOON).expect("it was not reported again");
+        Limit::of(SOON).recv(&reported).expect("it was not reported again");
         *table.lock().unwrap() = routing("rev_0", None);
         soon("a rollback waited for the report's answer", || routed(&agent, "rev_0"));
         answer.send(()).unwrap();

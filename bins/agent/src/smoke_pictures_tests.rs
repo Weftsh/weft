@@ -3,12 +3,14 @@
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use weft_testkit::time_that_ran::Limit;
+
 use super::*;
 
 /// Waits until `done`, ten seconds at most: whether it was.
 fn soon(done: impl Fn() -> bool) -> bool {
-    let started = Instant::now();
-    while !done() && started.elapsed() < Duration::from_secs(10) {
+    let limit = Limit::of(Duration::from_secs(10));
+    while !done() && !limit.is_over() {
         std::thread::sleep(Duration::from_millis(10));
     }
     done()

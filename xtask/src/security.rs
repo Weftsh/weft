@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+use crate::only_tests_build::TestFiles;
 use crate::scan::{blank_literals, strip_comments_preserving_newlines};
 
 include!(concat!(env!("OUT_DIR"), "/checks.rs"));
@@ -63,7 +64,11 @@ fn in_tests(text: &str) -> Vec<bool> {
     if !TEST_ITEM.iter().any(|item| text.contains(item)) {
         return vec![false; text.lines().count()];
     }
-    let code = blank_literals(&strip_comments_preserving_newlines(text));
+    in_tests_of_code(&blank_literals(&strip_comments_preserving_newlines(text)))
+}
+
+/// The same of `code`, a text whose comments and strings are blanked.
+pub(crate) fn in_tests_of_code(code: &str) -> Vec<bool> {
     // The indentation of the test item being passed over, and whether its body has begun.
     let mut testing: Option<(&str, bool)> = None;
     let mut lines = Vec::new();
