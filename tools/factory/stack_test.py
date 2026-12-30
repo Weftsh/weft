@@ -555,6 +555,8 @@ class Stack(unittest.TestCase):
         self.run_it("down")
 
     def test_stopped_from_outside_while_the_programs_start_it_leaves_none_of_them(self):
+        # Its own limit, which stops them too, is far off: within the minute below only being stopped can end it.
+        self.env["WEFT_STACK_WAIT"] = "600"
         self.given("hangs")
         ran = subprocess.Popen(["bash", self.script, "up"], cwd=self.tree, env=self.env, start_new_session=True,
                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

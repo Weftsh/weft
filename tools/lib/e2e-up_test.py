@@ -182,9 +182,12 @@ require("net").createServer().listen(Number(process.argv[1]), "127.0.0.1", () =>
 
     def test_a_program_of_this_tree_that_takes_its_time_to_end_is_waited_for(self):
         """A busy control plane, asked to stop, was gone after nine seconds (issue 1588)."""
-        holder = self.of_this_tree("setTimeout(() => process.exit(0), 7000)")
+        ended = f'require("fs").appendFileSync("{self.ran}", "it ended\\n"); process.exit(0)'
+        holder = self.of_this_tree(f"setTimeout(() => {{ {ended} }}, 7000)")
         self.up()
         self.assertEqual(holder.wait(timeout=60), 0)
+        # It ends by itself, waited for or not: what tells is that nothing began before.
+        self.assertRegex(self.ran.read_text(), r"\A(?:(?!nohup ).*\n)*it ended\n(?:.*\n)*nohup ")
 
     def late_look(self, number):
         """The look at the ports of that number makes the file `end`, and answers what it saw longer after than the whole
