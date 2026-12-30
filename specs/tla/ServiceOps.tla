@@ -9,6 +9,14 @@
 (* was, a restore has left it failed, and only a restore that ends brings  *)
 (* it back.                                                                *)
 (*                                                                         *)
+(* What a server is to run is put together each time it asks. Where that   *)
+(* cannot be done, as when the bucket's key no longer opens or the         *)
+(* backup's record has no size and SHA-256, the control plane ends the     *)
+(* work as failed by itself (`work_to_run` in                              *)
+(* `crates/application/src/marketplace_backups.rs`), also where the server *)
+(* was told of it before and runs it by now. The server then stops it, as  *)
+(* it is asked for it no more.                                             *)
+(*                                                                         *)
 (* A service with a schedule is backed up by itself. Every control plane   *)
 (* looks once a minute for what is due, and then takes its turn under the  *)
 (* service's row, which may be minutes later: it moves the mark, the next  *)
@@ -37,10 +45,12 @@
 (*             does not first stop what the one before it left             *)
 (*   Hasty     a backup is said to be done as its command ends, before the *)
 (*             dump is in the bucket                                       *)
+(*   Beside    an agent begins what it is told while one that it is asked  *)
+(*             for no more still runs                                      *)
 (***************************************************************************)
 EXTENDS FiniteSets, Naturals
 
-CONSTANTS MaxWorks, MaxMinutes, Unruled, Unnamed, Endless, Outlives, Unmarked, Forgets, Leaves, Hasty
+CONSTANTS MaxWorks, MaxMinutes, Unruled, Unnamed, Endless, Outlives, Unmarked, Forgets, Leaves, Hasty, Beside
 
 \* Where a service stands, and every step between: equal to `crates/domain/src/marketplace/status.rs`'s table (a
 \* conformance test).
@@ -171,11 +181,16 @@ Tick ==
 \* Nothing runs that an agent before this one began.
 NothingLeft == Leaves \/ running \subseteq followed
 
+\* Nothing runs that this agent began: what it is asked for no more, it has stopped. One that goes on past its end is
+\* over to the server that lets it.
+NoneUnderWay == Beside \/ Outlives \/ running \cap followed = {}
+
 \* The server reads what it is asked to run, writes it down and starts it. A restore replaces the database as it goes.
 Take(w) ==
     /\ w = work
     /\ w \notin taken
     /\ NothingLeft
+    /\ NoneUnderWay
     /\ taken' = taken \cup {w}
     /\ running' = running \cup {w}
     /\ followed' = followed \cup {w}
@@ -243,6 +258,15 @@ Hear(w, did) ==
        ELSE UNCHANGED <<status, work, records>>
     /\ UNCHANGED <<kind, begun, agent, half, at, clock>>
 
+\* The control plane cannot hand the work in hand out, and ends it. Its server may run it by now, and learns of this later:
+\* it goes on until then, and may still say how it ended.
+GiveUp ==
+    /\ work # 0
+    /\ status' = After(status, EndOf(kind[work], FALSE))
+    /\ records' = Record(work, FALSE)
+    /\ work' = 0
+    /\ UNCHANGED <<kind, begun, agent, said, half, at, clock>>
+
 \* The work in hand passes its end. The server, told when that is, has stopped it, also where its agent died.
 Lapse ==
     /\ ~Endless
@@ -261,6 +285,7 @@ Next ==
     \/ \E w \in Works, did \in BOOLEAN : End(w, did) \/ Hear(w, did)
     \/ Die
     \/ Stop
+    \/ GiveUp
     \/ Lapse
     \/ \E p \in Planes : Look(p) \/ Turn(p)
     \/ Schedules

@@ -1,29 +1,48 @@
-//! The SSH guard against stand-ins for `nft` and `sshd` that write down how they were called. What the rules do to real
+//! The SSH guard against stand-ins for `nft`, `sshd` and `journalctl` that write down how they were called. What the rules do to real
 //! packets is tried in `crates/adapters/runc/src/ssh_guard_tests.rs`, as root in a network namespace.
 
 use std::os::unix::fs::PermissionsExt;
 
+use serde_json::Value;
 use weft_domain::LOCKDOWN_TABLE;
 use weft_testkit::{TempDir, TracedEvent, traced};
 
+use super::journal::tests::{JOURNALCTL, SSHD as BY_SSHD, at, failure, log, reader, script};
 use super::*;
+
+#[path = "ssh_guard_blocking_tests.rs"]
+mod blocking;
 
 /// Answers `sshd -T` with the file `settings`, and like sshd not at all without its folder.
 const SSHD: &str = r#"echo "sshd $*" >> "$at/calls"
 if [ ! -d "$at/run/sshd" ]; then echo "Missing privilege separation directory: $at/run/sshd" >&2; exit 255; fi
 cat "$at/settings""#;
 
-/// A table is the file `chain` with its rules and the file `set` with its addresses, which loading rules leaves alone.
+/// A table is the file `chain` with its rules and the file `set` with its addresses and how long each is blocked, which
+/// loading rules leaves alone. As nft does, it adds no address that is there, takes out none that is not, and refuses to
+/// take one out in the run that empties its set (Linux 6.18, of an IPv6 /64 that was in it before).
 const NFT: &str = r#"echo "nft $1" | head -n 1 >> "$at/calls"
 case $1 in
   list) cat "$at/chain" ;;
   *"delete table"*) rm -f "$at/chain" "$at/set" ;;
-  *) echo "$1" | grep drop > "$at/chain"; touch "$at/set" ;;
+  *"flush set"*"delete element"*) echo "Error: Could not process rule: No such file or directory" >&2; exit 1 ;;
+  *drop*) echo "$1" | grep drop > "$at/chain"; touch "$at/set" ;;
+  *) cat "$at/chain" > /dev/null || exit 1
+    echo "$1" | while read -r verb what _ _ _ _ address _ time _; do
+      case "$verb $what" in
+        "flush set") : > "$at/set" ;;
+        "add element") grep -q "^$address " "$at/set" || echo "$address $time" >> "$at/set" ;;
+        "delete element") grep -q "^$address " "$at/set" || exit 1
+          grep -v "^$address " "$at/set" > "$at/set.new"; mv "$at/set.new" "$at/set" ;;
+      esac
+    done ;;
 esac"#;
 
 /// What sshd says of the two lines `Port 22` and `Port 2222`.
 const TWO_PORTS: &str = "port 22\nport 2222\naddressfamily any\nlistenaddress [::]:22\nlistenaddress 0.0.0.0:22\n\
                          listenaddress [::]:2222\nlistenaddress 0.0.0.0:2222\nusepam yes\n";
+
+const GUESSER: &str = "203.0.113.7";
 
 /// A server: the files the guard reads, and its programs.
 struct Server {
@@ -37,6 +56,8 @@ impl Server {
         let server = Self { dir: TempDir::new("ssh-guard"), start: Instant::now() };
         server.program("sshd", SSHD);
         server.program("nft", NFT);
+        server.program("journalctl", JOURNALCTL);
+        server.write("journal", "");
         server.write("settings", TWO_PORTS);
         server.write("firewall.nft", "table inet weft {\n}\n");
         server
@@ -62,8 +83,7 @@ impl Server {
     }
 
     fn program(&self, name: &str, body: &str) {
-        self.write(name, &format!("#!/bin/sh\nat='{}'\n{body}\n", self.dir.path().display()));
-        std::fs::set_permissions(self.at(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+        script(self.dir.path(), name, body);
     }
 
     /// The guard of a service that starts now.
@@ -74,7 +94,39 @@ impl Server {
     fn guard_within(&self, limit: Duration) -> Guard {
         let programs =
             Programs { nft: self.at("nft"), sshd: self.at("sshd"), sshd_folder: self.at("run/sshd"), limit };
-        Guard::new(self.at("ssh-guard"), self.at("firewall.nft"), programs)
+        let files = Files {
+            choice: self.at("ssh-guard"),
+            firewall: self.at("firewall.nft"),
+            report: self.at("run/weft-runtime/ssh-guard.json"),
+        };
+        Guard::new(files, programs, reader(self.dir.path(), limit))
+    }
+
+    /// Has root write `choice` at second `second`.
+    fn choose(&self, second: u64, choice: &str) {
+        self.write("ssh-guard", choice);
+        let file = std::fs::File::options().write(true).open(self.at("ssh-guard")).unwrap();
+        file.set_modified(UNIX_EPOCH + Duration::from_millis(at(second).as_millis())).unwrap();
+    }
+
+    /// Has sshd write `message` at each of `seconds`.
+    fn logs(&self, message: &Value, seconds: impl IntoIterator<Item = u64>) {
+        for second in seconds {
+            log(self.dir.path(), at(second), BY_SSHD, message);
+        }
+    }
+
+    /// Who is blocked, each with for how long from when that was written.
+    fn blocked(&self) -> Vec<String> {
+        let set = std::fs::read_to_string(self.at("set")).unwrap_or_default();
+        set.lines().map(str::to_owned).collect()
+    }
+
+    /// Whether the report says on, and how many it says are blocked.
+    fn report(&self) -> Option<(bool, u64)> {
+        let text = std::fs::read_to_string(self.at("run/weft-runtime/ssh-guard.json")).ok()?;
+        let report: GuardReport = serde_json::from_str(&text).unwrap();
+        Some((report.on, report.blocked))
     }
 
     /// Has `guard` look as often as the service does from second `from` to second `to`, and answers its warnings.
@@ -82,7 +134,7 @@ impl Server {
         let every = usize::try_from(LOOK_EVERY.as_secs()).unwrap();
         let ((), events) = traced(|| {
             for second in (from..=to).step_by(every) {
-                guard.look(self.start + Duration::from_secs(second));
+                guard.look(self.start + Duration::from_secs(second), at(second));
             }
         });
         let warning = |event: &TracedEvent| event.level == "WARN";
@@ -104,20 +156,24 @@ impl Server {
 #[test]
 fn guards_every_ssh_port_of_a_server_weft_made_and_a_second_start_leaves_who_is_blocked() {
     let server = Server::made();
+    server.logs(&failure(GUESSER), [0; 5]);
     assert_eq!(server.looks(&mut server.guard(), 0, 0), [""; 0]);
     assert_eq!(server.guarded().as_deref(), Some("22, 2222"));
     let rules = std::fs::read_to_string(server.at("chain")).unwrap();
-    server.write("set", "203.0.113.7");
+    assert_eq!(server.blocked(), ["203.0.113.7 600s"]);
     assert_eq!(server.looks(&mut server.guard(), 0, 60), [""; 0]);
     assert_eq!(std::fs::read_to_string(server.at("chain")).unwrap(), rules);
-    assert_eq!(std::fs::read_to_string(server.at("set")).unwrap(), "203.0.113.7");
+    assert_eq!(server.blocked(), ["203.0.113.7 600s"]);
 }
 
 #[test]
 fn runs_nothing_on_a_connected_server_whose_root_said_nothing() {
     let server = Server::connected();
+    server.logs(&failure(GUESSER), [0; 9]);
     assert_eq!(server.looks(&mut server.guard(), 0, 120), [""; 0]);
     assert_eq!(server.calls(), [""; 0]);
+    assert!(!server.at("reads").exists(), "the journal is not read either");
+    assert_eq!(server.report(), Some((false, 0)));
 }
 
 #[test]

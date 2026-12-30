@@ -44,8 +44,9 @@ on:
 
 # On a pull request each commit has a group of its own, since GitHub starts the runs of two pushes in any order, and
 # older-runs.yml ends the older push's (specs/tla/BuildTime.tla). On main the run that is going ends, or commits CI would
-# have passed never go live while pushes go on: the newest push waits, in the place of an older one that waited, and its
-# run checks what that one brought too (decision 0264, specs/tla/MainDeploys.tla; `cargo xtask check` holds it).
+# have passed never go live while pushes go on: the run that comes last waits, in the place of the one that waited, and the
+# newest one checks what an older push brought too (decision 0264, specs/tla/MainDeploys.tla; `cargo xtask check` holds it).
+# When an older push's comes last, main-again.yml asks for the newest one's again (decision 2195).
 concurrency:
   group: >-
     ci-${{ github.ref }}${{ github.event.pull_request && format('-{0}', github.event.pull_request.head.sha) || '' }}

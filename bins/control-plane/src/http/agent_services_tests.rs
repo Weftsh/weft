@@ -14,6 +14,9 @@ use weft_testkit::{heard_on_every_thread, traced_through};
 use super::super::router;
 use super::super::tests::{AGENT_TOKEN, State, authed, call, state};
 
+#[path = "agent_services_work_tests.rs"]
+mod work;
+
 const PATH: &str = "/v1/agent/services";
 const PASSWORD: &str = "made-up-password";
 const OURS: &str = "team_default";
@@ -255,8 +258,18 @@ async fn no_password_and_no_variables_value_is_in_a_log_line_an_error_or_the_act
     let closed = MarketplaceService { sealed_password: vec![9, 9, 9], ..on(&state, OURS, "closed", "srv_1") };
     state.marketplace.create(closed).await.unwrap();
     let (own, other) = (key(&state, OURS, "srv_1"), key(&state, OURS, "srv_2"));
+    for named in ["db", "cache"] {
+        work::backs_up_to_a_bucket(&state, named).await;
+    }
     let all = async {
-        assert!(asked(&app, &own).await.to_string().contains(PASSWORD));
+        for named in ["db", "cache"] {
+            work::begins(&app, named, "backups", None).await;
+        }
+        let told = asked(&app, &own).await.to_string();
+        assert!(told.contains(PASSWORD) && told.contains(work::BUCKET_SECRET), "{told}");
+        work::loses_its_key(&state, "cache").await;
+        asked(&app, &own).await;
+        assert!(work::backup(&app, "cache").await["detail"].as_str().unwrap().contains("no longer opens"));
         says(&app, &own, "srv_1", json!([running("svc_db"), running("svc_far")])).await;
         let refused = [
             (Method::GET, format!("{PATH}?server=srv_1"), None),
@@ -287,7 +300,7 @@ async fn no_password_and_no_variables_value_is_in_a_log_line_an_error_or_the_act
         ("the activity", format!("{activity:?}")),
         ("what a line could print", format!("{on_srv_1:?}")),
     ] {
-        for secret in [PASSWORD, "--auth-host"] {
+        for secret in [PASSWORD, "--auth-host", work::BUCKET_SECRET] {
             assert!(!text.contains(secret), "{what} has {secret}: {text}");
         }
     }

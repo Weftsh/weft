@@ -53,8 +53,11 @@ pub(crate) fn https(root: Option<&Path>) -> Result<Bounded<HttpsConnector<HttpCo
     Ok(bounded(connector.https_only().enable_http1().build(), CALL_LIMIT))
 }
 
+/// No connection is kept for the next call: the authority may be closing it just then, and nobody knows whether an order
+/// lost so was taken.
 pub(crate) fn bounded<C: Connect + Clone>(connector: C, within: Duration) -> Bounded<C> {
-    Bounded { client: Client::builder(TokioExecutor::new()).build(connector), within }
+    let client = Client::builder(TokioExecutor::new()).pool_max_idle_per_host(0).build(connector);
+    Bounded { client, within }
 }
 
 /// The whole answer, read to its end up to the most one may be.
@@ -84,6 +87,7 @@ impl<C: Connect + Clone + Send + Sync + 'static> HttpClient for Bounded<C> {
 
 #[cfg(test)]
 mod tests {
+    use weft_testkit::closing::Closing;
     use weft_testkit::endless::Endless;
 
     use super::*;
@@ -119,5 +123,32 @@ mod tests {
     fn makes_a_client_that_trusts_the_systems_roots() {
         assert!(https(None).is_ok());
         assert!(https(Some(Path::new("/nowhere/root.pem"))).is_err());
+    }
+
+    /// Orders a certificate as instant-acme does: a POST with a body.
+    async fn order(client: &impl HttpClient, authority: &Closing) -> Result<Bytes, Error> {
+        let order = Request::post(format!("{}/new-order", authority.url));
+        let mut answer = client.request(order.body(BodyWrapper::from(b"{}".to_vec())).unwrap()).await?;
+        answer.body.into_bytes().await.map_err(Error::Other)
+    }
+
+    /// An authority lets go of a connection nothing was asked on for a while, and may do so just as an order arrives.
+    #[tokio::test]
+    async fn asks_on_no_connection_the_authority_may_be_closing() {
+        let authority = Closing::after(1, "{}");
+        let client = bounded(HttpConnector::new(), CALL_LIMIT);
+        for which in ["the first order", "the second order"] {
+            assert_eq!(order(&client, &authority).await.expect(which), "{}");
+        }
+        assert_eq!(authority.arrived(), ["POST /new-order", "POST /new-order"]);
+    }
+
+    /// An order lost on the way may have been taken: sent again by itself, it would be a second one.
+    #[tokio::test]
+    async fn an_order_lost_on_the_way_is_not_sent_again() {
+        let authority = Closing::after(0, "{}");
+        let client = bounded(HttpConnector::new(), CALL_LIMIT);
+        order(&client, &authority).await.expect_err("the order was lost");
+        assert_eq!(authority.arrived(), ["POST /new-order"]);
     }
 }

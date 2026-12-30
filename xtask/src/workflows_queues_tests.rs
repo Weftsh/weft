@@ -82,7 +82,7 @@ fn refuses_a_deploy_that_ends_another() {
 /// take the place of one.
 #[test]
 fn refuses_a_queue_of_deploys_that_asks_other_than_the_job() {
-    for (name, config) in [("deploy.yml", QUEUE), ("main-again.yml", "MainDeploysJobMC.cfg")] {
+    for (name, config) in [("deploy.yml", QUEUE), ("main-again.yml", "MainDeploysMC.cfg")] {
         let text = own(name);
         let (queue, job) = text.split_once("\njobs:\n").expect("jobs");
         let asks = "github.event.workflow_run.head_branch == 'main' &&";

@@ -80,7 +80,6 @@ ignores:
   - "bins/agent/src/archive_tests.rs"
   - "bins/agent/src/folder_tests.rs"
   - "bins/agent/src/nofile_limit.rs"
-  - "bins/agent/src/ssh_guard_tests.rs"
   - "bins/cli/src/install_mac_tests.rs"
   - "bins/cli/src/install_signature_tests.rs"
   - "bins/cli/src/install_tests.rs"

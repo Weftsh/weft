@@ -1,13 +1,14 @@
 use std::time::Duration;
 
 use weft_domain::marketplace::{
-    BackupRecord, BackupState, Dump, MarketplaceName, ServiceStatus, Sha256Hex, WORK_LASTS, WorkEnd,
+    BackupRecord, BackupState, Dump, MarketplaceBackupConfig, MarketplaceName, MarketplaceService, NewWork,
+    ServiceStatus, Sha256Hex, WORK_LASTS, WorkEnd,
 };
-use weft_domain::{ServiceWorkId, TeamId};
-use weft_ports::MarketplaceStore;
+use weft_domain::{BackupId, ServerId, ServiceWorkId, TeamId};
+use weft_ports::{Clock, MarketplaceStore};
 use weft_testkit::block_on;
 
-use super::super::{ConfigureBackup, MarketplaceError};
+use super::super::{ConfigureBackup, MarketplaceError, WorkToRun};
 use super::{World, team};
 
 fn bucket(name: &str) -> ConfigureBackup {
@@ -34,9 +35,12 @@ fn world() -> World {
     world
 }
 
+fn found(world: &World, name: &str) -> MarketplaceService {
+    block_on(world.services.find(&team(), &MarketplaceName::parse(name).unwrap())).unwrap().unwrap()
+}
+
 fn work_of(world: &World, name: &str) -> ServiceWorkId {
-    let service = block_on(world.services.find(&team(), &MarketplaceName::parse(name).unwrap()));
-    service.unwrap().unwrap().work.expect("work in hand").id
+    found(world, name).work.expect("work in hand").id
 }
 
 fn dumped() -> WorkEnd {
@@ -140,4 +144,98 @@ fn no_other_team_reads_restores_or_ends_a_backup() {
     let work = work_of(&world, "shop-db");
     assert_eq!(block_on(m.work_ended(&theirs, "shop-db", &work, dumped())).unwrap(), None);
     assert_eq!(status(&world, "shop-db"), ServiceStatus::BackingUp);
+}
+
+/// What `srv_1` is told is in hand on `shop-db`.
+fn told(world: &World) -> Option<WorkToRun> {
+    let srv_1 = ServerId::parse("srv_1").unwrap();
+    let mut told = block_on(world.marketplace().on_server(&team(), &srv_1)).unwrap();
+    assert!(!format!("{told:?}").contains("secret-key-value"), "{told:?}");
+    told.to_run.remove(0).work
+}
+
+#[test]
+fn work_is_handed_out_until_it_ended_or_is_past_its_end() {
+    let world = world();
+    let m = world.marketplace();
+    assert_eq!(told(&world), None);
+    let begun = block_on(m.backup(&team(), "shop-db")).unwrap();
+    let work = told(&world).expect("a backup");
+    assert_eq!((&work.id, work.until), (&work_of(&world, "shop-db"), world.clock.now().plus(WORK_LASTS)));
+    assert_eq!((work.command[0].as_str(), &work.restores), ("pg_dump", &None));
+    assert_eq!((&work.object, &work.place), (&begun.object_key, &begun.place));
+    assert_eq!((work.access_key.as_str(), work.secret.as_str()), ("AKIAEXAMPLE", "secret-key-value"));
+    let WorkEnd::BackedUp(dump) = dumped() else { panic!("a dump") };
+    block_on(m.work_ended(&team(), "shop-db", &work.id, dumped())).unwrap().unwrap();
+    assert_eq!(told(&world), None);
+
+    block_on(m.restore(&team(), "shop-db", begun.id.as_str())).unwrap();
+    let work = told(&world).expect("a restore");
+    assert_eq!((work.command[0].as_str(), work.restores, work.object), ("sh", Some(dump), begun.object_key));
+    world.clock.advance(WORK_LASTS - Duration::from_millis(1));
+    assert!(told(&world).is_some());
+    world.clock.advance(Duration::from_millis(1));
+    assert_eq!(told(&world), None, "past its end");
+}
+
+fn change_config(world: &World, change: impl Fn(&mut MarketplaceBackupConfig)) {
+    let id = found(world, "shop-db").id;
+    let mut config = block_on(world.services.backup_config(&team(), &id)).unwrap().unwrap();
+    change(&mut config);
+    block_on(world.services.set_backup_config(config)).unwrap();
+}
+
+type Breaks = fn(&World);
+
+/// `GiveUp` in `specs/tla/ServiceOps.tla`.
+#[test]
+fn a_backup_that_cannot_be_handed_out_has_failed_at_once_with_why() {
+    let no_key: Breaks = |world| change_config(world, |config| config.sealed_secret = vec![9, 9, 9]);
+    let elsewhere: Breaks = |world| change_config(world, |config| config.place.bucket = "elsewhere".into());
+    let no_bucket: Breaks = |world| {
+        block_on(world.services.clear_backup_config(&team(), &found(world, "shop-db").id)).map(drop).unwrap();
+    };
+    let cases = [
+        (no_key, "the key of its bucket no longer opens"),
+        (elsewhere, "go to another bucket since it began"),
+        (no_bucket, "has no bucket for its backups any more"),
+    ];
+    for (breaks, says) in cases {
+        for was_told in [false, true] {
+            let world = world();
+            block_on(world.marketplace().backup(&team(), "shop-db")).unwrap();
+            assert!(!was_told || told(&world).is_some());
+            let late = work_of(&world, "shop-db");
+            breaks(&world);
+            assert_eq!(told(&world), None, "{says}");
+            assert_eq!(found(&world, "shop-db").status, ServiceStatus::Running);
+            let listed = block_on(world.marketplace().list_backups(&team(), "shop-db")).unwrap();
+            let BackupState::Failed { why, .. } = &listed[0].state else { panic!("{says}: {listed:?}") };
+            assert!(why.contains(says) && !why.contains("AKIAEXAMPLE"), "{why}");
+            // The server had it, and was done before it heard that it is over.
+            let word = block_on(world.marketplace().work_ended(&team(), "shop-db", &late, dumped()));
+            assert_eq!(word, Ok(None));
+        }
+    }
+}
+
+/// Begun in the store itself, as `restore` refuses what has no size and no SHA-256 already.
+#[test]
+fn a_restore_without_a_size_and_a_sha_256_has_failed_at_once_with_why() {
+    let world = world();
+    let failed = block_on(world.marketplace().backup(&team(), "shop-db")).unwrap().id;
+    let end = WorkEnd::Failed("no space".to_owned());
+    block_on(world.marketplace().work_ended(&team(), "shop-db", &work_of(&world, "shop-db"), end)).unwrap();
+    for (backup, says) in [
+        (BackupId::parse("bak_none").unwrap(), "is gone, or does not say its size and SHA-256"),
+        (failed, "it is failed, and only a complete one can be restored"),
+    ] {
+        let (name, id) = (MarketplaceName::parse("shop-db").unwrap(), ServiceWorkId::parse("wrk_r").unwrap());
+        let restore = NewWork::Restore(backup);
+        block_on(world.services.begin(&team(), &name, id, restore, world.clock.now())).unwrap().unwrap();
+        assert_eq!(told(&world), None);
+        let after = found(&world, "shop-db");
+        assert_eq!((after.status, after.work), (ServiceStatus::Failed, None));
+        assert!(after.detail.as_ref().is_some_and(|why| why.contains(says)), "{:?}", after.detail);
+    }
 }
