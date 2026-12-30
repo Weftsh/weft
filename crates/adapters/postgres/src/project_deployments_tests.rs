@@ -4,7 +4,7 @@
 use weft_domain::{OverMemory, ProjectId, ProjectSlug, TeamId, Timestamp};
 use weft_ports::{AppStateStore, DeletedBranches, DeploymentStore, DiskWriteStore, ProjectStore};
 use weft_testkit::project_store::project;
-use weft_testkit::{heard_on_every_thread, traced_through};
+use weft_testkit::traced_through;
 
 use super::{PAGE, ProjectDeployments};
 use crate::PgStores;
@@ -67,7 +67,6 @@ async fn two_teams() -> PgStores {
 
 #[test]
 fn reads_what_each_table_s_own_read_does_for_the_one_project_and_says_the_rows_it_leaves_out() {
-    heard_on_every_thread();
     run(async {
         let stores = two_teams().await;
         for number in ["1", "2"] {

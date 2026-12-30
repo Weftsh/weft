@@ -13,7 +13,7 @@ use tracing_subscriber::{Layer, Registry};
 /// that says something names ports no other test names, below those agents give apps (`weft_domain::APP_PORTS`).
 static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// Has every thread heard, as `weft_testkit::heard_on_every_thread` does, and keeps what the agents warn of.
+/// Has every thread heard, those that no scenario started too, and keeps what the agents warn of.
 pub(crate) fn heard() {
     // A process that has a subscriber already is as it should be.
     let _ = tracing::subscriber::set_global_default(Registry::default().with(Agents));

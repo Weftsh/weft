@@ -14,7 +14,7 @@ use weft_ports::{
 };
 use weft_testkit::project_store::project;
 use weft_testkit::referral_store::signed_up;
-use weft_testkit::{heard_on_every_thread, traced_through};
+use weft_testkit::traced_through;
 
 use crate::PgStores;
 use crate::tests::{fresh, run};
@@ -233,7 +233,6 @@ fn a_word_nobody_can_read_costs_its_own_token_or_server_and_no_other() {
 
 #[test]
 fn a_cloud_account_nobody_can_read_costs_itself_alone_and_its_token_is_never_said() {
-    heard_on_every_thread();
     run(async {
         let (stores, ()) = fresh().await;
         sql(
@@ -274,7 +273,6 @@ fn one_left_out(said: &[weft_testkit::TracedEvent], name: &str, error: &str) {
 
 #[test]
 fn a_server_nobody_can_read_costs_no_other_of_the_teams_asked_for() {
-    heard_on_every_thread();
     run(async {
         let (stores, ()) = fresh().await;
         sql(
@@ -294,7 +292,6 @@ fn a_server_nobody_can_read_costs_no_other_of_the_teams_asked_for() {
 
 #[test]
 fn a_server_made_in_a_cloud_nobody_can_read_costs_no_other_of_the_teams_asked_for() {
-    heard_on_every_thread();
     run(async {
         let (stores, ()) = fresh().await;
         sql(

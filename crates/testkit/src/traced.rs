@@ -3,12 +3,12 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Debug;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use tracing::field::{Field, Visit};
 use tracing::instrument::WithSubscriber;
 use tracing::span::{Attributes, Id};
-use tracing::{Event, Subscriber};
+use tracing::{Dispatch, Event, Subscriber};
 use tracing_subscriber::layer::{Context, SubscriberExt};
 use tracing_subscriber::registry::LookupSpan;
 use tracing_subscriber::{Layer, Registry};
@@ -44,6 +44,7 @@ impl TracedEvent {
 /// Runs `code` with a recording subscriber as this thread's default, and returns what it gave back and every event
 /// it traced, in order. Work moved to another thread is not recorded: drive futures with `block_on`.
 pub fn traced<T>(code: impl FnOnce() -> T) -> (T, Vec<TracedEvent>) {
+    asks_every_time();
     let events = Arc::new(Mutex::new(Vec::new()));
     let subscriber = Registry::default().with(Recorder { events: Arc::clone(&events) });
     let given = tracing::subscriber::with_default(subscriber, code);
@@ -52,9 +53,9 @@ pub fn traced<T>(code: impl FnOnce() -> T) -> (T, Vec<TracedEvent>) {
 }
 
 /// Runs `work` as [`traced`] runs code, whichever thread carries it on: the recorder goes with the future. What `work`
-/// starts as a task of its own is not recorded. In a process where other threads trace too, after
-/// [`heard_on_every_thread`].
+/// starts as a task of its own is not recorded.
 pub async fn traced_through<T>(work: impl Future<Output = T>) -> (T, Vec<TracedEvent>) {
+    asks_every_time();
     let events = Arc::new(Mutex::new(Vec::new()));
     let subscriber = Registry::default().with(Recorder { events: Arc::clone(&events) });
     let given = work.with_subscriber(subscriber).await;
@@ -62,11 +63,13 @@ pub async fn traced_through<T>(work: impl Future<Output = T>) -> (T, Vec<TracedE
     (given, recorded)
 }
 
-/// Gives every thread a subscriber, which keeps nothing. `tracing` asks once for the whole process whether a line is
-/// wanted, on the thread that comes to it first: one with no subscriber says no, and then nobody else records it either.
-pub fn heard_on_every_thread() {
-    // A process that has one already is as it should be.
-    let _ = tracing::subscriber::set_global_default(Registry::default());
+/// Has `tracing` ask every subscriber whether a line is wanted, and not the thread that comes to the line first: one with
+/// no subscriber says no, and then nobody else records it either. It asks so while there are two, and this is a second
+/// one, nobody's default, which lives as long as the process. [`traced`] and [`traced_through`] see to it themselves:
+/// only a test that sets a subscriber of its own calls it.
+pub fn asks_every_time() {
+    static SECOND: OnceLock<Dispatch> = OnceLock::new();
+    SECOND.get_or_init(|| Dispatch::new(Registry::default()));
 }
 
 struct Recorder {
@@ -148,16 +151,25 @@ mod tests {
         assert!(outside.spans.is_empty());
     }
 
+    fn says() {
+        tracing::info!("said");
+    }
+
     #[test]
     fn records_a_line_another_thread_came_to_first() {
-        fn says() {
-            tracing::info!("said");
-        }
-        heard_on_every_thread();
         let ((), events) = crate::block_on(traced_through(async {
             std::thread::spawn(says).join().unwrap();
             says();
         }));
+        assert_eq!(events.iter().map(TracedEvent::message).collect::<Vec<_>>(), ["said"]);
+    }
+
+    #[test]
+    fn records_from_code_a_line_another_thread_came_to_first() {
+        let ((), events) = traced(|| {
+            std::thread::spawn(says).join().unwrap();
+            says();
+        });
         assert_eq!(events.iter().map(TracedEvent::message).collect::<Vec<_>>(), ["said"]);
     }
 

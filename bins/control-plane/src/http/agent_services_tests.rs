@@ -9,7 +9,7 @@ use weft_domain::marketplace::{MarketplaceService, TemplateId, catalog_entry};
 use weft_domain::{AgentReport, ServerId, TeamId, Timestamp};
 use weft_ports::{ActivityStore, MarketplaceStore, ServerStore};
 use weft_testkit::marketplace_store::service;
-use weft_testkit::{heard_on_every_thread, traced_through};
+use weft_testkit::traced_through;
 
 use super::super::router;
 use super::super::tests::{AGENT_TOKEN, State, authed, call, state};
@@ -273,7 +273,6 @@ async fn a_service_that_cannot_be_started_is_named_with_why_and_the_others_as_us
 
 #[tokio::test]
 async fn no_password_and_no_variables_value_is_in_a_log_line_an_error_or_the_activity() {
-    heard_on_every_thread();
     let (state, app) = servers_with_services().await;
     let closed = MarketplaceService { sealed_password: vec![9, 9, 9], ..on(&state, OURS, "closed", "srv_1") };
     state.marketplace.create(closed).await.unwrap();
