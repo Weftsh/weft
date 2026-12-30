@@ -11,6 +11,7 @@ import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -221,12 +222,36 @@ class Stack(unittest.TestCase):
         except OSError:
             return False
 
-    def ends(self, pid):
-        for _ in range(100):
+    def ends(self, name, pid=None):
+        """Waits until that program is gone, and fails with its name when it stays."""
+        pid = pid or self.pid(name)
+        for _ in range(3000):
             if not self.alive(pid):
-                return True
+                return
             time.sleep(0.02)
-        return False
+        self.fail(f"{name}, process {pid}, was to end and still runs")
+
+    def test_a_program_that_takes_seconds_to_be_gone_is_waited_for_and_one_that_stays_is_named(self):
+        """As on a crowded machine (issue 2380). No clock runs for it: what `ends` sleeps only adds up."""
+        slept = []
+
+        def sleep(seconds, gone_after):
+            slept.append(seconds)
+            if sum(slept) > gone_after:
+                app.kill()
+                app.wait()
+
+        for gone_after in (5, 600):
+            app = subprocess.Popen(["bash", "-c", 'read -r _ <>"$0"', str(self.fake / "never")])
+            self.addCleanup(lambda app=app: (app.kill(), app.wait()))
+            slept.clear()
+            with mock.patch.object(time, "sleep", lambda seconds, after=gone_after: sleep(seconds, after)):
+                if gone_after == 5:
+                    self.ends("made-up", app.pid)
+                    continue
+                with self.assertRaisesRegex(self.failureException, f"made-up, process {app.pid}, was to end and still runs"):
+                    self.ends("made-up", app.pid)
+            self.assertGreater(sum(slept), 59.9)
 
     def test_up_installs_what_is_missing_and_starts_on_nothing(self):
         self.given("missing", "passt\nrunc\n")
@@ -260,7 +285,7 @@ class Stack(unittest.TestCase):
         self.assertNotIn("\n10\n", said)
         self.assertNotIn("the dashboard builds", said)
         self.assertIn("cargo build", last)
-        self.assertTrue(self.ends(self.pid("pnpm")))
+        self.ends("pnpm")
         self.assertNotIn("up.sh", self.asked())
         self.assertTrue((self.pg / "data").exists())
 
@@ -297,7 +322,7 @@ class Stack(unittest.TestCase):
     def test_a_stack_that_is_partly_up_is_not_wiped(self):
         self.run_it("up")
         os.kill(self.pid("agent"), signal.SIGKILL)
-        self.assertTrue(self.ends(self.pid("agent")))
+        self.ends("agent")
         _, last = self.run_it("up", code=2)
         self.assertIn("only partly up", last)
         self.assertTrue(self.alive(self.pid("control-plane")))
@@ -334,7 +359,7 @@ class Stack(unittest.TestCase):
         # Stopped by their name too, though the folder they came from is gone.
         shutil.rmtree(self.tree / "target/v0.1.11")
         self.run_it("down")
-        self.assertTrue(self.ends(self.pid("control-plane")))
+        self.ends("control-plane")
 
     def test_a_folder_that_lacks_a_program_is_refused_and_changes_nothing(self):
         self.run_it("up")
@@ -377,8 +402,8 @@ class Stack(unittest.TestCase):
         beside = self.beside()
         _, last = self.run_it("down")
         for name in ("control-plane", "agent", "router", "github"):
-            self.assertTrue(self.ends(self.pid(name)), name)
-        self.assertEqual(app.wait(5), -signal.SIGTERM)
+            self.ends(name)
+        self.assertEqual(app.wait(60), -signal.SIGTERM)
         self.assertIsNone(shell.poll())
         self.assertTrue(self.alive(beside))
         shell.kill()
@@ -390,7 +415,7 @@ class Stack(unittest.TestCase):
         self.run_it("up")
         self.run_it("down", tree=self.checkout("change"))
         for name in ("control-plane", "agent", "router", "github"):
-            self.assertTrue(self.ends(self.pid(name)), name)
+            self.ends(name)
 
     def beside(self):
         """The agent of a second stack, started beside this one."""
@@ -407,12 +432,14 @@ class Stack(unittest.TestCase):
         kept = [self.pg / "data/kept", self.e2e / "git/kept"]
         for file in kept:
             file.touch()
-        key, before = (self.e2e / "secret-key").read_text(), [self.pid(n) for n in ("control-plane", "agent", "github")]
+        names = ("control-plane", "agent", "github")
+        key, before = (self.e2e / "secret-key").read_text(), [self.pid(name) for name in names]
         change = self.checkout("change")
         self.asked()
         _, last = self.run_it("up", "--keep-data", tree=change)
         self.assertIn(f"up.sh of {change}", self.asked())
-        self.assertTrue(all(self.ends(pid) for pid in before))
+        for name, pid in zip(names, before):
+            self.ends(name, pid)
         self.assertTrue(all(file.exists() for file in kept))
         self.assertEqual((self.e2e / "secret-key").read_text(), key)
         self.assertIn(f"source {change}/tools/e2e/env.sh", last)
@@ -454,7 +481,7 @@ class Stack(unittest.TestCase):
         said, last = self.run_it("up", code=1)
         self.assertIn("migration 0099 failed", said)
         self.assertIn("the control plane ended", last)
-        self.assertTrue(self.ends(self.pid("agent")))
+        self.ends("agent")
 
     def test_what_up_sh_refuses_is_the_reason_that_is_given(self):
         self.given("up-refuses", "Not started: 4702/tcp is held\n")
@@ -507,7 +534,7 @@ class Stack(unittest.TestCase):
         said, last = self.run_it("up", code=1)
         self.assertIn("agent began", said)
         self.assertIn("the agent did not come online within 4 seconds", last)
-        self.assertTrue(self.ends(self.pid("control-plane")))
+        self.ends("control-plane")
 
     def test_an_agent_is_online_though_date_prints_7_milliseconds_as_700(self):
         # Ubuntu 26.04's does: a time that is still to come, now and then. Here it always is.
@@ -522,24 +549,28 @@ class Stack(unittest.TestCase):
         self.assertIn("control-plane began", said)
         self.assertIn("the control plane did not answer within 3 seconds", last)
         for name in ("control-plane", "github", "curl"):
-            self.assertTrue(self.ends(self.pid(name)), name)
+            self.ends(name)
         # up.sh was stopped too: left alone, it goes on to start the agent once the control plane is gone.
         self.assertFalse((self.fake / "agent-pid").exists())
         self.run_it("down")
 
     def test_stopped_from_outside_while_the_programs_start_it_leaves_none_of_them(self):
+        # Its own limit, which stops them too, is far off: within the minute below only being stopped can end it.
+        self.env["WEFT_STACK_WAIT"] = "600"
         self.given("hangs")
         ran = subprocess.Popen(["bash", self.script, "up"], cwd=self.tree, env=self.env, start_new_session=True,
                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.addCleanup(lambda: (ran.kill(), ran.wait()))
-        for _ in range(1000):
+        for _ in range(3000):
             if (self.fake / "curl-pid").exists():
                 break
             time.sleep(0.02)
+        else:
+            self.fail("the control plane was not asked whether it answers: no curl began")
         ran.terminate()
-        self.assertEqual(ran.wait(10), 1)
+        self.assertEqual(ran.wait(60), 1)
         for name in ("control-plane", "github", "curl"):
-            self.assertTrue(self.ends(self.pid(name)), name)
+            self.ends(name)
 
     def test_a_stand_in_stopped_as_it_writes_its_process_id_leaves_none_rather_than_an_empty_one(self):
         """The scenario above goes on once `curl-pid` is there, and read it empty (issue 1506). With `ulimit -f 0` a file

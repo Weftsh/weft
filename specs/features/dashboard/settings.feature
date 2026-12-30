@@ -249,6 +249,14 @@ Feature: The dashboard: a project's settings
     Then the line "Memory" says "Production 512 MB, previews 256 MB"
     And the line "Memory" says "srv_browser's agent is from before memory settings. Update it, then deploy."
 
+  Scenario: Where production and previews are each on a server whose agent is from before memory settings, each server has a line of its own
+    Given the team has a project "small-both" from "acme/small"
+    And production of "small-both" is on "srv_home" and its previews on "srv_browser", whose agents are both from before memory settings
+    When I open the settings of "small-both" signed in as "octocat"
+    Then under the memory line it says these, each on a line of its own, at desktop and phone widths:
+      | srv_home's agent is from before memory settings. Update it, then deploy. |
+      | srv_browser's agent is from before memory settings. Update it, then deploy. |
+
   Scenario: A member rotates production's key after typing the project's name, and production is deployed again
     Given the team has a project "keyed" from "acme/keyed"
     And "keyed" has two ready deployments of "main"

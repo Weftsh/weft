@@ -352,7 +352,7 @@ async fn a_database_that_does_not_say_what_production_serves_fails_the_claim_and
 async fn claim_logged(app: &axum::Router, key: &str) -> (Value, Vec<String>) {
     let (subscriber, _events, switch) = subscriber();
     let kept = switch.on(tracing::Level::WARN).unwrap();
-    let here = tracing::subscriber::set_default(subscriber);
+    let here = weft_testkit::heard_while_kept(subscriber);
     let deliveries = claim(app, "srv_1", key).await;
     // The last holds on the lines: `send_on` ends once they are sent.
     drop((here, switch));

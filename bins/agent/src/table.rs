@@ -186,6 +186,8 @@ impl Agent {
     /// which table the apps were gone over with, so a newer one is its answer.
     pub(crate) fn go_over_what_moved(&self) -> Result<(), ApiError> {
         let moved = {
+            // A table on disk is never taken for the one before it (`specs/tla/TableTag.tla`).
+            let _writing = self.table.write();
             let seen = self.table.seen();
             seen.gone_over != seen.tag
         };

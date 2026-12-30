@@ -192,7 +192,8 @@ fn says_when_nothing_answers_at_the_address() {
 fn gives_up_on_a_server_that_never_finishes_the_sign_in() {
     run(async {
         let (shell, server) = make().await;
-        let shell = SshShell { connect_limit: Duration::from_millis(400), ..shell };
+        // For the sign-in alone, which never ends: how long the stand-in takes to answer at all is the machine's to say.
+        let shell = SshShell { sign_in_limit: Duration::from_millis(400), ..shell };
         let remote =
             Remote { target: &server.target, credential: Credential::Password(STALLS), host_key: None };
         let asked = shell.run(&remote, "echo hello", b"", Duration::from_secs(600));

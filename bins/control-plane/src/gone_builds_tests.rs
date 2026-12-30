@@ -154,7 +154,7 @@ async fn a_team_with_more_than_a_pass_takes_holds_up_no_other() {
 async fn said(state: &State) -> Vec<String> {
     let (subscriber, _events, switch) = subscriber();
     let kept = switch.on(Level::WARN).unwrap();
-    let here = tracing::subscriber::set_default(subscriber);
+    let here = weft_testkit::heard_while_kept(subscriber);
     look(state).await;
     // The last holds on the lines: `send_on` ends once they are sent.
     drop((here, switch));

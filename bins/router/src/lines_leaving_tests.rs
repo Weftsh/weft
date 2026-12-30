@@ -7,7 +7,7 @@ use crate::lines::subscriber;
 fn hands_over(data: &TempDir, code: impl FnOnce()) -> LinesLeaving {
     let lines = LinesLeaving::default();
     lines.go_to(data.path().join("lines.sock"));
-    tracing::subscriber::with_default(subscriber(lines.clone()), code);
+    weft_testkit::heard_by(subscriber(lines.clone()), code);
     lines
 }
 
@@ -86,7 +86,7 @@ fn a_line_that_finds_no_room_or_nobody_or_is_too_long_is_dropped_at_once_and_tol
     let held = waits_in(&socket).len();
     assert!((1..2_000).contains(&held), "{held} lines found room");
     drop(socket);
-    tracing::subscriber::with_default(subscriber(lines.clone()), || tracing::info!("to nobody"));
+    weft_testkit::heard_by(subscriber(lines.clone()), || tracing::info!("to nobody"));
     let why = format!(
         "{}: the agent had not read those before them; 1: no agent took them; 2: they were longer than 16 KB",
         2_000 - held
@@ -101,10 +101,10 @@ fn what_was_dropped_is_told_of_once_a_minute_and_that_is_not_handed_over() {
     let socket = agent(&data);
     let too_long = || tracing::warn!(error = "x".repeat(LARGEST_LINE), "too long");
     let lines = hands_over(&data, too_long);
-    tracing::subscriber::with_default(subscriber(lines.clone()), || lines.tell());
+    weft_testkit::heard_by(subscriber(lines.clone()), || lines.tell());
     assert_eq!(waits_in(&socket), [""; 0]);
 
-    tracing::subscriber::with_default(subscriber(lines.clone()), too_long);
+    weft_testkit::heard_by(subscriber(lines.clone()), too_long);
     let telling = async {
         tokio::time::pause();
         let began = tokio::time::Instant::now();

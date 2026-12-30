@@ -184,9 +184,12 @@ class Up(unittest.TestCase):
         script = self.tmp / "weft/tools/e2e/up.sh"
         up = subprocess.run(["bash", script], env=env, capture_output=True, text=True, timeout=60)
         # What it starts last is in the background, and may write itself down only after up.sh has ended.
-        end = time.monotonic() + (30 if up.returncode == 0 else 0)
+        end = time.monotonic() + (60 if up.returncode == 0 else 0)
         while time.monotonic() < end and "target/debug/weft-control-plane" not in self.ran.read_text():
             time.sleep(0.02)
+        if up.returncode == 0:
+            began = "up.sh ended well, and its control plane never began"
+            self.assertIn("target/debug/weft-control-plane", self.ran.read_text(), began)
         return up, self.ran.read_text() if self.ran.exists() else ""
 
     def test_a_delay_that_is_none_is_refused_before_anything_starts(self):

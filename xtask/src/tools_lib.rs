@@ -4,7 +4,8 @@
 //! bash takes apart, and no `*.py` under `tools/` may use what Python 3.10 brought (decision 1570). No script under
 //! `tools/` but one may ask bash for whichever job ends next, and none may take a process for ended because its command
 //! line reads empty, or start a program for each process to learn its folder, and one that writes to a repository may not
-//! reach its caller's (`tools_lib_git.rs`). A shell test gives a program a minute to write a file (`tools_lib_waits.rs`).
+//! reach its caller's (`tools_lib_git.rs`). A shell test gives a program a minute to write a file (`tools_lib_waits.rs`), and
+//! a Python test gives one a minute for whatever it waits for (`tools_lib_python_waits.rs`).
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
@@ -18,6 +19,9 @@ use crate::scan::strip_hash_comments;
 
 #[path = "tools_lib_git.rs"]
 mod git;
+
+#[path = "tools_lib_python_waits.rs"]
+mod python_waits;
 
 #[path = "tools_lib_waits.rs"]
 mod waits;
@@ -66,11 +70,13 @@ pub(crate) fn left_out_on_a_mac(test: &str, why: &str) -> bool {
 }
 
 /// What is wrong with the scripts in `DIRS`: syntax errors, or a failing test. And what `refused_lines` finds under
-/// `tools/`, and what Python under `tools/` uses that 3.9 lacks (`tools_python`).
+/// `tools/`, and what Python under `tools/` uses that 3.9 lacks (`tools_python`),
+/// and its tests' short waits (`python_waits`).
 pub(crate) fn shape(root: &Path) -> Vec<String> {
     let mut problems = bash_syntax(root);
     problems.extend(refused_lines(root, &root.join("tools")));
     problems.extend(crate::tools_python::shape(root));
+    problems.extend(python_waits::shape(root));
     problems.extend(run_tests(root, &PACE, &|line| println!("  {line}")));
     problems
 }

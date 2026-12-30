@@ -22,13 +22,14 @@ const CONNECT_LIMIT: Duration = Duration::from_secs(20);
 #[derive(Debug, Clone, Copy)]
 pub struct SshShell {
     allowed: Option<fn(IpAddr) -> bool>,
-    /// `CONNECT_LIMIT`, or less in a test.
     connect_limit: Duration,
+    /// `CONNECT_LIMIT` too, or less in a test: of its own, so that reaching the server is not held to the test's.
+    sign_in_limit: Duration,
 }
 
 impl Default for SshShell {
     fn default() -> Self {
-        Self { allowed: None, connect_limit: CONNECT_LIMIT }
+        Self { allowed: None, connect_limit: CONNECT_LIMIT, sign_in_limit: CONNECT_LIMIT }
     }
 }
 
@@ -177,7 +178,7 @@ async fn addresses(
 async fn connect(
     remote: &Remote<'_>,
     limit: Duration,
-    SshShell { allowed, connect_limit }: SshShell,
+    SshShell { allowed, connect_limit, .. }: SshShell,
 ) -> Result<(Handle<Trust>, String), RemoteError> {
     let target = remote.target;
     let seen = Arc::new(Mutex::new(None));
@@ -239,8 +240,8 @@ impl RemoteShell for SshShell {
         let (mut session, host_key) = connect(remote, limit, *self).await?;
         // The server decides how long the sign-in takes, and may say something all the while, so it is held to a limit
         // of its own: a quiet connection's would never come.
-        tokio::time::timeout(self.connect_limit, sign_in(&mut session, remote)).await.map_err(|_| {
-            let (target, within) = (remote.target, self.connect_limit.as_secs());
+        tokio::time::timeout(self.sign_in_limit, sign_in(&mut session, remote)).await.map_err(|_| {
+            let (target, within) = (remote.target, self.sign_in_limit.as_secs());
             RemoteError::Unreachable(format!(
                 "{}:{} did not finish the sign-in within {within} seconds",
                 target.host, target.port

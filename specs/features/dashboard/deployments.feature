@@ -459,6 +459,15 @@ Feature: The dashboard: a project's deployments
     And axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
 
+  Scenario: Where production's two servers have yet to build it and say different things, each is told of on a line of its own
+    Given the team has a project "unlike" from "acme/unlike"
+    And "unlike" has two ready deployments of "main"
+    And production of "unlike" runs on "srv_home", which could not build the newest for "no space left on device", and the test server, which has yet to, and both serve the one before
+    When I open the project "unlike" signed in as "octocat"
+    Then the newest deployment's row says these of production's servers, each on a line of its own, at desktop and phone widths:
+      | Not built on srv_browser yet. Until it is, srv_browser's visitors get main@aaaaaaa. |
+      | srv_home could not build it, and tries again. Until it can, srv_home's visitors get main@aaaaaaa. Why: no space left on device |
+
   Scenario: A deployment says what of its configuration Weft read but does not do, folded under a count
     Given the team has a project "warned" from "acme/warned"
     And a server built "warned", warning "regions: Weft runs every app on the team's own servers"
