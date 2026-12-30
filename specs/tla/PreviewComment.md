@@ -6,11 +6,12 @@ The comment on a pull request that says how its preview stands (decisions 0032 a
 `bins/control-plane/src/pull_requests.rs`): a build and both smoke reports each telling of a change at once, in any
 control plane, reading the newest deployment, writing the comment for as long as GitHub takes, and looking again. With the
 newest it reads whether an earlier one answers for the branch, whose address the comment keeps when the newest push was
-skipped, and which a person may remove meanwhile
+skipped. Meanwhile a person may remove that one, or it starts to answer: nothing orders the jobs of two deployments, so
+an older build may end after a newer push was skipped
 
 ## What was checked
 
-**Yes**, every CI run that touches a spec: every state of `PreviewCommentMC` (25,970 of them), with liveness. Three
+**Yes**, every CI run that touches a spec: every state of `PreviewCommentMC` (32,796 of them), with liveness. Three
 naive versions must break: each writes once, each writes twice at most, and each looks again at the newest alone
 
 ## What `PreviewComment` claims

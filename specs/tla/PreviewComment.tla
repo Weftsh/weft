@@ -11,9 +11,10 @@
 (*                                                                         *)
 (* Beside the newest deployment it reads, in the same look, whether an     *)
 (* earlier one answers for the branch: a push that was skipped leaves that *)
-(* one's address in the comment, or none. A person may remove the earlier  *)
-(* one alone, when they asked before the newest was there, and is a teller *)
-(* too.                                                                    *)
+(* one's address in the comment, or none. The earlier one changes alone    *)
+(* too, and who changes it is a teller: a person who asked before the      *)
+(* newest was there removes it, or its build, slower than the push that    *)
+(* was skipped after it, ends and it starts to answer.                     *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
@@ -48,11 +49,10 @@ Init ==
     /\ writes = [t \in Tellers |-> 0]
 
 \* The newest deployment changes and is told of (a report, a build, a push after which the one before it is the earlier
-\* one), the earlier one is removed, or all is told of as it is (a pull request pushed to).
+\* one), the earlier one is removed or starts to answer, or all is told of as it is (a pull request pushed to).
 Start(t) ==
     /\ at[t] = "none"
-    /\ kept' \in {kept, [kept EXCEPT !.earlier = FALSE]}
-                 \cup [newest: {kept.newest + 1}, earlier: BOOLEAN]
+    /\ kept' \in [newest: {kept.newest, kept.newest + 1}, earlier: BOOLEAN]
     /\ at' = [at EXCEPT ![t] = "reads"]
     /\ UNCHANGED <<comment, holds, writes>>
 

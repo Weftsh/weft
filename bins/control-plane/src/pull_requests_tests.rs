@@ -185,3 +185,44 @@ async fn a_preview_from_before_removed_while_its_comment_is_written_leaves_no_ad
     let on = pulls.comments(7);
     assert!(on.len() == 1 && !on[0].contains("http"), "{on:?}");
 }
+
+/// `specs/tla/PreviewComment.tla`: a build is under way when a push after it is skipped on another server, and it ends while
+/// GitHub takes the comment that says there is no preview. The newest deployment is as it was, and nothing answered when
+/// that comment was made, so only a look that also sees an earlier one start to answer puts it right.
+#[tokio::test]
+async fn a_preview_from_before_that_is_ready_while_its_comment_is_written_is_named() {
+    let repo = RepoRef::parse("acme/shop").unwrap();
+    let pulls = Arc::new(FakePullRequests::default());
+    pulls.open(&repo, 7, "feature/login");
+    let (asked, written, first) = (Arc::default(), Arc::default(), Arc::new(Semaphore::new(0)));
+    let state = state().with_pull_requests(SlowOnce {
+        unanswered: false,
+        pulls: Arc::clone(&pulls),
+        asked: Arc::clone(&asked),
+        written: Arc::clone(&written),
+        first: Arc::clone(&first),
+    });
+    let (asked, written) = (|| asked.load(Ordering::SeqCst), || written.load(Ordering::SeqCst));
+    let shop = shop_of(&state, TeamId::first().as_str()).await;
+    let slow = state.deployments().start(&shop, "feature/login", None).await.unwrap();
+    let skipped = state.deployments().start(&shop, "feature/login", None).await.unwrap();
+    let end = BuildEnd::Skipped("`true` exited 0".to_owned());
+    state.deployments().finish(&shop.id, &skipped.id, end, Vec::new(), None, None).await.unwrap();
+    let from_before = |on: &Vec<String>| {
+        on.iter()
+            .any(|comment| comment.contains("the preview is the one from before") && comment.contains("http"))
+    };
+
+    state.tell_pull_requests(&shop.id, "feature/login");
+    comes("the skipped push's comment is asked for", asked, |asked| *asked == 1).await;
+
+    state.deployments().finish(&shop.id, &slow.id, BuildEnd::Ready, Vec::new(), None, None).await.unwrap();
+    state.tell_pull_requests(&shop.id, "feature/login");
+    comes("the build's comment is written while the first waits", written, |written| *written == 1).await;
+    assert!(from_before(&pulls.comments(7)), "{:?}", pulls.comments(7));
+
+    first.add_permits(1);
+    comes("the skipped push's comment is written last", written, |written| *written > 1).await;
+    comes("the comment ends with the preview from before", || pulls.comments(7), from_before).await;
+    assert_eq!(pulls.comments(7).len(), 1);
+}
