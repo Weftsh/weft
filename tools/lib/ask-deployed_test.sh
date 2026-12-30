@@ -82,7 +82,8 @@ weft() {
     "--json projects get "*) printf '{"url": "http://%s.test"}\n' "$4" ;;
     "--json deployments list "*)
       head -1 "$R/reads"
-      [ "$(wc -l <"$R/reads")" = 1 ] || sed -i 1d "$R/reads" ;;
+      # A Mac's `wc` puts spaces before its number, and its `sed -i` wants a suffix.
+      [ "$(wc -l <"$R/reads")" -eq 1 ] || { sed 1d "$R/reads" >"$R/rest" && mv "$R/rest" "$R/reads"; } ;;
     *) fail "asked for: weft $*" ;;
   esac
 }
