@@ -74,9 +74,15 @@ exec docker-entrypoint.sh postgres "$@"
 /// `specs/tla/ServicePassword.tla`).
 ///
 /// It writes only where Postgres no longer keeps what it wrote itself, and reads that before its transaction ends: read
-/// later, a change of the app's could be taken for its own. A transaction the app left open holds the role's row, so a try
-/// waits for it only so long. It signs in to `postgres`, which is not the app's, as the superuser, for whom Postgres keeps
-/// connections free. Postgres logs a statement that fails, the password in it, unless it is told not to.
+/// later, a change of the app's could be taken for its own. It signs in to `postgres`, which is not the app's, as the
+/// superuser, for whom Postgres keeps connections free. Postgres logs a statement that fails, the password in it, unless it
+/// is told not to.
+///
+/// Before it writes it ends every session of `weft` that came over the network: all are told, then each is waited for.
+/// Postgres goes on with a statement whose client is gone, so an app that was unlinked could go on changing the password, or
+/// hold the role's row. A restore's sessions are on the container's own socket and go on, and a try waits for one that has
+/// the row only so long. The first try after a start ends none, as the apps have just come back and nothing says that one
+/// changed the password; `again` stands for what is kept once that try has failed.
 ///
 /// Postgres takes a child that ends with an error for a crash of its own and ends every session, so this ends with none,
 /// also where the shell cannot start a program and gives up.
@@ -91,8 +97,15 @@ SET log_min_error_statement = panic;
 SET statement_timeout = '10s';
 \getenv password POSTGRES_PASSWORD
 \getenv kept KEPT
-SELECT rolpassword IS DISTINCT FROM :'kept' AS changed FROM pg_authid WHERE rolname = 'weft' \gset
+SELECT rolpassword IS DISTINCT FROM :'kept' AS changed, :'kept' <> '' AS by_an_app
+    FROM pg_authid WHERE rolname = 'weft' \gset
 \if :changed
+\if :by_an_app
+SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+    WHERE usename = 'weft' AND client_addr IS NOT NULL \g /dev/null
+SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity
+    WHERE usename = 'weft' AND client_addr IS NOT NULL \g /dev/null
+\endif
 BEGIN;
 ALTER ROLE weft PASSWORD :'password';
 SELECT rolpassword FROM pg_authid WHERE rolname = 'weft';
@@ -104,7 +117,11 @@ until [ -e "$PGDATA/weft-first-start-done" ] && pg_isready --quiet --username=po
     sleep 1
 done
 while :; do
-    if now=$(set_back) && [ -n "$now" ]; then kept=$now; fi
+    if now=$(set_back); then
+        kept=${now:-$kept}
+    else
+        kept=${kept:-again}
+    fi
     sleep 30
 done
 "#;

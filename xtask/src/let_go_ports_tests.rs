@@ -18,6 +18,7 @@ fn refuses_a_bind_on_a_free_port_in_test_code() {
     for file in [
         "bins/agent/src/client_tests.rs",
         "crates/adapters/ssh/src/tests.rs",
+        "crates/adapters/postgres/src/tests_marketplace_password.rs",
         "crates/ports/tests/ports.rs",
         "crates/testkit/src/image_builder.rs",
         "crates/features/src/steps/pool.rs",
@@ -42,6 +43,10 @@ fn refuses_a_listener_dropped_in_the_expression_that_reads_its_address() {
         let line = 1 + gone.split("TcpListener").next().unwrap().matches('\n').count();
         assert_eq!(dropped_in("bins/agent/src/smoke_tests.rs", gone), [line], "{gone}");
     }
+    // As it stood there, a file of tests by the start of its name.
+    let port =
+        "let port = std::net::TcpListener::bind(\"127.0.0.1:0\").unwrap().local_addr().unwrap().port();";
+    assert_eq!(dropped_in("crates/adapters/postgres/src/tests_marketplace_password.rs", port), [1]);
     let lines = "let gone = TcpListener::bind(\"127.0.0.1:0\") // the kernel's; any\n    .unwrap()\n    .local_addr()\n    .unwrap();";
     assert_eq!(dropped_in("bins/agent/src/smoke_tests.rs", lines), [1], "over several lines");
 }

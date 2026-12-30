@@ -20,8 +20,14 @@ Postgres keeps another, or none.
   loop remembers what Postgres kept when it wrote, and compares. It reads that in the transaction that writes: read after
   it, a change the app made in between would be taken for its own, and stay. It forgets at a start, and so writes at each.
 - **Not a sign-in to see whether it works**: the app has other ways to refuse one (#2379), and could take every connection.
-- **A try waits 10 seconds at most** for a transaction the app left open, and the next look tries again. With the 30 between
-  two looks that is within a minute of the end of that transaction, which an unlink brings.
+- **Before it writes, it ends every session of `weft` that came over the network.** An unlink cuts the app's connection off,
+  and Postgres goes on with a statement whose client is gone: one that changed the password every two seconds, or held a
+  transaction open around a long `SELECT`, kept the others out for good. The other projects' sessions end too, as nothing
+  tells one project's from another's. They connect again, with the password that leads in by then, and a linked app could
+  end them already, as each role may end its own sessions.
+- **It ends none where it was not an app's change.** A restore signs in on the container's own socket and goes on. The first
+  try after a start ends none either: the apps have just come back. Where that one fails, the next one does.
+- **A try waits 10 seconds at most** for a transaction that has the role's row, and the next look, 30 seconds on, tries again.
 - **It never ends with an error.** Postgres is its parent, and takes a child that does for a crash of its own: it ends
   every session and repairs itself.
 - **It tells Postgres not to log the statement of an error**, which would put the password in the service's log.
@@ -33,7 +39,10 @@ Postgres.
 
 ## What this leaves
 
-- An app that is still linked can change the password again and again. Unlink it.
+- An app that is still linked can change the password again and again, and each time the others' sessions end. Unlink it.
+- An app may leave a trigger, or a function in an index, that changes the password when another project writes to that table
+  or Postgres reads it by itself. The service sets it back each time. Only taking it out of the database ends it, which any
+  linked project can, as all own it.
 - The other ways an app can leave its database shut to the others: #2379.
 - Where the shell cannot start one more program (no memory left, say), it gives up quietly, and the password is next set
   back at the next start. Killed from outside, it takes the sessions with it, as any process of Postgres does.

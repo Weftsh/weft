@@ -1,4 +1,4 @@
 ------------------------- MODULE ServicePasswordMC -------------------------
-(* One app that changes the password three times, two failures, two stops. *)
+(* One app that changes the password as often as it likes, two failures, two stops. *)
 EXTENDS ServicePassword
 =============================================================================
