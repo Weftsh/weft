@@ -237,28 +237,48 @@ async function saysWhatFor(page: Page, title: string, what: string): Promise<voi
   await drawnInDemo(page);
 }
 
+/** Opens all that `table` names, holds each to what it says, and gives what each asked the API for. The first is opened
+ * once more at the end, and only that time counts: the demo is always building something, so the page that led here reads
+ * again every few seconds, and what it asks until it is gone would count as the first one's. */
+async function askedByEach(page: Page, table: DataTable, open: (title: string) => Promise<void>) {
+  const show = async ([title, what]: [string, string]) => {
+    await open(title);
+    await saysWhatFor(page, title, what);
+  };
+  const [first, ...others] = table.raw() as [[string, string], ...[string, string][]];
+  await show(first);
+  let asked = new Set<string>();
+  page.on("request", (request) => request.url().includes("/v1/") && asked.add(new URL(request.url()).pathname));
+  const each: { title: string; asked: string[] }[] = [];
+  for (const one of [...others, first]) {
+    asked = new Set();
+    await show(one);
+    each.push({ title: one[0], asked: [...asked] });
+  }
+  return each;
+}
+
 Then("each page the demo leaves out says what it is for:", async ({ page }, pages: DataTable) => {
-  const asked: string[] = [];
-  page.on("request", (request) => request.url().includes("/v1/") && asked.push(new URL(request.url()).pathname));
-  for (const [title, what] of pages.raw() as [string, string][]) {
-    asked.length = 0;
+  const each = await askedByEach(page, pages, async (title) => {
     // Networks is reached from Projects alone. Opened by its address, it is a page just loaded.
     if (title === "Networks") await page.goto(NETWORKS_HREF);
     else await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: title }).click();
-    await saysWhatFor(page, title, what);
-    expect([...new Set(asked)], `what ${title} asks`).toEqual(["/v1/me"]);
-  }
+  });
+  for (const { title, asked } of each) expect(asked, `what ${title} asks`).toEqual(["/v1/me"]);
 });
 
 Then("each tab the demo leaves out says what it is for:", async ({ page }, tabs: DataTable) => {
-  const asked: string[] = [];
-  page.on("request", (request) => request.url().includes("/v1/") && asked.push(new URL(request.url()).pathname));
-  for (const [title, what] of tabs.raw() as [string, string][]) {
-    await main(page).getByRole("link", { name: title, exact: true }).click();
-    await saysWhatFor(page, title, what);
-  }
+  const each = await askedByEach(page, tabs, (title) =>
+    main(page).getByRole("link", { name: title, exact: true }).click(),
+  );
   // What the page around the tab reads, and nothing of the tab's.
-  expect(asked.filter((path) => !/^\/v1\/(me|projects\/[^/]+(\/(uptime|jobs))?)$/.test(path))).toEqual([]);
+  const around = /^\/v1\/(me|projects\/[^/]+(\/(uptime|jobs))?)$/;
+  for (const { title, asked } of each) {
+    expect(
+      asked.filter((path) => !around.test(path)),
+      `what ${title} asks`,
+    ).toEqual([]);
+  }
 });
 
 Then("the demo refused nothing", async ({ context }) => {
