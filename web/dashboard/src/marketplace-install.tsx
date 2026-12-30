@@ -47,7 +47,7 @@ export function InstallForm({
         placeholder="shop-db"
         submitLabel="Install it"
         pendingLabel="Installing…"
-        confirm={installing(app)}
+        data-agent-confirm={installing(app)}
         done={done}
         create={async (name, form) => {
           const server = only?.id ?? (String(form.get("server") ?? "") || undefined);

@@ -13,7 +13,7 @@ export function NameCreateForm({
   placeholder,
   submitLabel,
   pendingLabel,
-  confirm,
+  "data-agent-confirm": confirm,
   create,
   done,
   children,
@@ -22,8 +22,8 @@ export function NameCreateForm({
   placeholder: string;
   submitLabel: string;
   pendingLabel: string;
-  /** What it does that needs a person, for a browser agent (`data-agent-confirm`). */
-  confirm?: string;
+  /** What its button does that needs a person, for a browser agent. */
+  "data-agent-confirm"?: string;
   /** `form` has what `children` hold too. */
   create: (name: string, form: FormData) => Promise<string>;
   done: (message: string) => void;
