@@ -8,7 +8,7 @@ use super::*;
 const CHECKOUT: &str = "/v1/checkout/sessions";
 
 fn at(stripe: &Closing) -> Api {
-    Api::at(&stripe.url, "the-operators-key", "price_plan")
+    Api::at(&stripe.url, "the-operators-key", "price_plan", &Trust::default())
 }
 
 #[test]

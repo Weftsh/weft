@@ -23,6 +23,7 @@ use weft_folders::Folder;
 
 use crate::Agent;
 use crate::builds_here::remove_build;
+use crate::disk::{is_the_apps_doing, unless_gone, walk};
 
 /// How long a build no routing table here names is kept at least: one just made is reported before any table names it.
 const KEPT_AT_LEAST: Duration = Duration::from_secs(60 * 60);
@@ -173,7 +174,7 @@ impl Agent {
                     keep_reserve(data);
                 }
                 if before.at.is_none_or(|at| at.elapsed() >= NEAR_EVERY)
-                    && let Some(now) = self.measured()
+                    && let Some(now) = self.measured(&before)
                 {
                     *before = now;
                 }
@@ -195,7 +196,7 @@ impl Agent {
             return;
         }
         // Not told what runs, it judges nobody, and the next look judges by what the last measure found.
-        let Some(now) = self.measured() else { return };
+        let Some(now) = self.measured(&before) else { return };
         self.stop_who_grew(&before, &now, what, &refusal);
         *before = Measured { waited: before.waited, ..now };
     }
@@ -229,8 +230,10 @@ impl Agent {
     }
 
     /// What each app running here has written in its folder, what its output takes of the disk, and the same of each
-    /// service, measured now; `None` when the runtime cannot tell what runs.
-    fn measured(&self) -> Option<Measured> {
+    /// service, measured now; `None` when the runtime cannot tell what runs. One that cannot be measured keeps what it had
+    /// in `before`, its last good look, and is left out where it had none: no growth now, and what it wrote meanwhile
+    /// counts at the next look that works.
+    fn measured(&self, before: &Measured) -> Option<Measured> {
         let builds = self.config.data_dir.join("builds");
         let written = self
             .apps
@@ -238,12 +241,21 @@ impl Agent {
             .into_iter()
             .filter_map(|(key, outputs)| {
                 let (project, revision) = key.split_once('/')?;
-                let mut written = written(&builds.join(project), revision)?;
-                outputs.into_iter().for_each(|bytes| written.count(bytes));
+                let folder = written(&builds.join(project), revision).inspect_err(|error| {
+                    tracing::warn!(project, revision, %error, "cannot tell what an app wrote in its folder");
+                });
+                let written = match (folder, outputs) {
+                    (Ok(folder), Some(outputs)) => {
+                        let mut written = folder?;
+                        outputs.into_iter().for_each(|bytes| written.count(bytes));
+                        written
+                    }
+                    _ => *before.written.get(&key)?,
+                };
                 Some((key, written))
             })
             .collect();
-        let services = self.services_written()?;
+        let services = self.services_written(&before.services)?;
         Some(Measured { at: Some(Instant::now()), written, services, waited: 0 })
     }
 
@@ -325,15 +337,21 @@ fn keep_reserve(data_dir: &Path) {
 }
 
 /// What the app built in `<builds>/<revision>` wrote in its folder since its build was kept there (its
-/// `<revision>.deploy.json`): every file changed since, no folder left out. None when it has no build here.
-fn written(builds: &Path, revision: &str) -> Option<Written> {
+/// `<revision>.deploy.json`): every file changed since, no folder left out. None when it has no build here. An error where
+/// the system could not look at all of it: what it did not see would read as growth at the next look. Where the app itself
+/// kept it from looking, what was counted stands, or an app could take itself out of the floor.
+fn written(builds: &Path, revision: &str) -> std::io::Result<Option<Written>> {
     let kept = builds.join(format!("{revision}.deploy.json"));
-    let since = std::fs::metadata(kept).and_then(|file| file.modified()).ok()?;
+    let Some(since) = unless_gone(std::fs::metadata(kept).and_then(|file| file.modified()))? else {
+        return Ok(None);
+    };
     let mut written = Written::default();
-    if let Ok(build) = Folder::open(&builds.join(revision)) {
-        drop(crate::disk::walk(&build, since, MOST_ENTRIES, |_| true, |_, bytes| written.count(bytes)));
+    let looked = Folder::open(&builds.join(revision))
+        .and_then(|build| walk(&build, since, MOST_ENTRIES, |_| true, |_, bytes| written.count(bytes)));
+    match looked {
+        Err(error) if !is_the_apps_doing(&error) => Err(error),
+        _ => Ok(Some(written)),
     }
-    Some(written)
 }
 
 #[cfg(test)]

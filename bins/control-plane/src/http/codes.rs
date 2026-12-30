@@ -19,10 +19,11 @@ pub(super) struct Codes {
     used: fn() -> IdempotencyScope,
 }
 
-/// Its second kind says what the client was let do (decision 0241). A control plane from before there was anything to say
-/// would read past it and hand out a token that does everything, so a code of this kind opens as none of its own.
+/// Its second kind said what the client was let do (decision 0241): a control plane from before there was anything to say
+/// would read past it and hand out a token that does everything. Its third says whom it is for, a person or the demo. So a
+/// code of one release never opens at another that knows less of it, nor the other way round: its client signs in again.
 pub(super) const MCP: Codes =
-    Codes { context: "mcp-authorization-code v2", used: IdempotencyScope::used_codes };
+    Codes { context: "mcp-authorization-code v3", used: IdempotencyScope::used_codes };
 pub(super) const CLI: Codes = Codes { context: "cli-sign-in-code", used: IdempotencyScope::used_cli_codes };
 /// What a person's yes to an MCP client's question is good for once (decision 0238).
 pub(super) const CONFIRMS: Codes = Codes { context: "mcp-yes", used: IdempotencyScope::used_confirms };

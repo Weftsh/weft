@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { MarketplaceBackup, MarketplaceService } from "@weft/sdk";
+import type { MarketplaceBackup, MarketplaceCatalogItem, MarketplaceService, Server } from "@weft/sdk";
 
 import {
   afterRewiring,
@@ -9,8 +9,11 @@ import {
   backedUpWhen,
   deleting,
   restoring,
+  runsServices,
   standing,
+  takes,
   unlinking,
+  untilStarted,
 } from "./marketplace-words.ts";
 
 const service = (more: Partial<MarketplaceService> = {}): MarketplaceService => ({
@@ -42,10 +45,40 @@ const backup = (serviceName: string): MarketplaceBackup => ({
 test("says where a service stands, and why when it failed", () => {
   assert.equal(standing(service()), "Running");
   assert.equal(standing(service({ status: "failed", detail: "no such object" })), "Failed: no such object");
+  assert.equal(standing(service({ status: "stopped", detail: "its disk is full" })), "Stopped: its disk is full");
+  const starting = (detail: string) => standing(service({ status: "provisioning", detail }));
+  assert.equal(starting("fetching its image"), "Starting: fetching its image");
+  assert.equal(starting("starting"), "Starting");
+  assert.equal(starting("starting: its disk is full"), "Starting: its disk is full");
+});
+
+test("says of a service whose server is offline how it was, and since when nothing is known", () => {
+  const offline = { server: "srv_1", server_silent_since: 0 };
+  const since = "Its server, srv_1, is offline: nothing is known of it since 5 minutes ago.";
+  assert.equal(standing(service(offline), 300_000), `Running. ${since}`);
+  const failed = service({ ...offline, status: "failed", detail: "no such object." });
+  assert.equal(standing(failed, 300_000), `Failed: no such object. ${since}`);
+});
+
+test("reads the services again while one starts, and not once each runs or has failed", () => {
+  assert.equal(untilStarted([service(), service({ status: "provisioning" })]), 3000);
+  assert.equal(untilStarted([service(), service({ status: "failed" })]), undefined);
+  assert.equal(untilStarted(undefined), undefined);
+});
+
+test("says what an app takes, and offers it the servers that are online and run services", () => {
+  const app = { memory_mb: 512 } as MarketplaceCatalogItem;
+  assert.equal(takes(app), "Runs on your own server and takes 512 MB of its memory.");
+  assert.equal(takes({} as MarketplaceCatalogItem), "Runs on your own server.");
+  const server = (status: string, runs?: boolean) => ({ status, runs_services: runs }) as Server;
+  assert.equal(runsServices(server("online", true)), true);
+  for (const not of [server("online"), server("offline", true), server("draining", true)]) {
+    assert.equal(runsServices(not), false, `${not.status}, ${not.runs_services}`);
+  }
 });
 
 test("says where a service is backed up and when, and that nothing is once the team's bucket changed", () => {
-  assert.equal(backedUpTo(service({ has_backup_config: false })), "None chosen, so nothing is backed up");
+  assert.equal(backedUpTo(service({ has_backup_config: false })), "Nothing is backed up yet");
   assert.equal(backedUpTo(service({ backup_bucket: "dumps" })), "dumps, a bucket you chose");
   const teams = service({ backup_bucket: "acme-weft", own_bucket: true, backup_schedule: "0 4 * * *" });
   assert.equal(backedUpTo(teams), "The team's bucket, acme-weft");

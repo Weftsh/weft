@@ -1,6 +1,8 @@
 //! The runtime each build and app runs on (decision 0090): provided by the server's toolchains as the build that made
 //! it recorded, and those no build kept here ran on removed once nothing has used them for 30 days.
 
+use std::fs::DirEntry;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -8,6 +10,7 @@ use weft_domain::{DeploySpec, Toolchain};
 use weft_ports::{Provided, Toolchains};
 
 use crate::Agent;
+use crate::kept_file::read_if_there;
 
 /// How long a toolchain no build kept here ran on stays once nothing uses it.
 pub(crate) const UNUSED_FOR: Duration = Duration::from_secs(30 * 86_400);
@@ -28,26 +31,49 @@ pub(crate) fn folders(
     }
 }
 
-/// The toolchains the builds kept under `builds` ran on, as each one's saved spec says.
-pub(crate) fn kept_builds(builds: &Path) -> Vec<Toolchain> {
-    let entries = |dir: &Path| std::fs::read_dir(dir).into_iter().flatten().filter_map(Result::ok);
-    let specs = entries(builds).flat_map(|project| entries(&project.path()).collect::<Vec<_>>());
-    specs
-        .filter(|file| file.file_name().to_string_lossy().ends_with(".deploy.json"))
-        .filter_map(|file| std::fs::read(file.path()).ok())
-        .filter_map(|json| serde_json::from_slice::<DeploySpec>(&json).ok())
-        .filter_map(|spec| spec.build.toolchain)
-        .collect()
+/// The toolchains the builds kept under `builds` ran on, as each one's saved spec says; or which file or folder of
+/// theirs cannot be read, and why.
+pub(crate) fn kept_builds(builds: &Path) -> std::io::Result<Vec<Toolchain>> {
+    let mut ran_on = Vec::new();
+    for project in entries(builds)? {
+        for file in entries(&project.path())? {
+            if !file.file_name().to_string_lossy().ends_with(".deploy.json") {
+                continue;
+            }
+            let held = read_if_there(&file.path()).map_err(|error| of(&file.path(), &error))?;
+            let spec = held.and_then(|json| serde_json::from_slice::<DeploySpec>(&json).ok());
+            ran_on.extend(spec.and_then(|spec| spec.build.toolchain));
+        }
+    }
+    Ok(ran_on)
+}
+
+/// What is in the folder `dir`: nothing where there is none.
+fn entries(dir: &Path) -> std::io::Result<Vec<DirEntry>> {
+    match std::fs::read_dir(dir).and_then(Iterator::collect) {
+        Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            Ok(Vec::new())
+        }
+        read => read.map_err(|error| of(dir, &error)),
+    }
+}
+
+/// `error`, saying that it is about `path`.
+fn of(path: &Path, error: &std::io::Error) -> std::io::Error {
+    std::io::Error::new(error.kind(), format!("{}: {error}", path.display()))
 }
 
 impl Agent {
-    /// Removes each toolchain no build kept here ran on that nothing has used for 30 days.
+    /// Removes each toolchain no build kept here ran on that nothing has used for 30 days: none while what one of
+    /// them ran on cannot be read.
     pub(crate) fn prune_toolchains(&self) {
         let Some(toolchains) = self.apps.toolchains() else {
             return;
         };
-        let keep = kept_builds(&self.config.data_dir.join("builds"));
-        match toolchains.prune(&keep, UNUSED_FOR) {
+        let pruned = kept_builds(&self.config.data_dir.join("builds"))
+            .map_err(|error| format!("cannot read which of them the builds here ran on: {error}"))
+            .and_then(|keep| toolchains.prune(&keep, UNUSED_FOR).map_err(|error| error.to_string()));
+        match pruned {
             Ok(removed) => {
                 for name in removed {
                     tracing::info!(
@@ -63,12 +89,16 @@ impl Agent {
 
 #[cfg(test)]
 mod tests {
-    use weft_adapter_fakes::MemoryToolchains;
+    use std::sync::Arc;
+
+    use weft_adapter_fakes::{ManualClock, MemoryToolchains, ScriptedRunner};
     use weft_domain::{ConfigKind, ImageConfig, ManagerTool, ManagerVersion, Version};
-    use weft_testkit::TempDir;
     use weft_testkit::toolchains::Published;
+    use weft_testkit::{TempDir, traced};
 
     use super::*;
+    use crate::claimed::tests::agent_of;
+    use crate::kept_file::tests::{there_and_unreadable, unreadable};
 
     fn ran_on(node: Version, pnpm: Option<Version>) -> DeploySpec {
         let mut spec = DeploySpec::empty(ConfigKind::Detected);
@@ -105,10 +135,47 @@ mod tests {
         write("rev_1.deploy.json", &ran_on(Version::new(20, 18, 1), None));
         write("rev_2.deploy.json", &DeploySpec::empty(ConfigKind::Detected));
         std::fs::write(shop.join("rev_3.deploy.json"), "not json").unwrap();
-        let kept = kept_builds(&data.path().join("builds"));
+        let kept = kept_builds(&data.path().join("builds")).unwrap();
         assert_eq!(
             kept,
             [Toolchain { node: Version::new(20, 18, 1), manager: None, bun: None, program: None }]
         );
+    }
+
+    /// Another build's may be the one it ran on: it was removed, and the app fetched it again or did not start.
+    #[test]
+    fn removes_no_toolchain_while_a_builds_settings_cannot_be_read() {
+        for cannot_be_read in [unreadable, there_and_unreadable] {
+            let data = TempDir::new("agent-toolchains-unread");
+            let shop = data.path().join("builds/prj_shop");
+            std::fs::create_dir_all(&shop).unwrap();
+            let kept = shop.join("rev_1.deploy.json");
+            let (used, unused) = (Version::new(20, 18, 1), Version::new(22, 11, 0));
+            let spec = serde_json::to_vec(&ran_on(used, None)).unwrap();
+            let clock = Arc::new(ManualClock::at(0));
+            let published = Published::usual();
+            let toolchains = MemoryToolchains::new("/t".into(), published.node, published.managers)
+                .with_clock(clock.clone());
+            for node in [used, unused] {
+                folders(Some(&toolchains), Some(&ran_on(node, None))).unwrap();
+            }
+            clock.advance(UNUSED_FOR);
+            let agent = agent_of(&data, "http://127.0.0.1:1", ScriptedRunner::default(), Arc::default())
+                .with_toolchains(toolchains);
+            cannot_be_read(&kept);
+
+            let ((), events) = traced(|| agent.prune_toolchains());
+
+            let [event] = events.as_slice() else { panic!("one line: {events:?}") };
+            let why = event.fields.get("error").cloned().unwrap_or_default();
+            assert!(why.contains(&*kept.to_string_lossy()) && why.contains("os error"), "{event:?}");
+            std::fs::remove_file(&kept).unwrap();
+            std::fs::write(&kept, &spec).unwrap();
+            let ((), events) = traced(|| agent.prune_toolchains());
+            let removed: Vec<_> = events.iter().filter_map(|event| event.fields.get("toolchain")).collect();
+            assert_eq!(removed, ["Node 22.11.0"], "the next look removes as before, and only then");
+            let left = agent.apps.toolchains().unwrap().prune(&[], Duration::ZERO).unwrap();
+            assert_eq!(left, ["Node 20.18.1"]);
+        }
     }
 }

@@ -1,14 +1,15 @@
 "use client";
 
-// The marketplace (decision 0214): the team's own services first, then the catalog, all of it Coming soon until a server
-// can run one. Weft is open-code / source-available under FSL-1.1-ALv2.
+// The marketplace (decision 0214): the team's own services first, each read again while it starts, then the catalog: what
+// can be installed, and what is Coming soon. Weft is open-code / source-available under FSL-1.1-ALv2.
 
 import { type MarketplaceCatalogItem, type MarketplaceService } from "@weft/sdk";
 import { Words } from "@weft/ui";
 
 import { later } from "./later.tsx";
 import { CatalogIndex } from "./marketplace-catalog.tsx";
-import { NotRead } from "./old-answer.tsx";
+import { untilStarted } from "./marketplace-words.ts";
+import { NotRead, Old, useUnanswered } from "./old-answer.tsx";
 import { Shell } from "./session.tsx";
 import { useOperation, type Read } from "./use-operation.ts";
 
@@ -16,7 +17,13 @@ const MarketplaceServiceCard = later(() =>
   import("./marketplace-service-card.tsx").then((m) => m.MarketplaceServiceCard),
 );
 
-function CatalogList({ read }: { read: Read<readonly MarketplaceCatalogItem[]> }) {
+function CatalogList({
+  read,
+  onInstalled,
+}: {
+  read: Read<readonly MarketplaceCatalogItem[]>;
+  onInstalled: () => void;
+}) {
   if (read.error) return <NotRead read={read} what="the catalog" />;
   if (!read.data) {
     return (
@@ -31,6 +38,7 @@ function CatalogList({ read }: { read: Read<readonly MarketplaceCatalogItem[]> }
         id="marketplace-available"
         title="Available"
         items={read.data.filter((item) => item.status === "available")}
+        onInstalled={onInstalled}
       />
       <CatalogIndex
         id="marketplace-coming"
@@ -43,24 +51,25 @@ function CatalogList({ read }: { read: Read<readonly MarketplaceCatalogItem[]> }
 }
 
 function ServiceList({ read, team }: { read: Read<readonly MarketplaceService[]>; team: readonly string[] }) {
-  if (read.error) return <NotRead read={read} what="the services" />;
-  if (!read.data) {
+  const going = useUnanswered(read);
+  const services = read.last?.data;
+  if (!services) {
+    if (read.error) return <NotRead read={read} what="the services" />;
     return (
       <p aria-busy="true" className="text-sm text-muted-foreground">
         Loading services…
       </p>
     );
   }
-  if (read.data.length === 0) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        <Words text="None yet. To use a database you already have, set `DATABASE_URL` in a project's Variables." />
-      </p>
-    );
-  }
   return (
     <div className="grid gap-4">
-      {read.data.map((service) => (
+      <Old of={going} what="This list is" reads="the services" />
+      {services.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          <Words text="None yet. To use a database you already have, set `DATABASE_URL` in a project's Variables." />
+        </p>
+      ) : null}
+      {services.map((service) => (
         <MarketplaceServiceCard key={service.id} service={service} team={team} onChanged={read.reload} />
       ))}
     </div>
@@ -69,7 +78,7 @@ function ServiceList({ read, team }: { read: Read<readonly MarketplaceService[]>
 
 function Marketplace() {
   const catalog = useOperation("marketplace.catalog", {});
-  const services = useOperation("marketplace.list", {});
+  const services = useOperation("marketplace.list", {}, untilStarted);
   const projects = useOperation("projects.list", {}, undefined, { drawn: false });
   const team = (projects.data ?? []).map((project) => project.name);
   return (
@@ -86,7 +95,7 @@ function Marketplace() {
         </h2>
         <ServiceList read={services} team={team} />
       </section>
-      <CatalogList read={catalog} />
+      <CatalogList read={catalog} onInstalled={services.reload} />
     </div>
   );
 }

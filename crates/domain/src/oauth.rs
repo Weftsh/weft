@@ -8,7 +8,7 @@ use crate::one_line::OneLine;
 use crate::time::Timestamp;
 
 pub use self::asked::ClientAsked;
-pub use self::code::{Allowed, IssuedCode};
+pub use self::code::{Allowed, IssuedCode, PersonsYes, Whom};
 pub use self::redirect::{LoopbackRedirect, Redirect, WEB_REDIRECTS, WebRedirect};
 
 #[path = "oauth_asked.rs"]

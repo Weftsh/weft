@@ -121,6 +121,7 @@ pub(super) async fn submit<S: Stores>(
             Caller::Agent { .. } => "agent",
             Caller::Reader { .. } => "reader",
             Caller::App(_) => "app",
+            Caller::Demo => "demo",
         };
         let team = state.analytics_id(&team);
         let properties = BTreeMap::from([

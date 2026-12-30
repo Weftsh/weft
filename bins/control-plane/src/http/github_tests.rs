@@ -50,6 +50,7 @@ async fn state() -> AppState<InMemory> {
         stripe: None,
         web_risk: None,
         preview_wildcard: true,
+        demo: false,
         abuse: Default::default(),
         github_urls: crate::config::GitHubUrls::github_com(),
     };
@@ -91,16 +92,19 @@ async fn state() -> AppState<InMemory> {
     let (ids, clock) = (SequentialIds::default(), ManualClock::at(1));
     let state = AppState::new(stores, ids, clock, TestSealer::default(), &config, &Trust::default())
         .with_github_webhook(TestMessageAuth::new(SECRET));
-    let shop = NewProject {
+    state.projects().create(&weft_domain::TeamId::first(), &shop()).await.unwrap();
+    state
+}
+
+fn shop() -> NewProject {
+    NewProject {
         name: "shop".to_owned(),
         repo: "acme/shop".to_owned(),
         root_directory: None,
         production_branch: None,
         dockerfile_path: None,
         node_version: None,
-    };
-    state.projects().create(&weft_domain::TeamId::first(), &shop).await.unwrap();
-    state
+    }
 }
 
 /// A commit as GitHub sends it: its full id.

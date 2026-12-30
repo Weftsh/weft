@@ -815,6 +815,23 @@ $   (as hy-nora)
 (browser) signed in as hy-nora at /
 -> ok       the Servers page shows each standing and says whose the server's security is, at 1280 and at 375
 
+== with SSH passwords on, a server says whether guessing is blocked, and weft servers diagnose by how many addresses
+the one with passwords on: attention: 0 security updates, SSH passwords on, guessing not blocked by Weft
+  {"security":0,"updates":3,"reboot":false,"upgrades":"active","passwords":true,"firewall":true}
+$ weft servers diagnose srv_<id>
+$   (as hy-nora)
+  (in short) Server Hygiene & Patch Status is attention: 0 security updates, SSH passwords on, guessing not blocked by Weft.
+  Weft is not blocking SSH guessing.
+  = 0
+the one with passwords on: attention: 0 security updates, SSH passwords on
+  {"security":0,"updates":3,"reboot":false,"upgrades":"active","passwords":true,"firewall":true}
+$ weft servers diagnose srv_<id>
+$   (as hy-nora)
+  (in short) Server Hygiene & Patch Status is attention: 0 security updates, SSH passwords on.
+  SSH guessing is blocked: 3 addresses when it last reported.
+  = 0
+-> ok       with SSH passwords on, a server says whether guessing is blocked, and weft servers diagnose by how many addresses
+
 == updated and restarted, the server that was behind is said to be ok
 the one that was behind: ok: 0 security updates
   {"security":0,"updates":3,"reboot":false,"upgrades":"active","passwords":false,"firewall":true}
@@ -849,3 +866,66 @@ $   (as hy-nora)
   Server Hygiene & Patch Status is attention: 0 security updates, disk <n>% full.
   = 0
 -> ok       a server whose disk fills is said to need attention before its agent acts at the floor, and weft servers diagnose says how full it is
+
+== on a nearly full disk, an app that wrote nothing runs on after its server could not look at its folder once, and is stopped when it writes
+$ weft servers drain srv_<id>
+$   (as hy-nora)
+  srv_<id> is draining, and runs no apps.
+  = 0
+$ weft projects create hy-keeper --repo acme/hy-keeper
+$   (as hy-nora)
+  Created hy-keeper
+    repo    acme/hy-keeper
+    root    (the repository's root)
+    branch  main
+    url     https://hy-keeper-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    Memory: production 512 MB, previews 256 MB
+    build   (the repository's or its framework's)
+  = 0
+$ weft --json deploy hy-keeper
+$   (as hy-nora)
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "runs_as_production": true,
+   "url": "https://main--hy-keeper-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+-> ok       on a nearly full disk, an app that wrote nothing runs on after its server could not look at its folder once, and is stopped when it writes

@@ -12,6 +12,7 @@ use tracing::Level;
 use weft_adapter_fakes::{AccountRead, RecordingControlPlaneLog};
 use weft_adapter_posthog::PostHog;
 use weft_domain::TeamId;
+use weft_reach::Trust;
 
 use super::env_security_tests::{confirm_alert, mailing_shop};
 use super::router;
@@ -62,7 +63,7 @@ async fn shop(state: &State) -> Router {
 #[tokio::test]
 async fn a_5xx_is_an_exception_and_a_line_that_says_why_under_one_request_id() {
     let (host, received) = posthog_here();
-    let posthog = PostHog::new(&host, "phc_test");
+    let posthog = PostHog::new(&host, "phc_test", &Trust::default());
     let state = state().with_analytics(posthog.clone());
     let kept = kept_of(Level::WARN, async {
         let app = shop(&state).await;
@@ -221,7 +222,10 @@ fn answers_as_fast_with_a_posthog_that_never_answers_or_refuses_as_with_none() {
             let (subscriber, _events, switch) = subscriber();
             let _here = weft_testkit::heard_while_kept(subscriber);
             let sending = host.as_ref().map(|host| {
-                tokio::spawn(send_on(switch.on(Level::WARN).unwrap(), PostHog::new(host, "phc_test")))
+                tokio::spawn(send_on(
+                    switch.on(Level::WARN).unwrap(),
+                    PostHog::new(host, "phc_test", &Trust::default()),
+                ))
             });
             let state = state();
             let app = shop(&state).await;
