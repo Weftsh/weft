@@ -33,6 +33,7 @@ pub(super) const RUNTIME: RuntimeSpec = RuntimeSpec {
         ImageFile { path: "/etc/weft/start.sh", contents: START },
         ImageFile { path: "/docker-entrypoint-initdb.d/weft.sh", contents: FIRST_START },
         ImageFile { path: "/etc/weft/restore.sh", contents: RESTORE },
+        ImageFile { path: "/etc/weft/keep-password.sh", contents: KEEP_PASSWORD },
     ],
     limits: AppLimits { memory_mb: 512, cpu_millis: 1000, pids: 256 },
     dumps: Some(Dumps {
@@ -57,14 +58,55 @@ host all all all scram-sha-256
 ";
 
 /// The image runs the first start's file only where there is no `PG_VERSION` yet, so one stopped halfway would be served
-/// with no role `weft`. The mark is that file's last step.
+/// with no role `weft`. The mark is that file's last step. What keeps the password goes on beside Postgres, as its child.
 const START: &str = r#"# Starts Postgres, unless its first start did not finish. Written by Weft.
 set -e
 if [ -e "$PGDATA/PG_VERSION" ] && [ ! -e "$PGDATA/weft-first-start-done" ]; then
     echo "The first start of this database did not finish, so it is not served." >&2
     exit 1
 fi
+sh /etc/weft/keep-password.sh &
 exec docker-entrypoint.sh postgres "$@"
+"#;
+
+/// All linked projects sign in as `weft`, and Postgres lets a role change its own password or take it away. This sets it
+/// back to the one in `DATABASE_URL`, at each start and within a minute of a change (decision 2377,
+/// `specs/tla/ServicePassword.tla`).
+///
+/// It writes only where Postgres no longer keeps what it wrote itself, and reads that before its transaction ends: read
+/// later, a change of the app's could be taken for its own. A transaction the app left open holds the role's row, so a try
+/// waits for it only so long. It signs in to `postgres`, which is not the app's, as the superuser, for whom Postgres keeps
+/// connections free. Postgres logs a statement that fails, the password in it, unless it is told not to.
+///
+/// Postgres takes a child that ends with an error for a crash of its own and ends every session, so this ends with none,
+/// also where the shell cannot start a program and gives up.
+const KEEP_PASSWORD: &str = r#"# Sets the password of `weft` back when a linked app changed it. Written by Weft.
+trap 'exit 0' EXIT
+kept=
+# Prints what Postgres keeps of the password, where that had to be written.
+set_back() {
+    KEPT=$kept psql --username=postgres --dbname=postgres --no-psqlrc --quiet --tuples-only --no-align \
+        --set=ON_ERROR_STOP=1 <<'SQL'
+SET log_min_error_statement = panic;
+SET statement_timeout = '10s';
+\getenv password POSTGRES_PASSWORD
+\getenv kept KEPT
+SELECT rolpassword IS DISTINCT FROM :'kept' AS changed FROM pg_authid WHERE rolname = 'weft' \gset
+\if :changed
+BEGIN;
+ALTER ROLE weft PASSWORD :'password';
+SELECT rolpassword FROM pg_authid WHERE rolname = 'weft';
+COMMIT;
+\endif
+SQL
+}
+until [ -e "$PGDATA/weft-first-start-done" ] && pg_isready --quiet --username=postgres --dbname=postgres; do
+    sleep 1
+done
+while :; do
+    if now=$(set_back) && [ -n "$now" ]; then kept=$now; fi
+    sleep 30
+done
 "#;
 
 /// Read by the image's entrypoint while Postgres answers on the container's own socket alone. `weft_dump` has no password,
