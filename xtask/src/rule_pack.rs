@@ -81,7 +81,7 @@ pub(crate) fn check(root: &Path, mode: Mode) -> Result {
     past?;
     spellings?;
     attributes?;
-    let (tree, macros) = (tree?, macros?);
+    let (tree, (macros, opened)) = (tree?, macros?);
     if !tree.status.success() {
         print!("{}", String::from_utf8_lossy(&tree.stdout));
         eprint!("{}", String::from_utf8_lossy(&tree.stderr));
@@ -97,7 +97,7 @@ pub(crate) fn check(root: &Path, mode: Mode) -> Result {
     }
     for rule in stems(&root.join(RULES))? {
         let text = std::fs::read_to_string(root.join(RULES).join(format!("{rule}.yml")))?;
-        let mended = mended(&text, |whole, files| found(root, &program, whole, files))
+        let mended = mended(&text, |whole, files| found_in_either(root, &opened, &program, whole, files))
             .map_err(|error| format!("{RULES}/{rule}.yml: {error}"))?;
         if !mended.is_empty() {
             return Err(format!(
@@ -123,16 +123,17 @@ fn mended(rule: &str, found: impl Fn(&str, &[String]) -> Result<Vec<String>>) ->
 }
 
 /// `rule` without the entries of its `ignores` that stand under an issue, and those entries. A comment above one
-/// (`# #1390`) is of every entry up to the next comment above one, and a comment at the end of a line of the entries that
-/// begin on that line. Each is put as `""`, which leaves no file out, so that the rest stays as it is written.
-/// ast-grep takes `glob: <path>` for an entry too: under an issue that is refused, as no file could be named from it.
+/// (`# #1390`) is of every entry up to the next comment above one, but for a lone `#`, which says nothing; and a comment
+/// at the end of a line of the entries that begin on that line. Each is put as `""`, which leaves no file out, so that
+/// the rest stays as it is written. ast-grep takes `glob: <path>` for an entry too: under an issue that is refused, as no
+/// file could be named from it.
 fn without_listed(rule: &str) -> Result<(String, Vec<String>)> {
     let read = yaml::read(rule)?;
     let (mut whole, mut listed, mut from) = (String::new(), Vec::new(), 0);
     let ignores = read.at("ignores");
     let mut above = ignores.is_some_and(|list| list.above.iter().any(|words| names_an_issue(words)));
     for entry in ignores.and_then(Node::items).unwrap_or_default() {
-        if !entry.above.is_empty() {
+        if entry.above.iter().any(|words| !words.trim().is_empty()) {
             above = entry.above.iter().any(|words| names_an_issue(words));
         }
         let beside = entry.beside.as_deref().is_some_and(names_an_issue);
@@ -155,15 +156,15 @@ fn names_an_issue(words: &str) -> bool {
     words.split('#').skip(1).any(|after| after.starts_with(|first: char| first.is_ascii_digit()))
 }
 
-/// What the pack's rules find in what the macros of the Rust files are given.
-fn in_macros(root: &Path, program: &str) -> Result<Vec<String>> {
+/// What the pack's rules find in what the macros of the Rust files are given, and those files.
+fn in_macros(root: &Path, program: &str) -> Result<(Vec<String>, Opened)> {
     let opened = Opened::of(root, &scan::repo_files(root)?, PACK)?;
     let output = Command::new(program)
         .args(["scan", "--config", CONFIG, "--json=stream", "."])
         .current_dir(opened.path())
         .output()?;
     looked(program, &output)?;
-    opened.found(&String::from_utf8_lossy(&output.stdout))
+    Ok((opened.found(&String::from_utf8_lossy(&output.stdout))?, opened))
 }
 
 /// That a scan could look: 1 says that it found something of severity `error`, and anything above that it could not.
@@ -173,6 +174,21 @@ fn looked(program: &str, scan: &Output) -> Result {
     }
     eprint!("{}", String::from_utf8_lossy(&scan.stderr));
     Err(format!("`{program} scan` exited with {}", scan.status).into())
+}
+
+/// As `found`, in what the macros of those files are given too: a file whose only such line is an `assert!(..)` is not
+/// mended.
+fn found_in_either(
+    root: &Path,
+    opened: &Opened,
+    program: &str,
+    rule: &str,
+    files: &[String],
+) -> Result<Vec<String>> {
+    let mut either = found(root, program, rule, files)?;
+    let others: Vec<_> = files.iter().filter(|file| !either.contains(file)).cloned().collect();
+    either.extend(found(opened.path(), program, rule, &others)?);
+    Ok(either)
 }
 
 /// Those of `files` in which `rule`, a rule's whole text, finds something. One that is not there holds nothing.
