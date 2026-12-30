@@ -7,7 +7,7 @@ use weft_domain::marketplace::{
     MarketplaceService, RuntimeSpec, ServiceChange, VariableValue, WorkEnd, catalog_entry,
 };
 use weft_domain::{ServerId, ServiceId, ServiceWorkId, TeamId};
-use weft_ports::{Clock, GoneServices, MarketplaceStoreError, Sealer};
+use weft_ports::{Clock, Finished, GoneServices, MarketplaceStoreError, Sealer};
 
 use super::{Marketplace, MarketplaceError, WorkToRun, password_context};
 
@@ -139,7 +139,11 @@ where
                 && service.work.as_ref().is_some_and(|in_hand| in_hand.id == work)
                 && let Some(after) = self.work_ended(team, service.name.as_str(), &work, end).await?
             {
-                *service = after;
+                match after {
+                    Finished::There(after) => *service = *after,
+                    // What its server says of it besides is on nothing any more.
+                    Finished::Deleted { .. } => continue,
+                }
             }
             if let Some(SaidOfService::Stands(change)) = word.stands
                 && is_news(service, server, &change)

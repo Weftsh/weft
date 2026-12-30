@@ -21,6 +21,15 @@ pub struct ServiceWork {
     /// The backup it makes, or the one it restores.
     pub backup: BackupId,
     pub until: Timestamp,
+    /// The delete that waits for this backup. It is part of the work, so it is over with it.
+    pub last: Option<Deletion>,
+}
+
+/// What was said as a service was asked to be deleted once its last backup is complete.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Deletion {
+    /// Whether the projects it is linked to are deployed again then.
+    pub redeploy: bool,
 }
 
 /// What a service's server is to do on it.
@@ -28,7 +37,19 @@ pub struct ServiceWork {
 pub enum NewWork {
     /// Make this backup, its record kept from the moment it begins.
     Backup(Box<BackupRecord>),
+    /// The same, and the service goes in the step that keeps it as complete, and in no other.
+    LastBackup(Box<BackupRecord>, Deletion),
     Restore(BackupId),
+}
+
+impl NewWork {
+    /// The record of the backup it makes.
+    pub fn record(&self) -> Option<&BackupRecord> {
+        match self {
+            Self::Backup(record) | Self::LastBackup(record, _) => Some(record),
+            Self::Restore(_) => None,
+        }
+    }
 }
 
 /// How a server says a backup or a restore ended.
@@ -40,21 +61,50 @@ pub enum WorkEnd {
 }
 
 /// How a backup's record ends, with the work that made it.
-pub type RecordEnd = (BackupId, BackupState);
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordEnd {
+    pub backup: BackupId,
+    pub state: BackupState,
+    /// The delete that waited for it.
+    pub last: Option<Deletion>,
+}
 
+impl RecordEnd {
+    /// The delete it completes: whoever keeps this record removes the service in the same step.
+    pub fn deletes(&self) -> Option<Deletion> {
+        self.last.filter(|_| matches!(self.state, BackupState::Complete { .. }))
+    }
+}
+
+const GOES: &str = "deleted once this last backup is complete";
 const TOO_LONG: &str = "its server did not say it ended in the time it had";
 
 impl MarketplaceService {
     /// Begins a backup or a restore, or says where the service stands, which does not let it.
     pub fn begin(&mut self, id: ServiceWorkId, work: &NewWork, now: Timestamp) -> Result<(), ServiceStatus> {
-        let (event, backup) = match work {
-            NewWork::Backup(record) => (ServiceEvent::BackupBegan, &record.id),
-            NewWork::Restore(backup) => (ServiceEvent::RestoreBegan, backup),
+        let (event, backup, last) = match work {
+            NewWork::Backup(record) => (ServiceEvent::BackupBegan, &record.id, None),
+            NewWork::LastBackup(record, deletion) => (ServiceEvent::BackupBegan, &record.id, Some(*deletion)),
+            // It would end running and with no port, and failed again it would pass for one that never ran.
+            NewWork::Restore(_) if self.never_ran() => return Err(self.status),
+            NewWork::Restore(backup) => (ServiceEvent::RestoreBegan, backup, None),
         };
         self.status = self.status.after(event).ok_or(self.status)?;
-        self.work = Some(ServiceWork { id, backup: backup.clone(), until: now.plus(WORK_LASTS) });
-        self.detail = None;
+        self.work = Some(ServiceWork { id, backup: backup.clone(), until: now.plus(WORK_LASTS), last });
+        self.detail = last.map(|_| GOES.to_owned());
         Ok(())
+    }
+
+    /// Whether no app can ever have written to it: only a server that says it runs gives a service its port.
+    pub fn never_ran(&self) -> bool {
+        match self.status {
+            ServiceStatus::Provisioning => true,
+            ServiceStatus::Failed => self.port.is_none(),
+            ServiceStatus::Running
+            | ServiceStatus::BackingUp
+            | ServiceStatus::Restoring
+            | ServiceStatus::Stopped => false,
+        }
     }
 
     /// Ends the work `id` as its server says it ended, with how the record of the backup it made ends; `None`, and nothing
@@ -68,12 +118,13 @@ impl MarketplaceService {
             }
             WorkEnd::Restored => (ServiceEvent::RestoreEnded, None, None),
             WorkEnd::Failed(why) if backs_up => {
-                (ServiceEvent::BackupEnded, None, Some(BackupState::Failed { why, at: now }))
+                let stays = work.last.map(|_| format!("not deleted, as its last backup failed: {why}"));
+                (ServiceEvent::BackupEnded, stays, Some(BackupState::Failed { why, at: now }))
             }
             WorkEnd::Failed(why) => (ServiceEvent::RestoreFailed, Some(why), None),
         };
         let status = self.status.after(event)?;
-        let record = state.map(|state| (work.backup.clone(), state));
+        let record = state.map(|state| RecordEnd { backup: work.backup.clone(), state, last: work.last });
         (self.status, self.detail, self.work) = (status, detail, None);
         Some(record)
     }

@@ -9,7 +9,8 @@ use weft_domain::marketplace::{
 };
 use weft_domain::{EnvTarget, Project, ProjectId, TeamId, Timestamp};
 use weft_ports::{
-    Clock, EnvStore, Ids, MarketplaceStore, MoveStore, ProjectStore, Sealer, ServerStore, SpreadStore, Tokens,
+    Clock, Deletes, EnvStore, Ids, MarketplaceStore, MoveStore, ProjectStore, Sealer, ServerStore,
+    SpreadStore, Tokens,
 };
 
 use super::marketplace_wiring::link_to;
@@ -41,22 +42,10 @@ impl fmt::Display for Lost {
     }
 }
 
-/// Whether no app can ever have written to it: only a server that says it runs gives a service its port.
-fn never_ran(service: &MarketplaceService) -> bool {
-    match service.status {
-        ServiceStatus::Provisioning => true,
-        ServiceStatus::Failed => service.port.is_none(),
-        ServiceStatus::Running
-        | ServiceStatus::BackingUp
-        | ServiceStatus::Restoring
-        | ServiceStatus::Stopped => false,
-    }
-}
-
 /// Refuses a service that failed before it ever ran. A restore into one would leave it running and without a port, and
 /// failed again it would be taken for one that never ran.
 pub(super) fn did_not_fail_to_start(service: &MarketplaceService) -> Result<(), MarketplaceError> {
-    if service.status == ServiceStatus::Failed && never_ran(service) {
+    if service.status == ServiceStatus::Failed && service.never_ran() {
         return Err(MarketplaceError::NeverRan(service.name.clone()));
     }
     Ok(())
@@ -95,7 +84,9 @@ where
             }
             would
         } else {
-            let Some(taken) = self.services.delete(team, &service.name).await? else { return Ok(None) };
+            let Some(taken) = self.services.delete(team, &service.name, Deletes::Any).await? else {
+                return Ok(None);
+            };
             taken
         };
         let mut changed: BTreeMap<ProjectId, BTreeSet<EnvTarget>> = BTreeMap::new();
@@ -115,7 +106,7 @@ where
         service: &MarketplaceService,
         without_backup: bool,
     ) -> Result<Option<Lost>, MarketplaceError> {
-        if never_ran(service) {
+        if service.never_ran() {
             return Ok(None);
         }
         let why = if without_backup { None } else { self.no_last_backup(team, service).await? };

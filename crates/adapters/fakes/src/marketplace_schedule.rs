@@ -27,7 +27,7 @@ impl ScheduledBackups for MemoryMarketplace {
         let mut services = lock(&self.services);
         let Some(service) = services.get_mut(&(team.clone(), name.clone())) else { return Ok(None) };
         if let Some(ended) = service.settle(now) {
-            self.end_backup(&service.id, ended);
+            self.end_backup(&service.id, &ended);
         }
         let config = lock(&self.backup_configs).get(&service.id).cloned();
         let mut due = lock(&self.due);
