@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::PoisonError;
+use std::sync::{Mutex, PoisonError};
 
 use weft_application::{redact, secrets};
 use weft_contracts::{ACCESS_LOG_DIR, ACCESS_PROCESS, AgentLogLine, ErrorCode, MOST_AT_ONCE, SentLine};
@@ -77,10 +77,18 @@ impl Collected {
 /// The most minutes of the access log sent in one batch: a day of them waiting goes out in a few minutes.
 const ACCESS_MINUTES_A_TURN: usize = 10;
 
+/// How often it is said that minutes of the access log cannot be read, however many they are.
+const SAY_UNREAD_EVERY_MS: u64 = 60_000;
+
 /// The oldest minutes of the access log the router left beside the agent (decision 0059): each file with its lines, of
 /// the process `access` whatever it says. A file that is not a minute's lines is sent as nothing and removed with the
-/// rest. One that cannot be read stays for the next turn, and takes no other's place in this one.
-fn access_minutes(data_dir: &Path) -> Vec<(PathBuf, Vec<AgentLogLine>)> {
+/// rest. One that cannot be read stays for the next turn, and takes no other's place in this one; `said` is when that
+/// was last said, in milliseconds as `now_ms` is.
+fn access_minutes(
+    data_dir: &Path,
+    said: &Mutex<Option<u64>>,
+    now_ms: u64,
+) -> Vec<(PathBuf, Vec<AgentLogLine>)> {
     let Ok(entries) = std::fs::read_dir(data_dir.join(ACCESS_LOG_DIR)) else { return Vec::new() };
     let mut files: Vec<PathBuf> = entries
         .filter_map(Result::ok)
@@ -115,8 +123,11 @@ fn access_minutes(data_dir: &Path) -> Vec<(PathBuf, Vec<AgentLogLine>)> {
             Err(error) => unread.push((file, error)),
         }
     }
-    // One line a turn, of the oldest: a day of them, each turn, would fill the disk.
-    if let Some((file, error)) = unread.first() {
+    // One line a minute, of the oldest: a turn comes each second, and a line in each would bury the rest of the journal.
+    let mut said = said.lock().unwrap_or_else(PoisonError::into_inner);
+    let lately = said.is_some_and(|at| now_ms.abs_diff(at) < SAY_UNREAD_EVERY_MS);
+    if let Some((file, error)) = unread.first().filter(|_| !lately) {
+        *said = Some(now_ms);
         tracing::warn!(
             path = %file.display(),
             %error,
@@ -162,7 +173,7 @@ impl Apps {
         for build in builds.done {
             collected.mark(Mark::BuildDone(build));
         }
-        for (file, lines) in access_minutes(&self.data_dir) {
+        for (file, lines) in access_minutes(&self.data_dir, &self.said_unread, now_ms) {
             collected.lines.extend(lines);
             collected.mark(Mark::Access(file));
         }
