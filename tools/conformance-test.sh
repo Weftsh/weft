@@ -14,8 +14,9 @@
 # what a deploy of that folder reads. This tree, built as a release, runs as a server runs it: a control plane with its
 # data in memory, an agent and a router. Each entry becomes a project whose root directory is its folder, deployed with
 # no edits as production. It deploys when its build is ready and live within $CONFORMANCE_MINUTES minutes (10) and the
-# router then answers its address with the app's own answer: any status under 500 that is not the router's "No app is
-# deployed", after which it is asked again for a minute (tools/lib/ask-deployed.sh). Each project freezes a minute after it is last asked, so the corpus never holds the server's memory at once.
+# router then answers its address with the app's own answer: any status under 500. While the router says "No app is
+# deployed", it is asked again, for a minute (tools/lib/ask-deployed.sh). Each project freezes a minute after it is last
+# asked, so the corpus never holds the server's memory at once.
 #
 # Each entry's outcome goes to target/conformance/results.tsv: the entry, deployed or not, the status the router gave,
 # why not (the reason its deployment failed, or else the build's last line), and why its first deploy failed when it
