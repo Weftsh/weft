@@ -178,3 +178,7 @@ fn asks_for_mains_runs(line: &str) -> bool {
 #[cfg(test)]
 #[path = "workflows_ci_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "workflows_shake_tests.rs"]
+mod shake_tests;
