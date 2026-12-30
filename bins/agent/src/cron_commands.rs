@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 use weft_application::{DueCron, redact, secrets};
 use weft_ports::CommandOutcome;
 
+use crate::kept_file::read_if_there;
 use crate::one_off::{OneOff, minutes};
 
 /// The process a cron's lines come from, a path cron's call and a command alike.
@@ -31,8 +32,8 @@ const MARK: &str = "WEFT_CRON_RUN";
 pub(crate) struct Running {
     /// Those this agent started, or is about to.
     ours: Mutex<BTreeSet<(String, String)>>,
-    /// Those the agent before it left, by their records.
-    left: Mutex<BTreeMap<PathBuf, (String, String)>>,
+    /// Those the agent before it left, by their records: none for one whose record cannot be read yet.
+    left: Mutex<BTreeMap<PathBuf, Option<(String, String)>>>,
 }
 
 /// A command cron's place in `Running`, given up when it is dropped: when its run ends, however it ends.
@@ -47,8 +48,19 @@ impl Running {
     pub(crate) fn at_start(data_dir: &Path) -> Self {
         let records = std::fs::read_dir(data_dir.join(RECORDS)).into_iter().flatten().flatten();
         let left = records.filter_map(|record| {
-            let of = serde_json::from_slice(&std::fs::read(record.path()).ok()?).ok()?;
-            Some((record.path(), of))
+            let path = record.path();
+            match read(&path) {
+                Ok(of) => Some((path, Some(of?))),
+                Err(error) => {
+                    tracing::warn!(
+                        path = %path.display(),
+                        %error,
+                        "cannot read which cron's command the agent before this one left running: it may be started a \
+                         second time until this can be read"
+                    );
+                    Some((path, None))
+                }
+            }
         });
         Self { ours: Mutex::default(), left: Mutex::new(left.collect()) }
     }
@@ -59,20 +71,29 @@ impl Running {
             || self.left_running().iter().any(|(of, _)| of == project)
     }
 
-    /// Those the agent before left that still run. The record of one that ended goes.
+    /// Those the agent before left that still run, but for one whose record still cannot be read. The record of one that
+    /// ended goes, read or not.
     fn left_running(&self) -> Vec<(String, String)> {
         let mut left = self.left.lock().unwrap_or_else(PoisonError::into_inner);
         if !left.is_empty() {
             let runs = marks();
-            left.retain(|record, _| {
-                let still = runs.contains(record);
-                if !still {
+            left.retain(|record, of| {
+                if !runs.contains(record) {
                     let _ = std::fs::remove_file(record);
+                    return false;
                 }
-                still
+                if of.is_none() {
+                    // Why it cannot be read was said as the agent started. One that is no record is let go, as then.
+                    match read(record) {
+                        Ok(Some(now)) => *of = Some(now),
+                        Ok(None) => return false,
+                        Err(_) => {}
+                    }
+                }
+                true
             });
         }
-        left.values().cloned().collect()
+        left.values().flatten().cloned().collect()
     }
 
     /// Its place for `command` of `project`, or `None` while its last run here is still going.
@@ -89,6 +110,11 @@ impl Drop for Place {
     fn drop(&mut self) {
         self.running.ours.lock().unwrap_or_else(PoisonError::into_inner).remove(&self.key);
     }
+}
+
+/// The run recorded at `path`: none where there is none, or what is there is no record.
+fn read(path: &Path) -> std::io::Result<Option<(String, String)>> {
+    Ok(read_if_there(path)?.and_then(|held| serde_json::from_slice(&held).ok()))
 }
 
 /// The records named by the processes of this server that carry one.

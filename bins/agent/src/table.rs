@@ -4,12 +4,14 @@
 //! (`specs/tla/HeldClaim.tla`, `SyncWhileGoingOver`): how long an app takes to start, to listen or to stop never
 //! decides when the router learns of a change.
 
+use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use weft_contracts::{ApiError, ErrorCode, RoutingTable};
 
 use crate::claimed::FOLLOWED_EVERY;
+use crate::kept_file::read_if_there;
 use crate::not_yet::{self, NotYet};
 use crate::{Agent, edge, unread};
 
@@ -131,6 +133,16 @@ impl Known {
         let every = if seen.failed || seen.working { every + OTHERS_FIRST } else { every };
         !seen.held() && seen.at.is_some_and(|at| now.saturating_duration_since(at) >= every)
     }
+}
+
+/// The routing table last written in `data_dir`, if there is one and it can be read.
+pub(crate) fn last_routes(data_dir: &Path) -> Option<RoutingTable> {
+    let path = data_dir.join("routes.json");
+    let held = read_if_there(&path).unwrap_or_else(|error| {
+        tracing::warn!(path = %path.display(), %error, "cannot read the routing table last written here");
+        None
+    });
+    serde_json::from_slice(&held?).ok()
 }
 
 impl Agent {

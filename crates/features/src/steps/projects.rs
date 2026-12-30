@@ -49,6 +49,7 @@ pub(crate) async fn start_control_plane(world: &mut Weft, sign_in: bool, open_si
         clock,
         TestSealer::default(),
         &config,
+        &Default::default(),
     )
     .with_github_webhook(weft_adapter_crypto::HmacSha256::new(WEBHOOK_SECRET));
     let vercel = std::sync::Arc::new(weft_adapter_fakes::FakeHost::default());

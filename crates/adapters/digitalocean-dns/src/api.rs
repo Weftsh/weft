@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 use weft_ports::{DnsError, MOST_ANSWER, text_at_most};
+use weft_reach::Trust;
 
 const CALL_LIMIT: Duration = Duration::from_secs(30);
 
@@ -43,18 +44,16 @@ pub(crate) struct Answer {
 }
 
 impl Api {
-    pub(crate) fn at(base: &str, token: &str) -> Self {
-        let http = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .timeout_global(Some(CALL_LIMIT))
-            // Its own host alone: a redirect is never followed (decision 0111).
-            .max_redirects(0)
-            // Each call on a connection of its own: DigitalOcean may close one kept for the next just as that call is
-            // written on it (#2234).
-            .max_idle_connections(0)
-            .user_agent("weft-control-plane")
-            .build()
-            .into();
+    pub(crate) fn at(base: &str, token: &str, trust: &Trust) -> Self {
+        // Each call on a connection of its own (#2234), to a server whose certificate `trust` takes (decision 2228).
+        let http = trust.agent(|config| {
+            config
+                .http_status_as_error(false)
+                .timeout_global(Some(CALL_LIMIT))
+                // Its own host alone: a redirect is never followed (decision 0111).
+                .max_redirects(0)
+                .user_agent("weft-control-plane")
+        });
         Self {
             base: base.trim_end_matches('/').to_owned(),
             token: token.to_owned(),

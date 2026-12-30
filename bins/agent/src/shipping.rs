@@ -13,6 +13,7 @@ use weft_contracts::{ACCESS_LOG_DIR, ACCESS_PROCESS, AgentLogLine, ErrorCode, MO
 
 use super::build_logs::line_ends;
 use super::{Apps, split_id};
+use crate::kept_file::read_if_there;
 
 /// The most bytes of lines one call carries, as the wire writes them: half of what the control plane reads of a call,
 /// so a thousand long lines are sent in several and never refused for their size.
@@ -78,7 +79,7 @@ const ACCESS_MINUTES_A_TURN: usize = 10;
 
 /// The oldest minutes of the access log the router left beside the agent (decision 0059): each file with its lines, of
 /// the process `access` whatever it says. A file that is not a minute's lines is sent as nothing and removed with the
-/// rest.
+/// rest. One that cannot be read stays for the next turn, and takes no other's place in this one.
 fn access_minutes(data_dir: &Path) -> Vec<(PathBuf, Vec<AgentLogLine>)> {
     let Ok(entries) = std::fs::read_dir(data_dir.join(ACCESS_LOG_DIR)) else { return Vec::new() };
     let mut files: Vec<PathBuf> = entries
@@ -94,22 +95,36 @@ fn access_minutes(data_dir: &Path) -> Vec<(PathBuf, Vec<AgentLogLine>)> {
         let minute = path.file_stem().and_then(|s| s.to_str()).and_then(|s| s.parse::<u64>().ok());
         (minute.unwrap_or(u64::MAX), path.clone())
     });
-    files.truncate(ACCESS_MINUTES_A_TURN);
-    let lines = |file: &Path| {
-        let read = std::fs::read(file).ok();
-        let Some(minute) = read.and_then(|b| serde_json::from_slice::<Vec<AgentLogLine>>(&b).ok()) else {
+    let lines = |file: &Path, held: Option<Vec<u8>>| {
+        let Some(minute) = held.and_then(|b| serde_json::from_slice::<Vec<AgentLogLine>>(&b).ok()) else {
             tracing::warn!(path = %file.display(), "a file is not a minute of the access log: it is removed unsent");
             return Vec::new();
         };
         minute.into_iter().map(|line| AgentLogLine { process: ACCESS_PROCESS.to_owned(), ..line }).collect()
     };
-    files
-        .into_iter()
-        .map(|file| {
-            let read = lines(&file);
-            (file, read)
-        })
-        .collect()
+    let (mut minutes, mut unread) = (Vec::new(), Vec::new());
+    for file in files {
+        if minutes.len() == ACCESS_MINUTES_A_TURN {
+            break;
+        }
+        match read_if_there(&file) {
+            Ok(held) => {
+                let lines = lines(&file, held);
+                minutes.push((file, lines));
+            }
+            Err(error) => unread.push((file, error)),
+        }
+    }
+    // One line a turn, of the oldest: a day of them, each turn, would fill the disk.
+    if let Some((file, error)) = unread.first() {
+        tracing::warn!(
+            path = %file.display(),
+            %error,
+            unread = unread.len(),
+            "cannot read a minute of the access log: it stays, and is sent once it can be read"
+        );
+    }
+    minutes
 }
 
 impl Apps {

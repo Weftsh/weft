@@ -7,10 +7,10 @@ use std::sync::atomic::AtomicBool;
 use weft_adapter_crypto::{Ed25519Signer, Ed25519SshKeys, HmacSha256, RandomTokens};
 use weft_application::BuildPolicy;
 use weft_contracts::Domains;
-use weft_domain::CloudKind;
 use weft_ports::{Clock, Ids, MessageAuth, Sealer, Signer, SshKeys, Tokens};
+use weft_reach::Trust;
 
-use crate::cloud::Cloud;
+use crate::cloud::Vendors;
 use crate::config::Config;
 use crate::github::SignInWithGitHub;
 use crate::importer::ImportFrom;
@@ -110,8 +110,8 @@ pub struct Parts<S: Stores> {
     /// Stripe and its settings, when the operator bills (decision 0087); `None` charges, asks for and refuses nothing.
     pub(crate) stripe: Option<crate::billing::Billed>,
     pub buckets: crate::buckets::Opener,
-    /// The providers servers are created with, one per kind.
-    pub providers: Vec<(CloudKind, Cloud)>,
+    /// The clouds servers are created in, and whom a vendor's client trusts.
+    pub(crate) vendors: Vendors,
     /// Issues bypass tokens and digests them: SHA-256 everywhere, since routers check the same digests.
     pub tokens: Arc<dyn Tokens>,
     /// Seals variable values before they are stored, and opens them for `env pull` and builds.
@@ -201,6 +201,7 @@ impl<S: Stores> AppState<S> {
         clock: impl Clock + 'static,
         sealer: impl Sealer + 'static,
         config: &Config,
+        trust: &Trust,
     ) -> Self {
         // Each store has a type of its own, so a field taken from the wrong place does not compile.
         Self(Arc::new(Parts {
@@ -241,7 +242,7 @@ impl<S: Stores> AppState<S> {
             visitors: Arc::default(),
             stripe: None,
             buckets: crate::buckets::Opener::s3(config.private_buckets),
-            providers: crate::cloud::providers(&config.cloud_apis),
+            vendors: Vendors::new(&config.cloud_apis, trust),
             tokens: Arc::new(RandomTokens),
             sealer: Arc::new(sealer),
             github_webhook: None,

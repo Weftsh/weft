@@ -10,6 +10,7 @@ use weft_ports::Runtime;
 use weft_testkit::TempDir;
 
 use super::{Agent, command, running, started_on, stopped, stranded};
+use crate::kept_file::tests::unreadable;
 
 const WORKER: &str = "prj_1.rev_1.worker";
 
@@ -264,6 +265,38 @@ fn wakes_an_app_afresh_when_its_snapshot_cannot_be_restored() {
     assert_eq!(said.len(), 1, "{said:?}");
     assert!(said[0].starts_with("could not restore the snapshot of prj_1.rev_1.worker, so it starts afresh"));
     assert!(said[0].contains("its port was taken meanwhile"), "{said:?}");
+}
+
+/// Until 30 December 2026 it started afresh and nothing said why. One with no record has nothing to say.
+#[test]
+fn wakes_an_app_afresh_and_says_why_when_its_snapshot_cannot_be_read() {
+    for there in [true, false] {
+        let data = TempDir::new("agent-snapshot-unreadable");
+        let runtime = Arc::new(MemoryRuntime::default());
+        let (agent, boot) = running_agent(&data, &runtime);
+        freeze(&agent, &boot);
+        let record = data.path().join("snapshots").join(format!("{WORKER}.json"));
+        if there {
+            unreadable(&record);
+        } else {
+            std::fs::remove_file(&record).unwrap();
+        }
+        assert_eq!(wake(&agent, &boot), AgentAnswer::Done);
+        assert!(running(&runtime));
+        assert!(runtime.restored().is_empty());
+        let left = std::fs::read_dir(data.path().join("snapshots")).unwrap().count();
+        assert_eq!(left, 0, "a later wake could go back to it");
+        let lines = agent.apps.collect_logs(0).lines;
+        let said: Vec<_> = lines.iter().map(|line| (line.process.as_str(), line.text.as_str())).collect();
+        if there {
+            let [("wake", text)] = said[..] else { panic!("{said:?}") };
+            let why =
+                text.strip_prefix("could not read the snapshot of prj_1.rev_1.worker, so it starts afresh: ");
+            assert!(why.is_some_and(|why| !why.is_empty()), "{text}");
+        } else {
+            assert!(said.is_empty(), "{said:?}");
+        }
+    }
 }
 
 #[test]

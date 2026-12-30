@@ -12,6 +12,7 @@ use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get};
 use serde_json::{Value, json};
+use weft_reach::Trust;
 
 use crate::DigitalOcean;
 
@@ -255,7 +256,7 @@ pub(crate) fn account(domains: &[&str]) -> Shared {
 
 pub(crate) async fn make() -> (DigitalOcean, Shared) {
     let account = account(&["weft.test", "other.test"]);
-    (DigitalOcean::at(&serve(Arc::clone(&account)).await, TOKEN, &["weft.test"]), account)
+    (DigitalOcean::at(&serve(Arc::clone(&account)).await, TOKEN, &["weft.test"], &Trust::default()), account)
 }
 
 /// A record of the domain's owner's.

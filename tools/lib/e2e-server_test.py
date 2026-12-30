@@ -146,11 +146,12 @@ class Server(unittest.TestCase):
         self.program(self.tmp / "bin/date", f'case "$*" in *%3N*) echo 9999999999999 ;; *) exec {shutil.which("date")} "$@" ;; esac')
         self.program(self.tmp / "bin/mount", 'echo "$*" >>"$FAKE/mounts"')
         self.program(self.tmp / "bin/unshare", 'while [ "$1" != sh ]; do shift; done; IN_VIEW=1 exec "$@"')
-        # As the real one: a container made in a server's own view of the cgroups is deleted there, and nowhere else.
+        # As the real one: a container made in a server's own view of the cgroups is reached and deleted there, and nowhere else.
         self.program(self.tmp / "bin/runc", """cd "$2" || exit 1
-[ "$3" = delete ] || exec ls
-[ ! -e "$5/stuck" ] && [ "${IN_VIEW:-0}" = "$(cat "$5/made-in-view")" ] || { echo "Failed to remove paths" >&2; exit 1; }
-exec rm -r "$5" """)
+case $3 in delete) id=$5 ;; exec) id=$4 ;; *) exec ls ;; esac
+[ ! -e "$id/stuck" ] && [ "${IN_VIEW:-0}" = "$(cat "$id/made-in-view")" ] || { echo "Failed to remove paths" >&2; exit 1; }
+[ "$3" = delete ] || { shift 4; exec "$@"; }
+exec rm -r "$id" """)
         (self.e2e / "token").write_text("the-operators\n")
         (self.e2e / "agent-token").write_text("the-agents\n")
         (self.fake / "team-the-operators").write_text("srv_b\nsrv_c\nsrv_cloud\n")
@@ -339,6 +340,28 @@ exec rm -r "$5" """)
         self.run_it("server.sh", "start", "b")
         (self.container("b", "1") / "stuck").touch()
         self.assertRegex(self.run_it("server.sh", "stop", "b", code=1), "(?s)Failed to remove paths.*made-up")
+
+    def test_a_command_runs_in_a_container_of_any_server_where_that_server_made_it(self):
+        inside = ("exec", "made-up", "sh", "-c", 'printf "<%s>" "$@"; exit 7', "sh", "two  words", "", "--root")
+        for name in ("b", "1"):
+            up = self.run_it("server.sh", "start", name, WEFT_RUNTIME="containers").splitlines()[-1]
+            self.assertRegex(up, f"server.sh stop {name}.*server.sh runc {name} exec <container> <command>")
+            self.container(name, "1")
+            self.assertEqual(self.run_it("server.sh", "runc", name, *inside, code=7), "<two  words><><--root>")
+        self.container("a", "0")
+        self.assertEqual(self.run_it("server.sh", "runc", "a", *inside, code=7), "<two  words><><--root>")
+        self.assertEqual(self.run_it("server.sh", "runc", "b", "list"), "made-up\n")
+        os.kill(self.runs("b")["weft-agent"], signal.SIGKILL)
+        self.assertEqual(self.run_it("server.sh", "runc", "b", *inside, code=7), "<two  words><><--root>")
+
+    def test_a_server_without_containers_has_none_to_run_a_command_in(self):
+        self.assertNotIn("runc", self.run_it("server.sh", "start", "b"))
+        for name in ("a", "b", "c", "1"):
+            self.assertRegex(self.run_it("server.sh", "runc", name, "list", code=1), rf"\AServer {name} has no containers: .*\n\Z")
+        (self.e2e / "data-b/containers/state").mkdir(parents=True)
+        self.assertRegex(self.run_it("server.sh", "runc", "b", "list", code=1), r"\AServer b has no containers: .*\n\Z")
+        for wrong in (("runc",), ("runc", "b"), ("runc", "B", "list"), ("runc", "../a", "list")):
+            self.assertIn("server.sh runc b exec", self.run_it("server.sh", *wrong, code=2))
 
     def test_what_runs_in_a_process_namespace_of_its_own_is_left_alone(self):
         run = view()

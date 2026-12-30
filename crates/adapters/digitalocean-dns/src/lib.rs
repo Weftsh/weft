@@ -18,6 +18,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use weft_domain::RECORD_TTL_SECONDS;
 use weft_ports::{Allowance, Dns, DnsError, DnsListing, MOST_PAGES};
+use weft_reach::Trust;
 
 use api::{Api, Call, NO_SUCH_RECORD, blocking};
 
@@ -65,16 +66,17 @@ pub(crate) struct Record {
 
 impl DigitalOcean {
     /// Publishes names under `domains` with `token`, at DigitalOcean's own API.
-    pub fn new(token: &str, domains: &[&str]) -> Self {
-        Self::at(API, token, domains)
+    pub fn new(token: &str, domains: &[&str], trust: &Trust) -> Self {
+        Self::at(API, token, domains, trust)
     }
 
     /// The same, at the API at `base` (a proxy, or a stand-in).
-    pub fn at(base: &str, token: &str, domains: &[&str]) -> Self {
+    pub fn at(base: &str, token: &str, domains: &[&str], trust: &Trust) -> Self {
         let mut domains: Vec<String> = domains.iter().map(|d| lowercase(d)).collect();
         domains.sort_by_key(|d| std::cmp::Reverse(d.len()));
         domains.dedup();
-        Self { inner: Arc::new(Inner { api: Api::at(base, token), domains, zones: Mutex::default() }) }
+        let inner = Inner { api: Api::at(base, token, trust), domains, zones: Mutex::default() };
+        Self { inner: Arc::new(inner) }
     }
 }
 
@@ -377,6 +379,9 @@ mod stand_in;
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "trust_tests.rs"]
+mod trust_tests;
 #[cfg(test)]
 #[cfg(feature = "digitalocean")]
 #[path = "zone_tests.rs"]

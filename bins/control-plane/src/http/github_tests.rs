@@ -11,6 +11,7 @@ use weft_adapter_fakes::{
 };
 use weft_application::NewProject;
 use weft_ports::MessageAuth;
+use weft_reach::Trust;
 
 use crate::config::Config;
 use crate::http::router;
@@ -87,9 +88,9 @@ async fn state() -> AppState<InMemory> {
         weft_adapter_fakes::MemoryHygiene::default(),
         weft_adapter_fakes::MemoryWebhooks::default(),
     );
-    let state =
-        AppState::new(stores, SequentialIds::default(), ManualClock::at(1), TestSealer::default(), &config)
-            .with_github_webhook(TestMessageAuth::new(SECRET));
+    let (ids, clock) = (SequentialIds::default(), ManualClock::at(1));
+    let state = AppState::new(stores, ids, clock, TestSealer::default(), &config, &Trust::default())
+        .with_github_webhook(TestMessageAuth::new(SECRET));
     let shop = NewProject {
         name: "shop".to_owned(),
         repo: "acme/shop".to_owned(),

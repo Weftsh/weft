@@ -22,6 +22,7 @@ use weft_domain::{
 use weft_ports::{
     DomainStore, Ids, MINUTE_MS, MetricRow, MetricStore as _, ServerStore, SpreadStore as _, StorageStore,
 };
+use weft_reach::Trust;
 
 use super::super::server_list_teams_tests::{OVER, moves};
 use super::super::session_tests::{cookie, send, signed_in};
@@ -61,14 +62,15 @@ pub(super) fn plane_of(stores: &PgStores, ids: impl Ids + 'static) -> AppState<P
     })
     .unwrap();
     let every = Postgres::every_store(stores);
-    let state = AppState::new(every, ids, ManualClock::at(NOW), TestSealer::default(), &config)
-        .with_database(stores)
-        .with_cloud(CloudKind::Hetzner, FakeCloud::for_token("provider-token"))
-        .with_domain_checks(DomainChecking::new(
-            MemoryResolver::default(),
-            MemoryCertificates::default(),
-            false,
-        ));
+    let state =
+        AppState::new(every, ids, ManualClock::at(NOW), TestSealer::default(), &config, &Trust::default())
+            .with_database(stores)
+            .with_cloud(CloudKind::Hetzner, FakeCloud::for_token("provider-token"))
+            .with_domain_checks(DomainChecking::new(
+                MemoryResolver::default(),
+                MemoryCertificates::default(),
+                false,
+            ));
     state.names_published.store(true, Ordering::Relaxed);
     state
 }

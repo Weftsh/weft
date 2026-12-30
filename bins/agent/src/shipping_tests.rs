@@ -4,10 +4,11 @@ use std::sync::Arc;
 
 use weft_adapter_fakes::MemoryRuntime;
 use weft_contracts::LogBatch;
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, traced};
 
 use super::*;
 use crate::client::Client;
+use crate::kept_file::tests::{unreadable, warned_of};
 
 const WORKER: &str = "prj_1.rev_1.worker";
 
@@ -158,4 +159,46 @@ fn knows_where_each_line_ends_only_where_every_byte_was_text() {
     assert_eq!(ends("a\n", 100, 2), Some(vec![2]), "a file started again is read from its start");
     assert_eq!(ends("\u{fffd}\n", 0, 2), None, "a byte that is no text was read as three");
     assert_eq!(ends("", 7, 7), Some(Vec::new()));
+}
+
+/// A minute that was not to be read was taken for one that holds no lines: it was removed unsent.
+#[test]
+fn a_minute_of_the_access_log_that_cannot_be_read_waits_and_holds_up_no_other() {
+    let data = TempDir::new("agent-ship-unread-minute");
+    let runtime = Arc::new(MemoryRuntime::default());
+    let agent = crate::tests::stranded(&data, runtime);
+    let folder = data.path().join(ACCESS_LOG_DIR);
+    std::fs::create_dir_all(&folder).unwrap();
+    let minute = |n: usize| folder.join(format!("{}.json", n * 60_000));
+    let holds = |n: usize| {
+        let line = AgentLogLine {
+            project: "prj_1".to_owned(),
+            revision: "rev_1".to_owned(),
+            process: ACCESS_PROCESS.to_owned(),
+            at: 60_000,
+            text: format!("minute {n}"),
+        };
+        serde_json::to_vec(&[line]).unwrap()
+    };
+    // As many as a turn sends, all of them older than the one that can be read.
+    (1..=ACCESS_MINUTES_A_TURN).for_each(|n| unreadable(&minute(n)));
+    std::fs::write(minute(11), holds(11)).unwrap();
+    let turn = || {
+        let collected = agent.apps.collect_logs(0);
+        let said: Vec<String> = collected.lines.iter().map(|line| line.text.clone()).collect();
+        agent.apps.sent(collected);
+        said
+    };
+    let (said, events) = traced(turn);
+    assert_eq!(said, ["minute 11"]);
+    assert!(!minute(11).exists(), "sent, it goes");
+    assert_eq!((warned_of(&events, &minute(1)), events.len()), (1, 1), "one line for them all: {events:?}");
+    assert_eq!(events[0].fields["unread"], "10");
+
+    // Each is still there, and one that can be read again is sent.
+    (1..=ACCESS_MINUTES_A_TURN).for_each(|n| assert!(minute(n).is_symlink(), "minute {n} was removed"));
+    std::fs::remove_file(minute(3)).unwrap();
+    std::fs::write(minute(3), holds(3)).unwrap();
+    assert_eq!(turn(), ["minute 3"]);
+    assert!(turn().is_empty(), "once");
 }

@@ -6,6 +6,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use serde_json::{Value, json};
 use weft_ports::{ComputeProvider, ProviderError};
+use weft_reach::Trust;
 
 use super::{DigitalOcean, Hetzner, Vultr, allowed, pages, run, serve};
 
@@ -51,7 +52,7 @@ fn digitalocean_lists_the_sizes_it_makes_in_the_region_smallest_first() {
                 )
             }),
         );
-        let provider = DigitalOcean::at(&serve(app).await);
+        let provider = DigitalOcean::at(&serve(app).await, &Trust::default());
         let sizes = provider.sizes("provider-token", "fra1").await.unwrap();
         assert_eq!(
             shown(&sizes),
@@ -110,7 +111,7 @@ fn hetzner_lists_the_x86_server_types_it_offers_in_the_location_with_their_gross
                     )
                 }),
             );
-        let provider = Hetzner::at(&serve(app).await);
+        let provider = Hetzner::at(&serve(app).await, &Trust::default());
         let sizes = provider.sizes("provider-token", "fsn1").await.unwrap();
         assert_eq!(
             shown(&sizes),
@@ -143,7 +144,7 @@ fn vultr_lists_the_plans_offered_in_the_region_without_bare_metal() {
                 )
             }),
         );
-        let provider = Vultr::at(&serve(app).await);
+        let provider = Vultr::at(&serve(app).await, &Trust::default());
         let sizes = provider.sizes("provider-token", "ewr").await.unwrap();
         assert_eq!(
             shown(&sizes),
