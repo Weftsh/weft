@@ -1,13 +1,15 @@
 //! Removing a server Weft did not make in a cloud (decision 0063): one connected over SSH and installed over SSH or
-//! by its script. Refused while an app is placed on it, as destroying one Weft made is; otherwise drained and
+//! by its script. Refused while an app is placed on it or a marketplace service is on it, as destroying one Weft made is; otherwise drained and
 //! retired through the autoscaler's compare-and-sets (`retire_empty`), or buried when its agent never called in, so
 //! its key reaches nothing from then on. Then Weft takes itself off the server over SSH, with the key it made for
 //! it, takes that key's line out of `authorized_keys` (decision 0070's one-key edit), and forgets the key whatever
 //! the server answered: once a server is removed, Weft holds no way into it and leaves nothing of its own there.
 
+use std::fmt;
 use std::time::Duration;
 
-use weft_domain::{ServerConnection, ServerId, ServerRecord, Standing, TeamId, Timestamp};
+use weft_domain::marketplace::MarketplaceName;
+use weft_domain::{Connection, ServerConnection, ServerId, ServerRecord, Standing, TeamId, Timestamp};
 use weft_ports::{
     Credential, KeyEdit, MoveStore, Remote, RemoteShell, Sealer, ServerStore, ServerStoreError,
 };
@@ -40,7 +42,51 @@ pub enum RemoveError {
     )]
     RunsApps { server: String, apps: usize },
     #[error(transparent)]
+    HoldsServices(#[from] HoldsServices),
+    #[error(transparent)]
     Servers(#[from] ServerStoreError),
+}
+
+/// A server kept for the marketplace services on it, whose data goes with it. Its words say how to take that elsewhere: a
+/// backup is made while the server answers, and the delete comes before the restore, as a backup of a service the team
+/// still has is restored into no other.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HoldsServices {
+    server: String,
+    apps: usize,
+    services: Vec<MarketplaceName>,
+    offline: bool,
+}
+
+impl std::error::Error for HoldsServices {}
+
+impl fmt::Display for HoldsServices {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self { server, apps, services, offline } = self;
+        if *apps > 0 {
+            write!(f, "{}. ", RemoveError::RunsApps { server: server.clone(), apps: *apps })?;
+        }
+        let names = services.iter().map(MarketplaceName::as_str).collect::<Vec<_>>().join(", ");
+        let several = names.rsplit_once(", ").map(|(before, last)| format!("{before} and {last}"));
+        let (runs, it, each, its) = match &several {
+            Some(runs) => (runs, "<service>", "each", "its"),
+            None => (&names, names.as_str(), "it", "the"),
+        };
+        if *offline {
+            let goes = if several.is_some() { each } else { it };
+            return write!(
+                f,
+                "{server} is offline and runs {runs}: if it will not come back, delete {goes} (`weft marketplace \
+                 delete {it} --without-backup`), then provision it on another server and restore its last backup there"
+            );
+        }
+        write!(
+            f,
+            "{server} runs {runs}, and a service does not move to another server: back {each} up (`weft marketplace \
+             backup {it}`), delete it once {its} backup is complete (`weft marketplace delete {it}`), then provision \
+             it on another server and restore the backup there"
+        )
+    }
 }
 
 /// How a removal left the server itself.
@@ -61,6 +107,7 @@ pub enum TakenOff {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Kept {
     RunsApps(usize),
+    HoldsServices(HoldsServices),
     Store(ServerStoreError),
 }
 
@@ -72,56 +119,83 @@ impl From<ServerStoreError> for Kept {
 
 /// Drains `record`'s server, then retires it, through the autoscaler's compare-and-sets
 /// (`specs/tla/Autoscaler.tla`): while an app is placed on it, or one that moved off it is not done moving (it still
-/// forwards to it, decision 0071), it is put back as it stood and kept, so no app is ever left on a server that is
-/// gone. A server already retired stays so.
+/// forwards to it, decision 0071), or a marketplace service is on it (`specs/tla/ServiceRuns.tla`), it is put back as it
+/// stood and kept, so nothing is ever left on a server that is gone. A server already retired stays so. `now` says
+/// whether a server that is kept is offline.
 pub(crate) async fn retire_empty<S: ServerStore + MoveStore>(
     store: &S,
     record: &ServerRecord,
+    now: Timestamp,
 ) -> Result<(), Kept> {
     if record.standing == Standing::Retired {
         return Ok(());
     }
-    drain(store, record).await?;
-    retire_drained(store, record).await
+    drain(store, record, now).await?;
+    retire_drained(store, record, now).await
 }
 
 /// The first half of `retire_empty`, for a server that something else may keep: drained, and kept as `retire_empty`
-/// keeps it while apps are on it. `retire_drained` is the other half.
+/// keeps it while apps or services are on it. `retire_drained` is the other half.
 pub(crate) async fn drain_empty<S: ServerStore + MoveStore>(
     store: &S,
     record: &ServerRecord,
+    now: Timestamp,
 ) -> Result<(), Kept> {
-    drain(store, record).await?;
-    if apps_on(store, record).await? == 0 { Ok(()) } else { Err(kept(store, record).await?) }
+    drain(store, record, now).await?;
+    match on(store, record, now).await? {
+        Kept::RunsApps(0) => Ok(()),
+        _ => Err(kept(store, record, now).await?),
+    }
 }
 
 /// Retires the server of `record`, which says how it stood before it was drained.
 pub(crate) async fn retire_drained<S: ServerStore + MoveStore>(
     store: &S,
     record: &ServerRecord,
+    now: Timestamp,
 ) -> Result<(), Kept> {
-    if store.retire(&record.id).await? { Ok(()) } else { Err(kept(store, record).await?) }
+    if store.retire(&record.id).await? { Ok(()) } else { Err(kept(store, record, now).await?) }
 }
 
 /// Refused when somebody else changed how the server stands since `record` was read: theirs to finish, or to undo.
-async fn drain<S: ServerStore + MoveStore>(store: &S, record: &ServerRecord) -> Result<(), Kept> {
+async fn drain<S: ServerStore + MoveStore>(
+    store: &S,
+    record: &ServerRecord,
+    now: Timestamp,
+) -> Result<(), Kept> {
     if record.standing == Standing::Draining
         || store.stand(&record.id, Standing::Active, Standing::Draining, false).await?
     {
         return Ok(());
     }
-    Err(Kept::RunsApps(apps_on(store, record).await?))
+    Err(on(store, record, now).await?)
 }
 
 /// Puts the server back as it stood, and says what runs on it.
 async fn kept<S: ServerStore + MoveStore>(
     store: &S,
     record: &ServerRecord,
+    now: Timestamp,
 ) -> Result<Kept, ServerStoreError> {
     if record.standing == Standing::Active {
         store.stand(&record.id, Standing::Draining, Standing::Active, false).await?; // conditional-write-dropped: already Active again, or standing moved on; still say what runs
     }
-    Ok(Kept::RunsApps(apps_on(store, record).await?))
+    on(store, record, now).await
+}
+
+/// What is on the server.
+async fn on<S: ServerStore + MoveStore>(
+    store: &S,
+    record: &ServerRecord,
+    now: Timestamp,
+) -> Result<Kept, ServerStoreError> {
+    let apps = apps_on(store, record).await?;
+    let services = store.services_on(&record.team, &record.id).await?;
+    if services.is_empty() {
+        return Ok(Kept::RunsApps(apps));
+    }
+    let offline = record.connection(now) == Connection::Offline;
+    Ok(Kept::HoldsServices(HoldsServices { server: record.id.to_string(), apps, services, offline }))
 }
 
 async fn apps_on<S: ServerStore + MoveStore>(
@@ -165,8 +239,9 @@ impl<S: ServerStore + MoveStore, X: Sealer + ?Sized, R: RemoteShell + ?Sized> Re
             return Err(RemoveError::AlreadyRemoved(id.to_owned()));
         }
         if let Some(record) = &record {
-            retire_empty(self.store, record).await.map_err(|kept| match kept {
+            retire_empty(self.store, record, now).await.map_err(|kept| match kept {
                 Kept::RunsApps(apps) => RemoveError::RunsApps { server: id.to_owned(), apps },
+                Kept::HoldsServices(holds) => holds.into(),
                 Kept::Store(error) => RemoveError::Servers(error),
             })?;
         }
@@ -229,4 +304,4 @@ impl<S: ServerStore + MoveStore, X: Sealer + ?Sized, R: RemoteShell + ?Sized> Re
 
 #[cfg(test)]
 #[path = "server_removal_tests.rs"]
-mod tests;
+pub(crate) mod tests;

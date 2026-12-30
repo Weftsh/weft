@@ -2,7 +2,7 @@
 // writes, by self-host.sh and by install.sh; what a release that is not Weft's leaves behind; and an agent that moves
 // itself to the next release.
 // Covers: install crates/application/src/{install,install_releases,agent_updates,agent_trial,uninstall,ssh_sessions}
-// Covers: bins/agent/src/{ssh_keys_only,ssh_guard,ssh_guard_journal,ssh_guard_rules} crates/domain/src/ssh/{keys_only,guard_rules,guesses,lines}
+// Covers: bins/agent/src/{ssh_keys_only,ssh_guard,ssh_guard_command,ssh_guard_journal,ssh_guard_rules} crates/domain/src/ssh/{keys_only,guard_rules,guesses,lines}
 // Covers: crates/application/src/server_install
 // Covers: bins/agent/src/{client_roots,releases,release_check,runtime_update,runtime_service,split_runtime,nofile_limit}
 // Covers: bins/control-plane/src/http/{agent_updates,join} bins/control-plane/src/{install_stamp,release_key,shell}
@@ -253,19 +253,26 @@ await step("a real sshd there takes walker's password and Weft's key, and starts
 await step("five wrong SSH passwords shut an address out there once root turned that on, no other address, and until root turns it off", async () => {
   released();
   check(enters, "no sshd stands there");
-  const choose = (word) => there.sh(`echo ${word} > /etc/weft/ssh-guard`);
+  const guard = async (word, words) => {
+    const ran = await there.sh(`weft-ssh-guard ${word}`);
+    equal(ran.code, 0, `the code of weft-ssh-guard ${word} (${ran.all.trim().slice(0, 300)})`);
+    includes(ran.out, words, `what weft-ssh-guard ${word} says`);
+  };
   const report = () => there.sh("cat /run/weft-runtime/ssh-guard.json");
   const says = (what, on, blocked) => until(what, async () => (await report()).out.includes(`"on":${on},"blocked":${blocked},`), { timeout: 40_000, every: 1000 });
   await says("nothing to be blocked before root says so", false, 0);
-  await choose("on");
+  equal((await there.sh("runuser -u weft -- weft-ssh-guard on")).code, 1, "the code for who is not root");
+  await guard("status", "off: the default on a server somebody connected");
+  await guard("on", "The block on SSH guessing is on");
   await says("the guard to be on", true, 0);
   const guesses = await Promise.all(Array.from({ length: 5 }, () => enters("password", THERE, "guess")));
   check(!guesses.includes(true), "a wrong password signs in");
   await says("the address that guessed to be blocked", true, 1);
+  await guard("status", "1 address is blocked");
   const knocks = (at) => there.sh(`timeout 3 bash -c ': < /dev/tcp/${at}/2222'`);
   equal([(await knocks(THERE)).code, (await knocks("127.0.0.1")).code], [124, 0], "no answer to the address that guessed, and one to another");
   check(await enters("password"), "another address signs in all the while");
-  await choose("off");
+  await guard("off", "every block is gone");
   await says("the guard to be off", false, 0);
   check(await enters("password", THERE), "the address that guessed signs in once root turned it off");
   await there.sh("rm /etc/weft/ssh-guard");
@@ -306,6 +313,15 @@ await step("root turns SSH passwords off there once a key of the owner's has sig
   check(await password(), "a password signs in again");
   await there.sh("kill $(cat /run/walk-sshd.pid); rm -f /usr/local/sbin/journalctl /usr/local/sbin/systemctl; rm -rf /tmp/keys; userdel -r walker 2> /dev/null", { shown: "that sshd, walker and the stand-ins go" });
 }, { guarded: true, timeout: 170_000 });
+await step("a weft-uninstall there that is older than what it has to take off is this release's again once the runtime service starts", async () => {
+  released();
+  const script = async () => (await quietly(() => there.sh("cat /usr/local/bin/weft-uninstall"))).out;
+  const ours = await script();
+  await there.sh("sed -i 's| \"$root/usr/local/bin/weft-ssh-guard\"||' /usr/local/bin/weft-uninstall && chmod 0700 /usr/local/bin/weft-uninstall && ! grep weft-ssh-guard /usr/local/bin/weft-uninstall && systemctl restart weft-runtime", { shown: "weft-uninstall as it was before there was a weft-ssh-guard, and the runtime service restarted" });
+  await until("the script to be this release's", async () => (await script()) === ours, { timeout: 30_000 });
+  includes(ours, "weft-ssh-guard", "the script");
+  equal((await there.sh("stat -c '%U %a' /usr/local/bin/weft-uninstall")).out.trim(), "root 755", "whose it is, and its mode");
+});
 await step("uninstalled, nothing of Weft's is left there but what is said", async () => {
   released();
   await there.sh("weft-uninstall < /dev/null", { timeout: 100_000 });

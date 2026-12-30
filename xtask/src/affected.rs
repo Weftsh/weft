@@ -72,7 +72,7 @@ const READ_BY: [(&str, &str); 13] = [
 ];
 
 /// Files only a crate's own tests read: that crate is tested, and nothing that depends on it.
-const READ_BY_TESTS: [(&str, &str); 51] = [
+const READ_BY_TESTS: [(&str, &str); 52] = [
     // The commands these two show are held to the ones the CLI takes, as a guide's are (`is_a_guide`).
     ("README.md", "weft-cli"),
     ("web/app-sdk/README.md", "weft-cli"),
@@ -100,6 +100,8 @@ const READ_BY_TESTS: [(&str, &str); 51] = [
     // `tools/walk/needs.sh` reads these two.
     ("crates/adapters/runc/src/network_version.rs", "xtask"),
     ("crates/application/src/install_pasta_keepalive.rs", "xtask"),
+    // `.config/nextest.toml` ends a test later than its longest wait.
+    ("crates/adapters/runc/src/memory_stops_tests.rs", "xtask"),
     // The test that runs the scenarios, and the part it is told: `parted.rs` names both.
     ("crates/features/src/lib.rs", "xtask"),
     ("crates/features/src/part.rs", "xtask"),

@@ -225,8 +225,8 @@ pub use lingering::{Lingering, lingering_by};
 pub use live_apps::Held;
 pub use logs::{Logs, LogsError, redact, redact_cut, secrets};
 pub use marketplace::{
-    BackupTurn, CatalogItem, ConfigureBackup, Marketplace, MarketplaceError, Rewired, SaidOfService,
-    ServerServices, ServiceToRun, ShownService, TeamMarketplace, WordOnService, WorkToRun,
+    BackupTurn, CannotRun, CatalogItem, ConfigureBackup, Marketplace, MarketplaceError, Rewired,
+    SaidOfService, ServerServices, ServiceToRun, ShownService, TeamMarketplace, WordOnService, WorkToRun,
 };
 pub use memory_answers::{MemoryAnswers, ShortApp};
 pub use memory_set::TooMuchMemory;
@@ -277,6 +277,7 @@ pub use storage_check::{StorageCheckError, check_storage};
 pub use stripe_endpoint::StripeEndpoint;
 pub use stripe_events::{Handled, NotHandled};
 pub use team_active::{Active, TeamActive, TeamActiveError};
+pub use uninstall::{UNINSTALL, UNINSTALL_FILE};
 pub use unrouted_moves::{Unrouted, stopped_of, unrouted_of};
 pub use uploads::{FetchFrom, SendTo, Uploads, UploadsError};
 pub use uptime::{CanonicalProduction, Checked, PlatformOnly, UPTIME, Uptime, UptimeError, UptimeReport};

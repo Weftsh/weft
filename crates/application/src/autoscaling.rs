@@ -66,6 +66,8 @@ pub enum AutoscaleError {
          the team's other servers"
     )]
     RunsApps { server: String, apps: usize },
+    #[error(transparent)]
+    HoldsServices(#[from] crate::server_removal::HoldsServices),
 }
 
 #[derive(Debug)]

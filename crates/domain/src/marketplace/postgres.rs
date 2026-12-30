@@ -96,7 +96,9 @@ touch "$PGDATA/weft-first-start-done"
 /// one transaction. Nobody may connect to the old one meanwhile, as a rename waits for the last to leave, and the app's
 /// sessions end before that is said, as one with a change to the database open holds it up. The app may have dropped its
 /// database, which its owner can, so nothing here needs the old one to be there, or made it a template, which cannot be
-/// dropped. `tidy` also puts right what a restore that was killed left.
+/// dropped. `tidy` also puts right what a restore that was killed left, which is all this does where there is no dump. First
+/// it ends that restore's sessions and waits for them: Postgres goes on with a statement whose client is gone, and a
+/// database being made then is in no list yet.
 ///
 /// What is set for a role in one database goes before all else, so `weft` has the server's own settings in the new one, as
 /// `weft_dump` has them, until it takes the old one's name. Those left out only say how a value is written, never how the
@@ -113,12 +115,15 @@ touch "$PGDATA/weft-first-start-done"
 const RESTORE: &str = r#"# Puts the dump at $1 in the place of the database. Written by Weft.
 set -e
 dump=$1
+export PGAPPNAME=neondb_restore
 as_postgres() {
     psql --username=postgres --dbname=postgres --no-psqlrc --quiet --output=/dev/null --set=ON_ERROR_STOP=1
 }
 tidy() {
     as_postgres <<'SQL'
 SET client_min_messages = warning;
+SELECT pg_terminate_backend(pid, 20000) FROM pg_stat_activity
+    WHERE application_name = 'neondb_restore' AND pid <> pg_backend_pid();
 SELECT 'ALTER DATABASE neondb ALLOW_CONNECTIONS true' FROM pg_database WHERE datname = 'neondb' AND NOT datallowconn \gexec
 SELECT format('ALTER DATABASE %I IS_TEMPLATE false', datname)
     FROM pg_database WHERE datname IN ('neondb_new', 'neondb_old') \gexec
@@ -132,6 +137,11 @@ read_dump() {
         pg_restore --username=weft --dbname=neondb_new --no-owner --exit-on-error --single-transaction \
             --enable-row-security --use-list=/dev/stdin "$dump"
 }
+if [ ! -e "$dump" ]; then
+    tidy
+    echo "There is no dump to restore." >&2
+    exit 66
+fi
 list=$(pg_restore --list "$dump")
 views='/^[0-9]*; [0-9]* [0-9]* MATERIALIZED VIEW DATA /'
 tidy

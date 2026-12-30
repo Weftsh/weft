@@ -1,6 +1,7 @@
 Feature: Removing a server
   A server Weft did not make leaves its team when it is removed (decision 0063). Weft refuses while an app runs on
-  it, as it refuses to destroy a server it made, and says to drain it first, which moves its apps (decision 0071). Otherwise it takes itself off the server over SSH (the agent, the
+  it, as it refuses to destroy a server it made, and says to drain it first, which moves its apps (decision 0071). It
+  refuses while a marketplace service is on it too, and says how to take its data to another server (decision 2051). Otherwise it takes itself off the server over SSH (the agent, the
   router, every app and all they kept) and takes its own key's line out of `authorized_keys`, forgets that key, and
   answers its agent no more, so the key the install left there opens nothing. A server Weft cannot reach is removed all the same, and Weft says what
   to run on it.
@@ -29,6 +30,15 @@ Feature: Removing a server
     And I run `weft servers remove srv_1`
     Then the command fails with exit code 6
     And it says "srv_1 still runs 1 app(s): drain it first with `weft servers drain srv_1`"
+    And the server at 203.0.113.10 never ran weft-uninstall
+    And `weft servers list` shows srv_1 as "online"
+    And an agent holding that key may ask for work as srv_1
+
+  Scenario: A server a marketplace service is on is kept as it was, and Weft says how to take its data elsewhere
+    Given the marketplace service shop-db is on srv_1
+    When I run `weft servers remove srv_1`
+    Then the command fails with exit code 6
+    And it says "srv_1 runs shop-db, and a service does not move to another server: back it up (`weft marketplace backup shop-db`), delete it once the backup is complete (`weft marketplace delete shop-db`), then provision it on another server and restore the backup there"
     And the server at 203.0.113.10 never ran weft-uninstall
     And `weft servers list` shows srv_1 as "online"
     And an agent holding that key may ask for work as srv_1

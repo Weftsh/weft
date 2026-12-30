@@ -3,10 +3,11 @@
 use weft_domain::marketplace::{
     CannotRestore, MarketplaceName, MarketplaceNameError, ServiceStatus, TemplateIdError,
 };
-use weft_domain::{BucketError, CronError, EnvName, EnvTarget, ProjectSlug};
+use weft_domain::{BucketError, CronError, EnvName, EnvTarget, ProjectSlug, ServerId};
 use weft_ports::MarketplaceStoreError;
 
-use super::Lost;
+use super::marketplace_placing::{none_takes, not_on};
+use super::{CannotRun, Lost};
 use crate::StorageCheckError;
 use crate::env_vars::EnvVarError;
 
@@ -32,6 +33,19 @@ pub enum MarketplaceError {
     NameTaken(MarketplaceName),
     #[error("a team has at most {} marketplace services", weft_domain::marketplace::MAX_SERVICES)]
     TooMany,
+    #[error(
+        "the team has no server yet: connect one with `weft servers connect <host>`, then provision this again"
+    )]
+    NoServerYet,
+    /// Another team's is answered as one there is not.
+    #[error("the team has no server {0}: `weft servers list` shows those it has")]
+    NoServer(String),
+    /// The server that was named.
+    #[error("{}", not_on(.server, .why))]
+    CannotRunOn { server: ServerId, why: CannotRun },
+    /// None was named, and this keeps each of the team's from it.
+    #[error("{}", none_takes(.0))]
+    NoneCanRunIt(Vec<(ServerId, CannotRun)>),
     #[error("the team has no marketplace service named {0}")]
     NoService(String),
     #[error("the team has no project named {0}")]
@@ -111,7 +125,7 @@ impl From<MarketplaceStoreError> for MarketplaceError {
         match error {
             MarketplaceStoreError::NameTaken(name) => Self::NameTaken(name),
             MarketplaceStoreError::TooMany => Self::TooMany,
-            // Said by `link` and `not_now` of the project and the service they are about. No service is given a server yet.
+            // Said by `link`, `not_now` and `provision_entry` of the project, the service and the server they are about.
             MarketplaceStoreError::VariableTaken { .. }
             | MarketplaceStoreError::NoProject
             | MarketplaceStoreError::NoServer

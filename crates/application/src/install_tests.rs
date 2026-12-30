@@ -1,7 +1,6 @@
-use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, write_program};
 
 use super::*;
 use crate::agent_trial::AGENT_TRIAL;
@@ -200,14 +199,12 @@ fn choose_port(held: &str) -> (String, String) {
     let functions = &script[at(&script, "# ports: begin")..at(&script, "# ports: end")];
     let dir = TempDir::new("install-ports");
     let ss = dir.path().join("ss");
-    std::fs::write(
+    write_program(
         &ss,
         "#!/bin/sh\nport=\"${2##*:}\"\nfor held in $HELD; do\n  case \"$held\" in\n    \"$port=\"*) name=\"${held#*=}\"\n      \
          if [ -n \"$name\" ]; then echo \"LISTEN 0 511 0.0.0.0:$port 0.0.0.0:* users:((\\\"$name\\\",pid=10,fd=6))\"\n      \
          else echo \"LISTEN 0 511 0.0.0.0:$port 0.0.0.0:*\"; fi ;;\n  esac\ndone\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&ss, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let path = format!("{}:{}", dir.path().display(), std::env::var("PATH").unwrap_or_default());
     let out = Command::new("bash")
         .env("LC_ALL", "C")

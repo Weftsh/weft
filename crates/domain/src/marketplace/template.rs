@@ -109,9 +109,14 @@ pub struct Dumps {
     pub restore: RestoreBy,
 }
 
+/// The exit code of a restore's command that found no dump, once nothing of an earlier restore is left: `EX_NOINPUT`.
+pub const NOTHING_TO_RESTORE: i32 = 66;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RestoreBy {
-    /// A command in the running service that reads the dump at `{path}`.
+    /// A command in the running service that puts the dump at `{path}` in the place of what is there, in one step: stopped
+    /// at any point, the service has all of the old or all of the new. With no dump at `{path}` it removes what a restore
+    /// that was stopped left, and then ends with `NOTHING_TO_RESTORE`: the only end that says all of it is gone.
     Run(&'static [Pattern]),
     /// The service starts on an empty data folder with the backup at this path, and reads it as it starts.
     StartAnew { backup_at: &'static str },

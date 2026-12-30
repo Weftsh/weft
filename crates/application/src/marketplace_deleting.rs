@@ -8,7 +8,9 @@ use weft_domain::marketplace::{
     BackupState, MarketplaceLink, MarketplaceService, ServiceStatus, catalog_entry,
 };
 use weft_domain::{EnvTarget, Project, ProjectId, TeamId, Timestamp};
-use weft_ports::{Clock, EnvStore, Ids, MarketplaceStore, ProjectStore, Sealer, Tokens};
+use weft_ports::{
+    Clock, EnvStore, Ids, MarketplaceStore, MoveStore, ProjectStore, Sealer, ServerStore, SpreadStore, Tokens,
+};
 
 use super::marketplace_wiring::link_to;
 use super::{Marketplace, MarketplaceError, NoLastBackup, unavailable};
@@ -60,11 +62,12 @@ pub(super) fn did_not_fail_to_start(service: &MarketplaceService) -> Result<(), 
     Ok(())
 }
 
-impl<M, P, E, X, C, I, T> Marketplace<'_, M, P, E, X, C, I, T>
+impl<M, P, E, S, X, C, I, T> Marketplace<'_, M, P, E, S, X, C, I, T>
 where
     M: MarketplaceStore,
     P: ProjectStore,
     E: EnvStore,
+    S: ServerStore + MoveStore + SpreadStore,
     X: Sealer + ?Sized,
     C: Clock + ?Sized,
     I: Ids + ?Sized,

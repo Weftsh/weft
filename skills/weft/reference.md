@@ -591,6 +591,7 @@ Provision an Available marketplace template on the team (Coming soon: nothing ca
 | --- | --- | --- |
 | `template` | required | Catalog id of a template the catalog lists as available |
 | `name` | required | Lowercase letters, digits and hyphens, up to 30 |
+| `server` | optional | The id of the server to put it on; left out, the one with the most free memory that can run it |
 
 ## `weft marketplace delete`
 

@@ -7,6 +7,7 @@ use weft_ports::{EdgeStore, EdgeWritten, ProviderError};
 
 use super::*;
 use crate::edge::Edge;
+use crate::server_removal::tests::{marketplace, serves};
 use crate::{Answers, EdgeRows, Look};
 
 impl World {
@@ -196,6 +197,17 @@ fn a_holder_that_runs_apps_is_kept_for_them_and_goes_back_to_work() {
     block_on(world.servers.place(placement)).unwrap();
     let refused = world.removes(&made[0]);
     assert_eq!(refused, Err(AutoscaleError::RunsApps { server: made[0].id.to_string(), apps: 1 }));
+    assert_eq!(world.standing(&made[0].id), Standing::Active);
+}
+
+/// Left draining, it would wait for the address to leave it, and then be kept all the same.
+#[test]
+fn a_holder_a_service_is_on_is_kept_for_it_and_goes_back_to_work() {
+    let (world, made) = World::on_the_edge(&[8192, 4096]);
+    let services = marketplace(&world.servers);
+    serves((&world.servers, &services), &made[0].id, "shop-db", world.clock.now());
+    let refused = world.removes(&made[0]);
+    assert!(matches!(refused, Err(AutoscaleError::HoldsServices(_))), "{refused:?}");
     assert_eq!(world.standing(&made[0].id), Standing::Active);
 }
 

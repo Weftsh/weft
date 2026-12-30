@@ -1,8 +1,12 @@
-use weft_adapter_fakes::{FakeServers, ManualClock, MemoryServers, SequentialIds, TestSealer, TestSshKeys};
+use weft_adapter_fakes::{
+    FakeServers, ManualClock, MemoryActivity, MemoryEnv, MemoryMarketplace, MemoryProjects, MemoryServers,
+    SequentialIds, TestSealer, TestSshKeys,
+};
+use weft_domain::marketplace::MarketplaceService;
 use weft_domain::{
     AgentReport, EnvTarget, Placement, ProjectId, ServerConnection, Standing, TeamId, Timestamp,
 };
-use weft_ports::{KeySeen, ServerStore};
+use weft_ports::{KeySeen, MarketplaceStore, ServerStore};
 use weft_testkit::block_on;
 
 use super::*;
@@ -37,8 +41,38 @@ fn called_in(world: &World) {
 }
 
 fn remove_as(world: &World, team: &TeamId) -> Result<TakenOff, RemoveError> {
+    remove_at(world, team, Timestamp::from_millis(20))
+}
+
+fn remove_at(world: &World, team: &TeamId, now: Timestamp) -> Result<TakenOff, RemoveError> {
     let removal = Removal { store: &world.store, sealer: &world.sealer, shell: &world.servers };
-    block_on(removal.remove(team, world.connection.id.as_str(), Timestamp::from_millis(20)))
+    block_on(removal.remove(team, world.connection.id.as_str(), now))
+}
+
+/// The marketplace over the same rows as `servers`.
+pub(crate) fn marketplace(servers: &MemoryServers) -> MemoryMarketplace {
+    let (projects, env, activity) =
+        (MemoryProjects::default(), MemoryEnv::default(), MemoryActivity::default());
+    MemoryMarketplace::beside(&projects, &env, &activity, servers)
+}
+
+/// The team's service `named` on `on`, whose agent calls in `now` as one that runs services.
+pub(crate) fn serves(
+    (servers, services): (&MemoryServers, &MemoryMarketplace),
+    on: &ServerId,
+    named: &str,
+    now: Timestamp,
+) {
+    let report = AgentReport { runs_services: true, ..AgentReport::new("0.1.0", Some(2048)) };
+    block_on(servers.seen(on, &TeamId::first(), &report, now)).unwrap();
+    let service = weft_testkit::marketplace_room::holding(named, on.as_str(), 256);
+    block_on(services.create(MarketplaceService { team: TeamId::first(), ..service })).unwrap();
+}
+
+/// Deletes the team's service `named`, which its server has yet to remove.
+pub(crate) fn deletes(services: &MemoryMarketplace, named: &str) {
+    let name = MarketplaceName::parse(named).unwrap();
+    assert!(block_on(services.delete(&TeamId::first(), &name)).unwrap().is_some());
 }
 
 fn remove(world: &World) -> Result<TakenOff, RemoveError> {
@@ -179,5 +213,86 @@ fn removes_a_server_whose_key_was_revoked_and_says_weft_could_not_take_itself_of
     let taken = remove(&world).unwrap();
     assert_eq!(taken, TakenOff::Not("Weft holds no SSH key for it".to_owned()));
     assert!(ran(&world).is_empty());
+    assert!(retired(&world) && !still_connected(&world));
+}
+
+fn later(than: Timestamp, by: Duration) -> Timestamp {
+    Timestamp::from_millis(than.as_millis() + u64::try_from(by.as_millis()).unwrap())
+}
+
+#[test]
+fn keeps_a_server_a_service_is_on_as_it_stood_and_says_how_to_take_it_elsewhere() {
+    let world = world((0, "Weft is off this server"));
+    let (services, on, called) =
+        (marketplace(&world.store), &world.connection.id, Timestamp::from_millis(10));
+    let refused = |now| {
+        let refused = remove_at(&world, &TeamId::first(), now).unwrap_err();
+        assert!(matches!(refused, RemoveError::HoldsServices(_)), "{refused:?}");
+        let standing = block_on(world.store.list(&TeamId::first())).unwrap()[0].standing;
+        assert_eq!(standing, Standing::Active, "put back as it stood");
+        assert!(ran(&world).is_empty() && still_connected(&world), "kept, key and all");
+        refused.to_string()
+    };
+    let offline = later(called, weft_domain::OFFLINE_AFTER);
+
+    serves((&world.store, &services), on, "shop-db", called);
+    let one = format!(
+        "{on} runs shop-db, and a service does not move to another server: back it up (`weft marketplace backup \
+         shop-db`), delete it once the backup is complete (`weft marketplace delete shop-db`), then provision it on \
+         another server and restore the backup there"
+    );
+    assert_eq!(refused(called), one);
+    assert_eq!(
+        refused(offline),
+        format!(
+            "{on} is offline and runs shop-db: if it will not come back, delete shop-db (`weft marketplace delete \
+             shop-db --without-backup`), then provision it on another server and restore its last backup there"
+        )
+    );
+
+    serves((&world.store, &services), on, "cache", called);
+    assert_eq!(
+        refused(called),
+        format!(
+            "{on} runs cache and shop-db, and a service does not move to another server: back each up (`weft \
+             marketplace backup <service>`), delete it once its backup is complete (`weft marketplace delete \
+             <service>`), then provision it on another server and restore the backup there"
+        )
+    );
+    assert_eq!(
+        refused(offline),
+        format!(
+            "{on} is offline and runs cache and shop-db: if it will not come back, delete each (`weft marketplace \
+             delete <service> --without-backup`), then provision it on another server and restore its last backup there"
+        )
+    );
+    serves((&world.store, &services), on, "queue", called);
+    assert!(refused(called).starts_with(&format!("{on} runs cache, queue and shop-db, and")));
+
+    deletes(&services, "cache");
+    deletes(&services, "queue");
+    let placement = Placement {
+        project: ProjectId::parse("prj_shop").unwrap(),
+        environment: EnvTarget::Production,
+        server: on.clone(),
+        memory_mb: 512,
+        placed_at: Timestamp::from_millis(15),
+    };
+    block_on(world.store.place(placement)).unwrap();
+    let apps = RemoveError::RunsApps { server: on.to_string(), apps: 1 };
+    assert_eq!(refused(called), format!("{apps}. {one}"), "of its apps first");
+}
+
+#[test]
+fn removes_a_server_that_is_gone_for_good_once_its_services_are_deleted() {
+    let world = world((0, "never asked"));
+    let (services, on) = (marketplace(&world.store), &world.connection.id);
+    let called = Timestamp::from_millis(10);
+    serves((&world.store, &services), on, "shop-db", called);
+    block_on(world.store.pin_host_key(on, "SHA256:the-first-key")).unwrap();
+    let long_after = later(called, weft_domain::OFFLINE_AFTER * 60);
+    assert!(remove_at(&world, &TeamId::first(), long_after).is_err());
+    deletes(&services, "shop-db");
+    assert!(matches!(remove_at(&world, &TeamId::first(), long_after), Ok(TakenOff::Not(_))));
     assert!(retired(&world) && !still_connected(&world));
 }

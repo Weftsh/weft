@@ -3,12 +3,15 @@
 
 use axum::Router;
 use axum::http::{Method, StatusCode};
+use axum::response::IntoResponse;
 use serde_json::{Value, json};
-use weft_application::marketplace::password_context;
+use weft_adapter_fakes::ManualClock;
+use weft_application::marketplace::{CannotRun, MarketplaceError, password_context};
 use weft_domain::marketplace::{MarketplaceName, MarketplaceService, ServiceStatus, TemplateId};
-use weft_domain::{ServiceId, TeamId, Timestamp};
-use weft_ports::{ActivityStore, MarketplaceStore};
+use weft_domain::{AgentReport, ServerId, ServiceId, TeamId, Timestamp};
+use weft_ports::{ActivityStore, MarketplaceStore, ServerStore};
 
+use super::failure::Failure;
 use super::router;
 use super::tests::{State, authed, state};
 
@@ -144,4 +147,51 @@ async fn the_audit_trail_names_the_project_and_writes_a_dry_run_down_as_not_done
     let said: Vec<_> = trail.iter().map(|entry| (entry.what.as_str(), entry.done)).collect();
     let link = "marketplace.link /v1/marketplace/services/shop-db/links/shop";
     assert_eq!(said, [(link, true), (&format!("{link} (dry run, not done)"), false)]);
+}
+
+/// The catalog has nothing to provision yet, so what the use case refuses is answered here as the route would.
+#[tokio::test]
+async fn a_service_no_server_can_run_is_refused_with_a_code_a_program_can_act_on() {
+    let on = || ServerId::parse("srv_1").unwrap();
+    for (refusal, code) in [
+        (MarketplaceError::NoServer("srv_9".to_owned()), StatusCode::NOT_FOUND),
+        (MarketplaceError::NoServerYet, StatusCode::CONFLICT),
+        (MarketplaceError::CannotRunOn { server: on(), why: CannotRun::Offline }, StatusCode::CONFLICT),
+        (MarketplaceError::NoneCanRunIt(vec![(on(), CannotRun::Draining)]), StatusCode::CONFLICT),
+    ] {
+        assert_eq!(Failure::from(refusal.clone()).into_response().status(), code, "{refusal}");
+    }
+    let app = router(state());
+    let body = |more: Value| {
+        let mut body = json!({"template": "neon", "name": "shop-db"});
+        body.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        Some(body)
+    };
+    for more in [json!({}), json!({"server": "srv_9"}), json!({"server": null})] {
+        let (status, said) = authed(&app, Method::POST, "/v1/marketplace/services", body(more)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{said}");
+        assert!(said["message"].as_str().unwrap().contains("coming soon"), "whatever the server: {said}");
+    }
+}
+
+#[tokio::test]
+async fn a_list_and_a_show_say_since_when_nothing_is_known_of_a_service() {
+    let mut state = state();
+    let clock = std::sync::Arc::new(ManualClock::at(1_000_000));
+    state.clock = clock.clone();
+    let (team, on) = (TeamId::first(), ServerId::parse("srv_1").unwrap());
+    let report = AgentReport { runs_services: true, ..AgentReport::new("0.1.0", None) };
+    state.servers.seen(&on, &team, &report, Timestamp::from_millis(1_000_000)).await.unwrap();
+    let service = weft_testkit::marketplace_store::service(team.as_str(), "shop-db", "svc_1");
+    let service = MarketplaceService { status: ServiceStatus::Running, server: Some(on), ..service };
+    state.marketplace.create(service).await.unwrap();
+    let app = router(state);
+    for silent in [Value::Null, json!(1_000_000)] {
+        let (_, listed) = authed(&app, Method::GET, "/v1/marketplace/services", None).await;
+        let (_, shown) = authed(&app, Method::GET, "/v1/marketplace/services/shop-db", None).await;
+        assert_eq!(listed, json!([shown]));
+        assert_eq!((&shown["server"], &shown["status"]), (&json!("srv_1"), &json!("running")), "{shown}");
+        assert_eq!(shown["server_silent_since"], silent);
+        clock.advance(std::time::Duration::from_secs(60));
+    }
 }

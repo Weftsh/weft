@@ -78,7 +78,7 @@ pub enum SaidOfService {
     Removed,
 }
 
-impl<M, P, E, X, C, I, T> Marketplace<'_, M, P, E, X, C, I, T>
+impl<M, P, E, S, X, C, I, T> Marketplace<'_, M, P, E, S, X, C, I, T>
 where
     M: GoneServices,
     X: Sealer + ?Sized,

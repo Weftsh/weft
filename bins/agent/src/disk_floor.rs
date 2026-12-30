@@ -112,6 +112,11 @@ impl FloorWatch {
         self.floor.used(&(self.gauge)(&self.data_dir)?)
     }
 
+    /// The bytes free above the floor; none where the disk cannot be read.
+    pub(crate) fn room(&self) -> Option<u64> {
+        (self.gauge)(&self.data_dir).map(|free| self.floor.room(&free))
+    }
+
     /// Why nothing new may start now: the disk is under the floor. None above it.
     pub(crate) fn refusal(&self) -> Option<String> {
         self.short().map(|(_, refusal)| refusal)

@@ -6,7 +6,7 @@
 // Covers: bins/cli/src/{marketplace,args_marketplace,secret_key}
 // Covers: web/dashboard/src/{marketplace-catalog,marketplace-page,marketplace-service-card,marketplace-words}
 // Covers: web/sdk/src/{marketplace-operations,marketplace-types} web/dashboard/app/marketplace
-// Covers: bins/control-plane/src/secret_keys
+// Covers: bins/control-plane/src/secret_keys crates/application/src/server_removal
 import { api, area, check, done, equal, includes, lacks, quietly, repo, step, until, write } from "../lib.mjs";
 import { close, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
 import { agentWith } from "../over-mcp.mjs";
@@ -64,6 +64,25 @@ await step("the activity log says of a service deleted that was not there that n
   check(!line || line.includes("(nothing there, not done)"), "it reads as if a service had been deleted");
   check(line, "it says nothing of what was asked");
 });
+await step("a server a service is on is not removed, and Weft names the service and says how to take its data elsewhere", async () => {
+  const { url, psql, gone } = await database("weft_walk_market_server");
+  const { start, op } = ownControl(4799);
+  const stop = await start("market-server", { WEFT_DATABASE_URL: url });
+  try {
+    // None can be made yet, so these are rows as a server that called in and its service would leave them.
+    await psql(`INSERT INTO servers (id, team, agent_version, first_seen, last_seen) VALUES ('srv_walk', 'team_default', '0.0.0', 1, ${Date.now()})`);
+    await psql("INSERT INTO marketplace_services (id, team, name, template, status, server, port, sealed_password, created_at) VALUES ('mks_on', 'team_default', 'shop-db', 'neon', 'running', 'srv_walk', 5432, '\\x00', 1)");
+    includes((await op("servers remove srv_walk", { code: 6 })).all, "srv_walk runs shop-db, and a service does not move to another server: back it up (`weft marketplace backup shop-db`)", "the refusal");
+    await psql("UPDATE servers SET last_seen = 1");
+    includes((await op("servers remove srv_walk", { code: 6 })).all, "srv_walk is offline and runs shop-db: if it will not come back, delete shop-db (`weft marketplace delete shop-db --without-backup`)", "the refusal once it is offline");
+    lacks((await op("servers list", { code: 0 })).out, "removed", "the server, after both");
+    await op("marketplace delete shop-db --without-backup", { code: 0 });
+    includes((await op("servers remove srv_walk", { code: 0 })).out, "Removed srv_walk", "what the removal says then");
+  } finally {
+    await stop();
+    await gone();
+  }
+}, { guarded: true });
 await step("weft secret-key status counts a service's password and its backups' key, sealed under a key that is gone", async () => {
   const { url, psql, gone } = await database("weft_walk_market");
   const { start, op } = ownControl(4799);
@@ -98,6 +117,21 @@ await step("a service that cannot be backed up is deleted only with --without-ba
     includes((await op("marketplace delete ran --without-backup", { code: 0 })).out, lost, "what the delete says");
     lacks((await op("marketplace delete never", { code: 0 })).out, "lost", "what is said of one that never ran");
     equal((await op("--json marketplace list", { code: 0 })).json(), [], "services left");
+  } finally {
+    await stop();
+    await gone();
+  }
+}, { guarded: true });
+await step("a service says which server it runs on, and since when nothing is known of it while that server is offline", async () => {
+  const { url, psql, gone } = await database("weft_walk_market_silent");
+  const { start, op } = ownControl(4799);
+  const stop = await start("market-silent", { WEFT_DATABASE_URL: url });
+  try {
+    // None can be made yet, so these are rows as a server that ran one would leave them, and called last in 2020.
+    await psql("INSERT INTO servers (id, team, agent_version, first_seen, last_seen) VALUES ('srv_silent', 'team_default', '0.1.0', 1, 1577836800000)");
+    await psql("INSERT INTO marketplace_services (id, team, name, template, status, server, port, sealed_password, created_at) VALUES ('mks_silent', 'team_default', 'silent', 'neon', 'running', 'srv_silent', 5432, '\\x00', 1)");
+    const said = "running on srv_silent (offline: nothing is known of it since 2020-01-01 00:00 UTC)";
+    for (const words of ["list", "show silent"]) includes((await op(`marketplace ${words}`, { code: 0 })).out, said, `marketplace ${words}`);
   } finally {
     await stop();
     await gone();

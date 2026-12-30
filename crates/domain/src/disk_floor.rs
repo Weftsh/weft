@@ -78,6 +78,13 @@ impl DiskFloor {
         }
     }
 
+    /// The bytes free on `disk` above this floor.
+    #[must_use]
+    pub fn room(self, disk: &FreeDisk) -> u64 {
+        let kept = (u128::from(disk.bytes_total) * u128::from(self.space)).div_ceil(100);
+        u128::from(disk.bytes_free).saturating_sub(kept).try_into().unwrap_or(u64::MAX)
+    }
+
     /// Why nothing new starts on `disk` while it is `short`, for the person whose build or command it was.
     #[must_use]
     pub fn refusal(self, disk: &FreeDisk, short: Short) -> String {
