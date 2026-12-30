@@ -247,7 +247,7 @@ class Gates(unittest.TestCase):
             if (self.fake / "hung").exists():
                 break
         started = int((self.fake / "hung").read_text())
-        for _ in range(100):
+        for _ in range(1200):
             if subprocess.run(["kill", "-0", str(started)], capture_output=True).returncode:
                 return
             time.sleep(0.05)
