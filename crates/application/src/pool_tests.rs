@@ -346,6 +346,8 @@ fn a_figure_for_production_leaves_a_waiting_preview_the_default() {
 
 #[path = "pool_grown_tests.rs"]
 mod grown;
+#[path = "pool_services_tests.rs"]
+mod services;
 #[path = "pool_sizes_tests.rs"]
 mod sizes;
 

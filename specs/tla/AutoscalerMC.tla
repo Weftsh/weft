@@ -7,7 +7,7 @@
 (* AutoscalerEvenMC's, and its broken versions here have two servers too.   *)
 (* No app comes from a folder but in `must-fail-only`: what holds of those  *)
 (* is AutoscalerKindsMC's and AutoscalerEvenMC's.                           *)
-EXTENDS Autoscaler
+EXTENDS AutoscalerClaims
 
 MCServers == {"s1", "s2", "s3"}
 MCApps == {"a1", "a2"}

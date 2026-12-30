@@ -5,7 +5,7 @@
 (* not the other; two productions on either or on none, the one that goes   *)
 (* first cancelled as often as may be, the other one deployed from a folder *)
 (* now and then; and two instances.                                         *)
-EXTENDS Autoscaler
+EXTENDS AutoscalerClaims
 
 MCServers == {"s1", "s2"}
 MCApps == {"a1", "a2"}

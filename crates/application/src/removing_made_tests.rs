@@ -288,7 +288,8 @@ fn a_look_destroys_no_server_a_service_came_to_since_it_read_the_pool() {
         if came {
             assert!(block_on(world.servers.stand(&made.id, draining, active, false)).unwrap());
             serves((&world.servers, &services), &made.id, "shop-db", world.clock.now());
-            assert!(block_on(world.servers.stand(&made.id, active, draining, true)).unwrap());
+            // A person does: the autoscaler drains no server a service is on.
+            assert!(block_on(world.servers.stand(&made.id, active, draining, false)).unwrap());
         }
         let again = || async { panic!("the rows are new") };
         let looked =
