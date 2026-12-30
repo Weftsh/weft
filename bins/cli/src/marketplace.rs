@@ -4,8 +4,9 @@ use std::io::BufRead;
 
 use weft_contracts::{
     ApiError, LinkMarketplaceService, MarketplaceBackupConfigBody, MarketplaceBackupView,
-    MarketplaceCatalogItem, MarketplaceLetGo, MarketplaceRewired, MarketplaceServiceDeleted,
-    MarketplaceServiceView, ProvisionMarketplaceService, RestoreMarketplaceService,
+    MarketplaceCatalogItem, MarketplaceLastBackup, MarketplaceLetGo, MarketplaceRewired,
+    MarketplaceServiceDeleted, MarketplaceServiceView, ProvisionMarketplaceService,
+    RestoreMarketplaceService,
 };
 use weft_domain::Timestamp;
 
@@ -164,21 +165,7 @@ pub(crate) fn text(done: &MarketplaceDone) -> String {
             view.status,
             view.name
         ),
-        MarketplaceDone::Deleted(gone) if gone.deleted => {
-            let did = if gone.dry_run { "Would delete" } else { "Deleted" };
-            let mut lines = vec![format!("{did} marketplace service {}.", gone.service)];
-            lines.extend(gone.loses.clone());
-            let taken = |left: &MarketplaceLetGo| {
-                format!("{}: its variables taken out of {}.", left.project, left.environments.join(" and "))
-            };
-            lines.extend(gone.projects.iter().map(taken));
-            lines.extend(changes::deploying_again(&gone.redeploys, gone.dry_run));
-            lines.extend(gone.kept.iter().cloned());
-            said(lines, gone.dry_run)
-        }
-        MarketplaceDone::Deleted(gone) => {
-            format!("The team has no marketplace service named {}.", gone.service)
-        }
+        MarketplaceDone::Deleted(gone) => deleted(gone),
         MarketplaceDone::BackupConfigured(view) => {
             format!("Configured BYO-S3 backup for {}{}.", view.name, to_bucket(view))
         }
@@ -201,6 +188,42 @@ pub(crate) fn text(done: &MarketplaceDone) -> String {
             format!("Restoring from backup {} (service now restoring).", view.id)
         }
     }
+}
+
+/// What a delete did or would do, or that the service is backed up first and still there.
+fn deleted(gone: &MarketplaceServiceDeleted) -> String {
+    let first = gone.last_backup.as_ref().map(|first| backing_up_first(&gone.service, first));
+    match first {
+        Some(first) if !gone.dry_run => return first,
+        None if !gone.deleted => {
+            return format!("The team has no marketplace service named {}.", gone.service);
+        }
+        _ => {}
+    }
+    let did = if gone.dry_run { "Would delete" } else { "Deleted" };
+    let mut lines: Vec<_> = first.into_iter().collect();
+    lines.push(format!("{did} marketplace service {}.", gone.service));
+    lines.extend(gone.loses.clone());
+    let taken = |left: &MarketplaceLetGo| {
+        format!("{}: its variables taken out of {}.", left.project, left.environments.join(" and "))
+    };
+    lines.extend(gone.projects.iter().map(taken));
+    lines.extend(changes::deploying_again(&gone.redeploys, gone.dry_run));
+    lines.extend(gone.kept.iter().cloned());
+    said(lines, gone.dry_run)
+}
+
+/// `Backing up shop-db to dumps first (bak_1). It is deleted once that is complete, and stays if it fails.`
+fn backing_up_first(service: &str, first: &MarketplaceLastBackup) -> String {
+    let bucket = &first.bucket;
+    // A dry run begins none, so one with an id is under way.
+    let (how, id) = match &first.id {
+        Some(id) => ("Backing up", format!(" ({id})")),
+        None => ("Would back up", String::new()),
+    };
+    format!(
+        "{how} {service} to {bucket} first{id}. It is deleted once that is complete, and stays if it fails."
+    )
 }
 
 /// `Linked shop-db and shop: its variables set in production.`, then what is deployed again to take them.
@@ -326,6 +349,7 @@ mod tests {
             text(&MarketplaceDone::Deleted(MarketplaceServiceDeleted {
                 service: "shop-db".to_owned(),
                 deleted: true,
+                last_backup: None,
                 loses: loses.map(str::to_owned),
                 projects: Vec::new(),
                 dry_run,
@@ -339,5 +363,35 @@ mod tests {
             format!("Would delete marketplace service shop-db.\n{lost}\nNothing was changed.")
         );
         assert_eq!(said(None, false), "Deleted marketplace service shop-db.");
+    }
+
+    #[test]
+    fn a_delete_that_waits_for_a_last_backup_says_where_it_goes_and_that_nothing_is_deleted_yet() {
+        let said = |id: Option<&str>, dry_run| {
+            text(&MarketplaceDone::Deleted(MarketplaceServiceDeleted {
+                service: "shop-db".to_owned(),
+                deleted: dry_run,
+                last_backup: Some(MarketplaceLastBackup {
+                    id: id.map(str::to_owned),
+                    bucket: "dumps".to_owned(),
+                    object: None,
+                }),
+                loses: None,
+                projects: vec![MarketplaceLetGo {
+                    project: "shop".to_owned(),
+                    environments: vec!["production".to_owned()],
+                }],
+                dry_run,
+                redeploys: Vec::new(),
+                kept: Vec::new(),
+            }))
+        };
+        let once = "It is deleted once that is complete, and stays if it fails.";
+        let under_way = format!("Backing up shop-db to dumps first (bak_1). {once}");
+        assert_eq!(said(Some("bak_1"), false), under_way);
+        let rest = "Would delete marketplace service shop-db.\nshop: its variables taken out of production.\nNothing was \
+                    changed.";
+        assert_eq!(said(None, true), format!("Would back up shop-db to dumps first. {once}\n{rest}"));
+        assert_eq!(said(Some("bak_1"), true), format!("{under_way}\n{rest}"));
     }
 }

@@ -48,6 +48,19 @@ test("a read that hands out a secret reads as one, and a refusal or a dry run as
   assert.ok(!refused(`${asked} (dry run, not done)`) && !refused(asked));
 });
 
+test("a delete that waits for a last backup is not said to have deleted anything", () => {
+  const asked = logged("marketplace.delete", { service: "shop-db" });
+  assert.equal(said(asked), "deleted the marketplace service shop-db");
+  assert.equal(
+    said(`${asked} (began its last backup, not deleted yet)`),
+    "began the last backup of shop-db, which is deleted once that is complete",
+  );
+  assert.equal(
+    said(`${asked} (its last backup is under way, not deleted yet)`),
+    "asked for shop-db to be deleted, whose last backup is under way",
+  );
+});
+
 test("every operation that changes something has its words", () => {
   assert.deepEqual(unsaid(), []);
 });

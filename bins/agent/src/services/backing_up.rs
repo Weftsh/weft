@@ -124,7 +124,8 @@ pub(super) fn too_large(path: &Path) -> Option<String> {
     is.then(|| format!("the dump is larger than {} GB, the most one object may be", LARGEST >> 30))
 }
 
-pub(super) fn backed_up(doing: &Doing) -> Result<WorkEnd, String> {
+#[expect(clippy::needless_pass_by_value, reason = "its dump is off the disk before there is an end to tell")]
+pub(super) fn backed_up(doing: Doing) -> Result<WorkEnd, String> {
     doing.ran(doing.limit)?;
     let dump = doing.dump.taken()?;
     if let Some(why) = too_large(dump) {

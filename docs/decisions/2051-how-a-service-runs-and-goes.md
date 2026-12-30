@@ -21,8 +21,8 @@ is deleted, its server is drained or lost, a newer image is out, or the disk is 
 3. **A service stays on its server**, where its data is: copying it while it is written to is a feature of its own. A drain
    leaves it there and says so. A server with a service on it is not removed. One that is lost takes the data with it: the
    backups remain. 0214's name would let it move; nothing does.
-4. **A delete removes its container and its data at once, and leaves its backups.** The person asked for it, and data
-   kept to be safe fills a disk unseen.
+4. **A delete removes its container and data, and leaves its backups.** One that ran goes once a last backup is
+   complete (2165). Kept data fills a disk unseen.
    - The name is free at once. A new service has a new id, so no word on the old one means it.
    - The control plane remembers what a server has to remove until that server says it is gone, however long it is away.
      Retiring the server ends that.

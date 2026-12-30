@@ -26,7 +26,7 @@ pub enum MarketplaceCommand {
         #[arg(long)]
         server: Option<String>,
     },
-    /// Delete a marketplace service, but not its backups, which another service of its template can be restored from
+    /// Delete a marketplace service once one last backup of it is complete, and not at all if that fails; what apps write while it is made may not be in it. Its backups stay, and another service of its template can be restored from them
     Delete {
         /// The marketplace service's name
         service: String,
