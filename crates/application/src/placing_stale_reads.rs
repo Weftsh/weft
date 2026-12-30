@@ -1,6 +1,7 @@
 //! For the tests of placing: a store whose placements are read before another server placed an app.
 
 use weft_adapter_fakes::MemoryServers;
+use weft_domain::marketplace::MarketplaceName;
 use weft_domain::{
     AgentReport, AppSay, ConnectionKey, Handed, Move, MoveEvent, MoveId, NeedsPlan, NotHanded, Placement,
     ProjectId, ServerCap, ServerConnection, ServerId, ServerRecord, Spread, SpreadEvent, Standing, TeamId,
@@ -69,6 +70,13 @@ impl ServerStore for ReadBeforeAnotherPlaced {
     }
     async fn retire(&self, s: &ServerId) -> Result<bool, ServerStoreError> {
         self.0.retire(s).await
+    }
+    async fn services_on(
+        &self,
+        team: &TeamId,
+        s: &ServerId,
+    ) -> Result<Vec<MarketplaceName>, ServerStoreError> {
+        self.0.services_on(team, s).await
     }
     async fn retired(&self, s: &ServerId) -> Result<bool, ServerStoreError> {
         self.0.retired(s).await

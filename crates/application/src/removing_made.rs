@@ -27,7 +27,7 @@ where
     I: Ids + ?Sized,
     C: Clock + ?Sized,
 {
-    /// Removes `server`, which Weft made: only one on which no app is placed, through the same compare-and-sets as the
+    /// Removes `server`, which Weft made: only one on which no app is placed and no marketplace service is, through the same compare-and-sets as the
     /// autoscaler (drained, then retired). One whose agent never called in is buried (`ServerStore::bury`), so that an
     /// agent calling in at that moment either keeps its server, which is then drained as any is, or finds it retired
     /// and is never placed on. And one whose provider never said whether it made it is settled first: it is asked what
@@ -54,10 +54,11 @@ where
         let Some(record) = record.filter(|r| r.standing != Standing::Retired) else {
             return Ok(self.destroy_server(provider, &made).await?);
         };
-        drain_empty(self.servers, &record).await.map_err(|kept| still_on(&record, kept))?;
+        let now = self.clock.now();
+        drain_empty(self.servers, &record, now).await.map_err(|kept| still_on(&record, kept))?;
         let cloud = self.cloud();
         let leave = async {
-            retire_drained(self.servers, &record).await.map_err(|kept| still_on(&record, kept))?;
+            retire_drained(self.servers, &record, now).await.map_err(|kept| still_on(&record, kept))?;
             Ok(cloud.destroy_server(provider, &made).await?)
         };
         self.leaving(provider, &made, leave).await
@@ -82,7 +83,7 @@ where
     }
 
     async fn retire(&self, record: &ServerRecord) -> Result<(), AutoscaleError> {
-        retire_empty(self.servers, record).await.map_err(|kept| still_on(record, kept))
+        retire_empty(self.servers, record, self.clock.now()).await.map_err(|kept| still_on(record, kept))
     }
 
     /// `server` with its machine's id, asked of the provider when its answer never came; nothing when it has no such
@@ -112,6 +113,7 @@ where
 fn still_on(record: &ServerRecord, kept: Kept) -> AutoscaleError {
     match kept {
         Kept::RunsApps(apps) => AutoscaleError::RunsApps { server: record.id.to_string(), apps },
+        Kept::HoldsServices(holds) => holds.into(),
         Kept::Store(error) => AutoscaleError::Servers(error),
     }
 }

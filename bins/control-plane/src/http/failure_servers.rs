@@ -41,7 +41,8 @@ impl From<weft_application::RemoveError> for Failure {
             RemoveError::NotFound(_) => ErrorCode::NotFound,
             RemoveError::AlreadyRemoved(_)
             | RemoveError::MadeInCloud { .. }
-            | RemoveError::RunsApps { .. } => ErrorCode::Conflict,
+            | RemoveError::RunsApps { .. }
+            | RemoveError::HoldsServices(_) => ErrorCode::Conflict,
             RemoveError::Servers(_) => ErrorCode::Unavailable,
         };
         Self::new(code, error.to_string())
@@ -111,7 +112,9 @@ impl From<weft_application::AutoscaleError> for Failure {
         use weft_application::AutoscaleError;
         match error {
             AutoscaleError::Clouds(error) => error.into(),
-            AutoscaleError::RunsApps { .. } => Self::new(ErrorCode::Conflict, error.to_string()),
+            AutoscaleError::RunsApps { .. } | AutoscaleError::HoldsServices(_) => {
+                Self::new(ErrorCode::Conflict, error.to_string())
+            }
             AutoscaleError::Moving(error) => error.into(),
             other => Self::new(ErrorCode::Unavailable, other.to_string()),
         }
