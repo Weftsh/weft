@@ -47,11 +47,17 @@ impl CannotRun {
             Self::PlainProcesses => {
                 "`journalctl -u weft-agent` there says why its agent runs no containers".to_owned()
             }
+            // Weft gives its key up once an agent has called in (decision 0251), and installs nothing without one.
             Self::OlderAgent(_) => format!(
-                "`weft servers install {on}` puts the newest there, and if it still runs none, `journalctl -u \
+                "`weft servers rotate-key {on}` makes an SSH key to add there if Weft holds none, then `weft servers \
+                 install {on}` puts the newest agent there, and if it still runs no services, `journalctl -u \
                  weft-agent` there says why"
             ),
-            Self::NoRoom { .. } => "remove an app from it, or give one less memory".to_owned(),
+            Self::NoRoom { .. } => {
+                "remove an app from it or give one less memory, or delete a service on it (`weft marketplace \
+                 delete <name>`)"
+                    .to_owned()
+            }
         })
     }
 }

@@ -41,7 +41,8 @@ const ADAPTERS: [(&str, Named); 17] = [
 
 /// Crates that open connections: an adapter whose program depends on one has a client. So has one that asks for tokio's
 /// `net`, or names one of `SOCKETS`, as the workspace gives `net` to every crate that has tokio.
-const CLIENT_CRATES: [&str; 7] = ["hyper-util", "instant-acme", "lettre", "reqwest", "russh", "sqlx", "ureq"];
+const CLIENT_CRATES: [&str; 8] =
+    ["hyper-util", "instant-acme", "lettre", "reqwest", "russh", "sqlx", "ureq", "weft-reach"];
 
 /// How code opens a connection with tokio or the standard library alone. A server's own socket is none of these but
 /// `TcpStream`, which it is handed for each caller: the control plane, which serves, is held to `CLIENTS` alone.

@@ -66,6 +66,7 @@ fn refuses_an_adapter_that_depends_on_a_client_however_its_code_spells_it() {
         ("[dependencies]\nrussh.workspace = true\n", "russh"),
         ("[dependencies]\nlettre.workspace = true # mail\n", "lettre"),
         ("[dependencies]\nsqlx.workspace = true\n", "sqlx"),
+        ("[dependencies]\nweft-reach.workspace = true\n", "weft-reach"),
         ("[dependencies]\ntokio = { workspace = true, features = [\"net\"] }\n", "tokio's net"),
         ("[dependencies]\ntokio = { workspace = true, features = [\n    \"net\", # a\n] }\n", "tokio's net"),
         ("[dependencies.tokio]\nworkspace = true\nfeatures = [\"net\"]\n", "tokio's net"),

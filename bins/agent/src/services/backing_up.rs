@@ -8,25 +8,17 @@ use std::fs::{DirBuilder, File};
 use std::io::ErrorKind;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 
 use weft_adapter_crypto::{sha256_hex, sha256_of};
-use weft_contracts::{AgentBucket, AgentService};
-use weft_domain::ObjectKey;
 
 use super::folders::ServiceFolder;
-use super::restarting::{quoted, said_with};
 use super::running::DUMPS;
 use super::saying::WorkEnd;
-use super::work::END_CAME;
-use crate::apps::Apps;
-use crate::shelf::Opener;
+use super::work::Doing;
 
 /// The most S3 takes as one object, as `weft-adapter-s3` sends each.
 const LARGEST: u64 = 5 << 30;
-/// Where a dump is on its way to the bucket, beside the folder it was written in and out of the container's reach.
+/// Where a dump is on its way to the bucket or from it, beside the folder the container finds it in and out of its reach.
 const SENDING: &str = "sending";
 
 /// Where one work's dump is. It goes with this, however the work ended.
@@ -53,12 +45,27 @@ impl Dump {
         Path::new(DUMPS).join(name).display().to_string()
     }
 
+    /// Where one that comes from the bucket is until it was looked at, in a folder that is there.
+    pub(super) fn coming(&self) -> Result<&Path, String> {
+        self.readied().map_err(|e| format!("cannot make a folder for the dump: {e}"))?;
+        Ok(&self.sending)
+    }
+
+    /// Puts what came where the command reads it, in place of whatever the container left there.
+    pub(super) fn handed_over(&self) -> Result<(), String> {
+        std::fs::rename(&self.sending, &self.written)
+            .map_err(|e| format!("cannot hand the dump to the service: {e}"))
+    }
+
+    fn readied(&self) -> std::io::Result<()> {
+        let folder = self.sending.parent();
+        folder.map_or(Ok(()), |folder| DirBuilder::new().recursive(true).mode(0o700).create(folder))
+    }
+
     /// Takes what the command wrote out of the container's reach, for the agent's user alone.
     fn taken(&self) -> Result<&Path, String> {
         let cannot = |e: std::io::Error| format!("cannot take the dump to send it: {e}");
-        if let Some(folder) = self.sending.parent() {
-            DirBuilder::new().recursive(true).mode(0o700).create(folder).map_err(cannot)?;
-        }
+        self.readied().map_err(cannot)?;
         std::fs::rename(&self.written, &self.sending).map_err(|error| match error.kind() {
             ErrorKind::NotFound => "its command ended well and wrote no dump".to_owned(),
             _ => cannot(error),
@@ -101,49 +108,18 @@ pub(super) fn too_large(path: &Path) -> Option<String> {
     is.then(|| format!("the dump is larger than {} GB, the most one object may be", LARGEST >> 30))
 }
 
-pub(super) struct BackingUp {
-    pub(super) service: AgentService,
-    pub(super) bucket: AgentBucket,
-    pub(super) object: ObjectKey,
-    pub(super) command: Vec<String>,
-    /// How long the command may run.
-    pub(super) limit: Duration,
-    pub(super) dump: Dump,
-    /// Set while the command runs.
-    pub(super) writes: Arc<AtomicBool>,
-    pub(super) apps: Arc<Apps>,
-    pub(super) buckets: Opener,
-}
-
-impl BackingUp {
-    pub(super) fn run(self) -> WorkEnd {
-        self.backed_up().unwrap_or_else(|why| WorkEnd::Failed { why })
+pub(super) fn backed_up(doing: &Doing) -> Result<WorkEnd, String> {
+    doing.ran(doing.limit)?;
+    let dump = doing.dump.taken()?;
+    if let Some(why) = too_large(dump) {
+        return Err(why);
     }
-
-    fn backed_up(&self) -> Result<WorkEnd, String> {
-        let ran = self.apps.runtime().run_in(&self.service.id, &self.command, self.limit);
-        self.writes.store(false, Ordering::SeqCst);
-        let ran = ran.map_err(|e| e.to_string())?;
-        if ran.timed_out {
-            return Err(END_CAME.to_owned());
-        }
-        if !ran.succeeded {
-            let how = ran
-                .exit_code
-                .map_or_else(|| "was killed".to_owned(), |code| format!("exited with code {code}"));
-            return Err(said_with(format!("its command {how}"), &quoted(&self.service, ran.output_tail)));
-        }
-        let dump = self.dump.taken()?;
-        if let Some(why) = too_large(dump) {
-            return Err(why);
-        }
-        let (sha256, bytes) =
-            File::open(dump).and_then(sha256_of).map_err(|e| format!("cannot read the dump: {e}"))?;
-        (self.buckets)(&self.bucket)
-            .and_then(|bucket| bucket.put_file(&self.object, dump))
-            .map_err(|e| format!("the dump is not in the bucket: {e}"))?;
-        Ok(WorkEnd::BackedUp { bytes, sha256 })
-    }
+    let (sha256, bytes) =
+        File::open(dump).and_then(sha256_of).map_err(|e| format!("cannot read the dump: {e}"))?;
+    (doing.buckets)(&doing.bucket)
+        .and_then(|bucket| bucket.put_file(&doing.object, dump))
+        .map_err(|e| format!("the dump is not in the bucket: {e}"))?;
+    Ok(WorkEnd::BackedUp { bytes, sha256 })
 }
 
 #[cfg(test)]

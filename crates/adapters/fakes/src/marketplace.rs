@@ -389,6 +389,7 @@ mod tests {
     weft_testkit::marketplace_store_contract!((stores().0, ()));
     weft_testkit::marketplace_room_contract!((roomed(), ()));
     weft_testkit::marketplace_gone_contract!((roomed(), ()));
+    weft_testkit::server_services_contract!((roomed(), ()));
     weft_testkit::marketplace_links_contract!((stores(), ()));
     weft_testkit::marketplace_work_contract!((stores().0, ()));
     weft_testkit::marketplace_schedule_contract!((told(), ()));

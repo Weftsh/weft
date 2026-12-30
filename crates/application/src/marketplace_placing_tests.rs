@@ -4,14 +4,19 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
+use weft_adapter_fakes::{FakeServers, TestSshKeys};
 use weft_domain::marketplace::{RuntimeSpec, ServiceTemplate, TemplateStatus};
 use weft_domain::{
     AppLimits, Move, MoveCause, MoveId, MovePhase, Placement, ProjectId, Spread, SpreadPhase, Standing,
 };
-use weft_ports::{MoveStore, SpreadStore};
+use weft_ports::{InstallKeyStore, MoveStore, SpreadStore};
 
 use super::*;
+use crate::connect::Connect;
 use crate::marketplace::ShownService;
+use crate::server_install::{Install, Release, test_release};
+use crate::ssh_key::{Rotated, SshKey};
+use crate::ssh_key_given_up::KeysGivenUp;
 
 fn ours() -> TeamId {
     TeamId::parse("team_b").unwrap()
@@ -148,6 +153,11 @@ fn free_memory_is_what_apps_moves_spreads_and_services_leave() {
         let full = if what == "an app" { "srv_a" } else { "srv_b" };
         let why = provision(&world, 1024, "db", Some(full)).unwrap_err().to_string();
         assert!(why.starts_with(&format!("{full} has 512 MB free of the 1024 MB")), "{what}: {why}");
+        // The last of these holds a service and no app.
+        assert!(
+            why.contains("or delete a service on it (`weft marketplace delete <name>`)"),
+            "{what}: {why}"
+        );
         calls(&world, "srv_c", 768, |_| ());
         let other = if what == "an app" { "srv_b" } else { "srv_c" };
         assert_eq!(goes_to(&world, "db"), other, "{what}");
@@ -169,7 +179,8 @@ fn a_server_that_cannot_run_it_is_refused_by_name_with_what_to_do() {
             "srv_old",
             format!(
                 "says it runs no services, as an agent of an older release does (its agent is 0.4.0): `weft servers \
-                 install srv_old` puts the newest there, and if it still runs none, {log}. Or "
+                 rotate-key srv_old` makes an SSH key to add there if Weft holds none, then `weft servers install \
+                 srv_old` puts the newest agent there, and if it still runs no services, {log}. Or "
             ),
         ),
         (
@@ -181,11 +192,61 @@ fn a_server_that_cannot_run_it_is_refused_by_name_with_what_to_do() {
         ),
         (
             "srv_small",
-            "has 500 MB free of the 512 MB the service needs: remove an app from it, or give one less memory. Or "
+            "has 500 MB free of the 512 MB the service needs: remove an app from it or give one less memory, or \
+             delete a service on it (`weft marketplace delete <name>`). Or "
                 .into(),
         ),
     ] {
         assert_eq!(refused(&world, 512, Some(on)), format!("{on} {why}{other}"));
+    }
+}
+
+/// Does what the refusal of a server with an old agent says, command by command as it names them, where Weft has given up
+/// its SSH key (decision 0251) and where the team kept it.
+#[test]
+fn what_the_refusal_of_an_old_agent_says_to_run_works_in_its_order() {
+    const HOST: &str = "203.0.113.10";
+    const FACTS: &[u8] =
+        b"x86_64\n--- os-release\nPRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nVERSION_ID=\"24.04\"\nID=ubuntu\n\
+        --- weft\nsystemd=yes\nroot=root\n";
+    for kept in [false, true] {
+        let world = World::new();
+        world.ids.next("srv"); // srv_1 is the other team's.
+        let World { servers: store, sealer, clock, activity, .. } = &world;
+        let (keys, shell) = (TestSshKeys::default(), FakeServers::default());
+        let connect = Connect { store, keys: &keys, sealer, ids: &world.ids, clock };
+        let connected = block_on(connect.connect(&ours(), None, HOST, Some("deploy"), None, kept)).unwrap();
+        let id = connected.id.as_str();
+        shell.add(HOST, |_command, _stdin| (0, FACTS.to_vec(), Vec::new()));
+        shell.authorize(HOST, "deploy", &connected.key.unwrap().public_key);
+        calls(&world, id, 1024, |says| says.runs_services = false);
+        block_on(store.admit(&connected.id, &ours(), 7, "ed25519:07", None)).unwrap();
+        block_on(store.own_key_used(&connected.id, &ours(), Some("ed25519:07"), None)).unwrap();
+        let turn = KeysGivenUp { installs: store, sealer, shell: &shell, activity, clock };
+        assert_eq!(block_on(turn.give_up(&connected.id)).unwrap(), !kept);
+
+        let why = refused(&world, 512, Some(id));
+        let commands =
+            why.split('`').skip(1).step_by(2).filter_map(|said| said.strip_prefix("weft servers "));
+        let mut ran = Vec::new();
+        for (command, on) in commands.filter_map(|command| command.split_once(' ')) {
+            ran.push(command);
+            if command == "rotate-key" {
+                let key = SshKey { store, keys: &keys, sealer, shell: &shell, stamp: || 8 };
+                match block_on(key.rotate(&ours(), on)).unwrap() {
+                    Rotated::ToAdd { public_key } if !kept => shell.authorize(HOST, "deploy", &public_key),
+                    did => assert!(kept && matches!(did, Rotated::Done { .. }), "{did:?}"),
+                }
+            } else {
+                let install = Install { store, installs: store, sealer, shell: &shell, clock };
+                let release = Release { team: &ours(), stamp: 9, ..test_release() };
+                let did = block_on(install.install(on, &release, None, false));
+                assert!(did.is_ok(), "`weft servers {command} {on}`, kept {kept}: {}", did.unwrap_err());
+            }
+        }
+        assert_eq!(ran, ["rotate-key", "install"], "{why}");
+        calls(&world, id, 1024, |_| ());
+        assert_eq!(goes_to(&world, "db"), id, "the newest agent runs services");
     }
 }
 
@@ -220,7 +281,8 @@ fn with_none_named_the_refusal_says_what_stops_each_server() {
         refused(&world, 512, Some("  ")),
         "no server of the team's can take it. srv_c is draining: `weft servers undrain srv_c` takes it back; srv_b has \
          400 MB free of the 512 MB the service needs, srv_a has 500 MB free of the 512 MB the service needs: remove an \
-         app from it, or give one less memory. Or connect another with `weft servers connect <host>`"
+         app from it or give one less memory, or delete a service on it (`weft marketplace delete <name>`). Or connect \
+         another with `weft servers connect <host>`"
     );
 }
 

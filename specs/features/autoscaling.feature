@@ -84,6 +84,17 @@ Feature: Servers scale with load
     Then the command fails with exit code 6
     And it says "still runs 1 app(s): drain it first"
 
+  Scenario: A server a marketplace service is on is not destroyed, even by hand
+    Given a server with 600 MB is connected
+    And I ran `weft clouds connect hetzner --region fsn1 --max-servers 2` with the hetzner token "provider-token"
+    And I ran `weft servers create hetzner`
+    And the server Weft made calls in with 8192 MB
+    And the marketplace service shop-db is on the server Weft made
+    When I try to destroy the server Weft made
+    Then the command fails with exit code 6
+    And it says "runs shop-db, and a service does not move to another server: back it up"
+    And the cloud holds 1 server of Weft's
+
   Scenario: A server whose agent never calls in is given up on and destroyed, and scaling carries on
     Given a server with 4096 MB is connected
     And the server took its next job

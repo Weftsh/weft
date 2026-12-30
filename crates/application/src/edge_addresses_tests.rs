@@ -1,8 +1,7 @@
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::process::Command;
 
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, write_program};
 
 use super::EDGE_ADDRESSES;
 
@@ -40,8 +39,7 @@ esac
             state = dir.path().join("state").display(),
         );
         let stand_in = dir.path().join("ip");
-        std::fs::write(&stand_in, ip).unwrap();
-        std::fs::set_permissions(&stand_in, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_program(&stand_in, &ip);
         Self { dir }
     }
 

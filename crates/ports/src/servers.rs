@@ -4,6 +4,7 @@ use std::future::Future;
 
 use std::collections::BTreeSet;
 
+use weft_domain::marketplace::MarketplaceName;
 use weft_domain::{
     AgentReport, ConnectionKey, NeedsPlan, Placement, ProjectId, ServerCap, ServerConnection, ServerId,
     ServerLabel, ServerRecord, Standing, TeamId, Timestamp,
@@ -77,7 +78,8 @@ pub enum KeySeen<'a> {
 ///   of one of `projects`, and `placements_in` those on a server of `team` (`team_of`), whatever their project.
 /// - `stand` and `retire` are compare-and-sets (`specs/tla/Autoscaler.tla`, `specs/tla/WhoDrains.tla`): `stand` moves a
 ///   server from one standing to another only if it stands as `from`; `retire` moves a draining server on which no app
-///   is placed or spread, and that no move in flight leaves or takes (`MoveStore`), to retired. Each says whether it did.
+///   is placed or spread, that no move in flight leaves or takes (`MoveStore`), and that no marketplace service is on
+///   (`specs/tla/ServiceRuns.tla`), to retired, all judged in one step. Each says whether it did.
 ///   A `stand` to draining records who drains the server, the autoscaler with `autoscaler` and a person without
 ///   (`MoveStore::drained_by`), also of one that drains already, whose drain a person takes over so; one to active
 ///   forgets it. For the autoscaler, `stand` drains only a server beside which another of its team stays active and
@@ -98,6 +100,8 @@ pub enum KeySeen<'a> {
 ///   on. A server with no record is not.
 /// - `team_of` says whose a server is: the team whose agent first called for it or that buried it, retired or not,
 ///   and `None` for one with no record. It reads that server's record alone.
+/// - `services_on` names the marketplace services that are on one of a team's servers, by name. One that was deleted is not
+///   among them, though its server has yet to remove it (`GoneServices`).
 /// - How much memory a placed app has set aside changes as a deploy is handed out, in the same store: `FigureStore`.
 /// - What a server's team was last told of it changes with the word that tells it: `TellsOfServers`.
 pub trait ServerStore: FigureStore {
@@ -268,6 +272,12 @@ pub trait ServerStore: FigureStore {
             Ok(all)
         }
     }
+
+    fn services_on(
+        &self,
+        team: &TeamId,
+        server: &ServerId,
+    ) -> impl Future<Output = Result<Vec<MarketplaceName>, ServerStoreError>> + Send;
 
     fn retired(&self, server: &ServerId) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 

@@ -43,7 +43,7 @@ is deleted, its server is drained or lost, a newer image is out, or the disk is 
 
 - **The control plane** remembers every deleted service that had a server, which may have asked a moment before. It places
   a service in the step that finds the server active, and retires a server in the step that finds no service on it.
-- **The runtime's start and the agent's steps**: what `ServiceRuns.md` lists under "What it asks of the code".
+- **The runtime's start and the agent's steps**: what `ServiceRuns.md` asks of the code and takes as given.
 
 The changes that build 1, 2, 5 and 6 hold those, 6 with `DiskFloor.tla`.
 
