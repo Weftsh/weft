@@ -6,7 +6,7 @@ import { expect, type BrowserContext, type Page } from "@playwright/test";
 import { DEMO_URL, type Outputs, signInUrl } from "@weft/sdk";
 import { createBdd, type DataTable } from "playwright-bdd";
 
-import { NETWORKS_HREF, SERVERS_HREF } from "../../src/links.ts";
+import { MARKETPLACE_HREF, NETWORKS_HREF } from "../../src/links.ts";
 import { test } from "./fixtures.ts";
 import { kept } from "./kept.ts";
 import { answeredAt } from "./sign-in-address.ts";
@@ -16,27 +16,10 @@ const { When, Then } = createBdd(test);
 const WITHOUT = process.env.WEFT_TEST_BILLED_URL ?? "";
 const LINK = "Look around the demo";
 const SAID = "This is sample data";
-const SAMPLE = "sample-shop";
+/** The domain of every sample's address (`APPS_DOMAIN` of the contracts), which Projects shows for each. */
+const SAMPLE = "weft-demo.example";
 
 const now = Date.now();
-const live: Outputs["deployments.list"][number] = {
-  id: "dpl_sample",
-  branch: "main",
-  status: "ready",
-  production: true,
-  url: "https://sample-shop.weft-demo.example",
-  created_at: now - 300_000,
-};
-const shop: Outputs["projects.list"][number] = {
-  id: "prj_sample",
-  name: SAMPLE,
-  repo: "weft-samples/shop",
-  production_branch: "main",
-  url: live.url,
-  created_at: now - 900_000_000,
-  production: live,
-  newest: live,
-};
 const minute: Outputs["metrics.get"]["minutes"][number] = {
   at: now - 600_000,
   requests: 120,
@@ -58,13 +41,10 @@ const server = {
 };
 /** What the demo is to answer (epic #2430), by path. */
 const SAMPLES: readonly (readonly [RegExp, unknown])[] = [
-  [/^\/v1\/projects$/, [shop] satisfies Outputs["projects.list"]],
-  [/^\/v1\/projects\/[^/]+$/, shop],
-  [/\/deployments$/, [live] satisfies Outputs["deployments.list"]],
   [/\/logs$/, { lines: [], next: 0 } satisfies Outputs["logs.get"]],
   [/\/metrics$/, { minutes: [minute] } satisfies Outputs["metrics.get"]],
   [/\/uptime$/, { status: "up", answered: 60, checked: 60, checks: [], outages: [] } satisfies Outputs["uptime.get"]],
-  [/\/jobs$/, { project: SAMPLE, jobs: [] } satisfies Outputs["jobs.list"]],
+  [/\/jobs$/, { project: "shop", jobs: [] } satisfies Outputs["jobs.list"]],
   [/^\/v1\/servers$/, [server]],
   [/^\/v1\/clouds$/, [] satisfies Outputs["clouds.list"]],
   [/^\/v1\/edge$/, {} satisfies Outputs["edge.show"]],
@@ -109,28 +89,42 @@ When("I look around the demo", async ({ page, context }) => {
   await drawnInDemo(page);
 });
 
-/** The other tab of a scenario, which stands at the servers. */
+/** The other tab of a scenario. It has drawn the projects and waits at the marketplace, which reads on no timer: a page
+ * that does finds out by itself that who is signed in has changed, before the scenario goes on in it or in between. */
 const others = new WeakMap<BrowserContext, Page>();
 
-async function anotherTab(context: BrowserContext): Promise<Page> {
+async function toMarketplace(tab: Page): Promise<void> {
+  await tab.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Marketplace" }).click();
+  await expect(tab).toHaveURL((url) => url.pathname === MARKETPLACE_HREF);
+  await expect(tab.getByRole("heading", { level: 1, name: "Marketplace" })).toBeVisible();
+  await expect(tab.locator('[aria-busy="true"]')).toHaveCount(0);
+}
+
+async function anotherTab(context: BrowserContext, project: string): Promise<void> {
   const other = await context.newPage();
   others.set(context, other);
-  await other.goto(SERVERS_HREF);
-  return other;
+  await other.goto("/");
+  await expect(main(other).getByText(project).first()).toBeVisible();
+  await toMarketplace(other);
 }
 
 When("I look around the demo in two tabs", async ({ page, context }) => {
   await withSamples(context);
   await page.goto(DEMO_URL);
   await drawnInDemo(page);
-  await drawnInDemo(await anotherTab(context));
+  await expect(main(page).getByText(SAMPLE).first()).toBeVisible();
+  await anotherTab(context, SAMPLE);
   // Something is there to be left.
   await expect.poll(async () => (await kept(page))?.team).toBe("demo");
 });
 
-When("I open the servers in another tab", async ({ context }) => {
-  const other = await anotherTab(context);
-  await expect(other.getByRole("button", { name: "Sign out" })).toBeVisible();
+When("another tab has drawn {string} and waits at the marketplace", async ({ context }, project: string) => {
+  await anotherTab(context, project);
+  await expect(others.get(context)!.getByRole("button", { name: "Sign out" })).toBeVisible();
+});
+
+When("the other tab waits at the marketplace again", async ({ context }) => {
+  await toMarketplace(others.get(context)!);
 });
 
 When("I go on from the demo to GitHub as {string}", async ({ page }, login: string) => {
@@ -280,7 +274,9 @@ Then("I am still signed in as {string}", async ({ page }, login: string) => {
 async function bothTabs(page: Page, shows: (tab: Page) => Promise<void>, gone: readonly string[]): Promise<void> {
   const other = others.get(page.context())!;
   await shows(page);
-  await other.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Projects" }).click();
+  // The press alone, without the pointer coming over the link first: that fetches the page ahead, which finds out that who
+  // is signed in has changed and may take the link away before it is pressed.
+  await other.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Projects" }).dispatchEvent("click");
   for (const tab of [other, page]) {
     await shows(tab);
     const said = await tab.evaluate(() => document.body.innerText);
@@ -304,7 +300,7 @@ Then(
   async ({ page }, project: string) => {
     const demo = async (tab: Page) => {
       await drawnInDemo(tab);
-      await expect(tab.getByRole("list", { name: "Projects" })).toBeVisible();
+      await expect(main(tab).getByText(SAMPLE).first()).toBeVisible();
     };
     await bothTabs(page, demo, [project, "octocat"]);
   },

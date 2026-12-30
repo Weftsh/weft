@@ -78,9 +78,10 @@ Feature: Looking around the demo
     And the team has a project "mine-alone" from "acme/mine-alone"
     When I open the dashboard
     And I sign in with GitHub as "octocat"
-    And I open the servers in another tab
+    And another tab has drawn "mine-alone" and waits at the marketplace
     And I sign out
     And I look around the demo
     Then this tab, and the other as I go on in it, shows the demo and nothing of "mine-alone"
-    When I leave the demo
+    When the other tab waits at the marketplace again
+    And I leave the demo
     Then this tab, and the other as I go on in it, shows the sign-in page and nothing of the demo
