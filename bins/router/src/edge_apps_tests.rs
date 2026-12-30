@@ -20,6 +20,7 @@ use weft_adapter_crypto::RouterKey;
 use weft_adapter_fakes::TestCa;
 use weft_ports::Http01;
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
 use super::tests::{HOST, app, server, shop, visit};
 use crate::crossing::tests::{HERE, THERE, key as kept, router_at, serve_there};
@@ -352,7 +353,7 @@ async fn two_routers_whose_tables_each_name_the_other_do_not_send_a_plain_reques
         let (routers, taken, _data) = passing_to_each_other(sides).await;
         for (asked, (state, expected)) in routers.iter().zip(expected).enumerate() {
             taken.store(0, Ordering::SeqCst);
-            let answer = tokio::time::timeout(Duration::from_secs(10), visit(state, "/", VISITOR)).await;
+            let answer = Limit::of(Duration::from_secs(10)).wait_for(visit(state, "/", VISITOR)).await;
             let (status, body) = answer.unwrap_or_else(|_| panic!("{what}, asked {asked}: it went round"));
             assert_eq!((status, taken.load(Ordering::SeqCst)), expected, "{what}, asked {asked}: {body}");
         }

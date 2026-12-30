@@ -16,7 +16,9 @@ use weft_adapter_fakes::TestCa;
 use weft_contracts::RouterLoad;
 use weft_ports::Http01;
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
+use crate::waits::OUTLASTS_A_HALT;
 use crate::{Certificates, Forwarder, RouterState, router};
 
 const HOST: &str = "shop.example.com";
@@ -102,6 +104,11 @@ async fn send(state: &Arc<RouterState>, request: Request) -> (StatusCode, String
     (status, String::from_utf8_lossy(&body).into_owned())
 }
 
+/// What a held request was answered once it could be. The router would hold it for longer than any halt lasts.
+async fn let_go(held: tokio::task::JoinHandle<(StatusCode, String)>) -> (StatusCode, String) {
+    Limit::of(Duration::from_secs(10)).wait_for(held).await.expect("still held").unwrap()
+}
+
 fn load(state: &RouterState, dir: &TempDir) -> RouterLoad {
     state.report_load(1_000).unwrap();
     serde_json::from_slice(&std::fs::read(dir.path().join("load.json")).unwrap()).unwrap()
@@ -146,7 +153,7 @@ async fn says_which_moves_it_holds_requests_for_though_another_route_runs_the_sa
 async fn holds_a_request_for_an_app_on_its_way_here_and_serves_it_once_the_app_has_arrived_and_is_up() {
     let upstream = app("srv_2").await;
     let dir = server(&json!({"part": "arriving", "id": "mov_1"}), None, &[]);
-    let here = state(&dir, Forwarder::plain(1), Duration::from_secs(10));
+    let here = state(&dir, Forwarder::plain(1), OUTLASTS_A_HALT);
     let waiting = tokio::spawn({
         let here = Arc::clone(&here);
         async move { send(&here, visit("/cart")).await }
@@ -159,7 +166,7 @@ async fn holds_a_request_for_an_app_on_its_way_here_and_serves_it_once_the_app_h
     assert!(!waiting.is_finished(), "held while the app starts, as during a wake");
     assert_eq!(routed(&here, &dir), ["prj_1/rev_1"], "it may send to it now");
     listens(&dir, &upstream);
-    let (status, body) = waiting.await.unwrap();
+    let (status, body) = let_go(waiting).await;
     assert_eq!((status, body.as_str()), (StatusCode::OK, "srv_2 | /cart | 198.51.100.7 | theme=dark"));
 }
 
@@ -177,7 +184,7 @@ async fn tells_a_request_for_an_app_that_never_arrives_to_try_again() {
     });
     tokio::time::sleep(Duration::from_millis(100)).await;
     std::fs::write(dir.path().join("routes.json"), json!({"routes": []}).to_string()).unwrap();
-    let (status, body) = held.await.unwrap();
+    let (status, body) = let_go(held).await;
     assert_eq!((status, body.as_str()), (StatusCode::NOT_FOUND, "No app is deployed at shop.example.com.\n"));
 }
 
@@ -185,9 +192,9 @@ async fn tells_a_request_for_an_app_that_never_arrives_to_try_again() {
 async fn holds_a_leaving_apps_requests_then_sends_them_to_the_server_it_moved_to_naming_the_visitor() {
     let (leaving_app, target_app) = (app("srv_1").await, app("srv_2").await);
     let target_dir = server(&json!({"part": "arrived", "id": "mov_1"}), Some(&target_app), &["127.0.0.1"]);
-    let target = listening(state(&target_dir, Forwarder::plain(1), Duration::from_secs(10))).await;
+    let target = listening(state(&target_dir, Forwarder::plain(1), OUTLASTS_A_HALT)).await;
     let dir = server(&json!({"part": "leaving", "id": "mov_1"}), Some(&leaving_app), &[]);
-    let here = state(&dir, Forwarder::plain(target), Duration::from_secs(10));
+    let here = state(&dir, Forwarder::plain(target), OUTLASTS_A_HALT);
     assert!(routed(&here, &dir).is_empty(), "let go of, so the agent can stop it");
     let held = tokio::spawn({
         let here = Arc::clone(&here);
@@ -196,7 +203,7 @@ async fn holds_a_leaving_apps_requests_then_sends_them_to_the_server_it_moved_to
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(!held.is_finished(), "neither served here nor sent on before the switch");
     part(&dir, &json!({"part": "forwarding", "id": "mov_1", "to": "127.0.0.1"}), &[]);
-    let (status, body) = held.await.unwrap();
+    let (status, body) = let_go(held).await;
     assert_eq!(
         (status, body.as_str()),
         (StatusCode::OK, "srv_2 | /cart?item=7 | 198.51.100.7 | theme=dark"),
@@ -213,7 +220,7 @@ async fn holds_a_leaving_apps_requests_then_sends_them_to_the_server_it_moved_to
 async fn serves_here_again_a_request_held_for_a_move_that_was_cancelled() {
     let upstream = app("srv_1").await;
     let dir = server(&json!({"part": "leaving", "id": "mov_1"}), Some(&upstream), &[]);
-    let here = state(&dir, Forwarder::plain(1), Duration::from_secs(10));
+    let here = state(&dir, Forwarder::plain(1), OUTLASTS_A_HALT);
     let held = tokio::spawn({
         let here = Arc::clone(&here);
         async move { send(&here, visit("/")).await }
@@ -221,7 +228,7 @@ async fn serves_here_again_a_request_held_for_a_move_that_was_cancelled() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(!held.is_finished());
     part(&dir, &Value::Null, &[]);
-    let (status, body) = held.await.unwrap();
+    let (status, body) = let_go(held).await;
     assert_eq!((status, body.as_str()), (StatusCode::OK, "srv_1 | / | 198.51.100.7 | theme=dark"));
 }
 
@@ -329,7 +336,7 @@ async fn sends_requests_on_over_https_only_to_a_router_whose_certificate_is_for_
     };
     let dir = server(&forwarding, None, &[]);
     let trusting = Forwarder::tls(1, port, roots(&authority.root_pem()));
-    let here = state(&dir, trusting, Duration::from_secs(5));
+    let here = state(&dir, trusting, OUTLASTS_A_HALT);
     let (status, body) = send(&here, visit("/")).await;
     assert_eq!((status, body.as_str()), (StatusCode::OK, "srv_2 | / | 198.51.100.7 | theme=dark"));
     let stranger = TestCa::new().unwrap();

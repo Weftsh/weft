@@ -6,8 +6,8 @@ use axum::Router;
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use weft_adapter_fakes::FakeBuckets;
-use weft_domain::{JobState, ServerId, TeamId};
-use weft_ports::JobQueue;
+use weft_domain::{JobState, ServerConnection, ServerId, SshTarget, TeamId, Timestamp};
+use weft_ports::{JobQueue, ServerStore};
 
 use super::tests::{AGENT_TOKEN, State, agent, authed, call, project_with_builds, state};
 use crate::http::router;
@@ -47,6 +47,47 @@ async fn a_deploy_with_a_dockerfile_path_fails_on_an_agent_that_would_leave_it_o
     let (_, told) = authed(&app, Method::GET, &told, None).await;
     let events: Vec<_> = told.as_array().unwrap().iter().map(|delivery| &delivery["event"]).collect();
     assert_eq!(events, ["deploy.failed"], "it never started");
+}
+
+/// Weft installs over SSH alone, so a server it made in a cloud account is not sent to `weft servers install`, which
+/// refuses it.
+#[tokio::test]
+async fn a_deploy_refused_for_an_old_agent_says_what_gets_a_newer_one_by_how_the_server_is_reached() {
+    for connected in [false, true] {
+        let state = state();
+        let app = router(state.clone());
+        if connected {
+            let connection = ServerConnection {
+                id: ServerId::parse("srv_1").unwrap(),
+                team: TeamId::first(),
+                target: SshTarget::parse("203.0.113.10", None, None).unwrap(),
+                key: None,
+                host_key: None,
+                keep_key: false,
+                key_mark: 0,
+                created_at: Timestamp::from_millis(5),
+            };
+            state.servers.connect(connection, None).await.unwrap().unwrap();
+        }
+        let shop = json!({"name": "shop", "repo": "acme/shop"});
+        authed(&app, Method::POST, "/v1/projects", Some(shop)).await;
+        let path = json!({"dockerfile_path": "ci_cd/Dockerfile"});
+        authed(&app, Method::PUT, "/v1/projects/shop", Some(path)).await;
+        authed(&app, Method::POST, "/v1/projects/shop/deployments", None).await;
+        agent(&app, "/v1/agent/claim", json!({"server": "srv_1", "version": "0.1.1"})).await;
+        let deploy = deployed(&app).await;
+        let why = deploy["error"].as_str().unwrap();
+        for (command, for_connected) in [
+            ("`weft servers rotate-key srv_1`", true),
+            ("`weft servers install srv_1`", true),
+            ("`weft servers create <provider>`", false),
+            ("`weft servers drain srv_1`", false),
+            ("`weft servers destroy srv_1`", false),
+        ] {
+            assert_eq!(why.contains(command), connected == for_connected, "{command}, {connected}: {why}");
+        }
+        assert!(why.ends_with("Then deploy again"), "{why}");
+    }
 }
 
 #[tokio::test]

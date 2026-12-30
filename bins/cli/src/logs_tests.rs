@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use weft_contracts::{ErrorCode, RouterLink, RouterLinks};
 use weft_reach::Trust;
+use weft_testkit::time_that_ran::Limit;
 
 use super::{merge, open, open_at_most, whole_log};
 
@@ -82,7 +83,7 @@ fn prints_every_line_of_a_server_whose_lines_all_come_after_anothers() {
     let let_go = Arc::new(AtomicBool::new(false));
     let gone = Arc::clone(&let_go);
     let first = Answer(Cursor::new(lines(1).into_bytes()), move |taken| {
-        if taken == 0 && others.recv_timeout(Duration::from_secs(30)).is_err() {
+        if taken == 0 && Limit::of(Duration::from_secs(30)).recv(&others).is_err() {
             gone.store(true, Ordering::Release);
         }
         Ok(())

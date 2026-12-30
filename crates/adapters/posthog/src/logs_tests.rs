@@ -1,13 +1,14 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::sync::mpsc::{Receiver, channel};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use weft_domain::Timestamp;
 use weft_domain::log_line::{FieldValue, Level, LogLine, Origin, Program};
 use weft_reach::Trust;
 use weft_testkit::control_plane_log::line;
+use weft_testkit::time_that_ran::Limit;
 
 use super::*;
 
@@ -49,7 +50,7 @@ fn posthog_answering(status: &'static str) -> (PostHog, Receiver<Sent>) {
 
 /// The next request. It came in before its sender was answered, so one that is not here soon was never sent.
 fn arrived(received: &Receiver<Sent>) -> Sent {
-    received.recv_timeout(Duration::from_secs(5)).expect("a request was sent")
+    Limit::of(Duration::from_secs(5)).recv(received).expect("a request was sent")
 }
 
 async fn here() -> (PostHog, Receiver<Sent>) {
@@ -289,13 +290,13 @@ fn gives_up_on_an_endpoint_that_never_answers() {
         let silent = TcpListener::bind("127.0.0.1:0").unwrap();
         let host = format!("http://{}", silent.local_addr().unwrap());
         assert_eq!(PostHog::new(&host, KEY, &Trust::default()).limit, Duration::from_secs(10));
-        let started = Instant::now();
+        let limit = Limit::of(Duration::from_secs(5));
         let why = why_not_taken(
             &PostHog::new(&host, KEY, &Trust::default()).with_limit(Duration::from_millis(300)),
         )
         .await;
         assert!(why.contains("timeout"), "{why}");
-        assert!(started.elapsed() < Duration::from_secs(5), "waited {:?}", started.elapsed());
+        assert!(!limit.is_over(), "waited {:?}", limit.ran());
     });
 }
 

@@ -4,14 +4,16 @@
 // Covers: bins/control-plane/src/http/{sign_in,cli_login,preview_sign_in,page_policy,codes,cookies,canonical}
 // Covers: crates/domain/src/{session,cookie_site,cli_code} crates/application/src/invitations
 // Covers: crates/adapters/postgres/src/invitations web/dashboard/src/{sign-in,sign-in-preview,hosted-links}
+// Covers: bins/control-plane/src/http/demo_entry web/dashboard/src/demo
 // Covers: bins/control-plane/src/{cookie_reach,demo,trust} crates/adapters/github/src/lib
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import { area, ask, check, CP, deploy, done, E, equal, git, hostOf, includes, lacks, notHere, PATIENCE, push, quietly, repo, run, sleep, step, TREE, W, weft, write } from "../lib.mjs";
 import { chromium, close, github, letIn, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
 import { RELEASES } from "../machine.mjs";
 import { behindItsOwnCertificate, handsOnTo } from "../own-certificate.mjs";
-import { ownControl } from "../own-control.mjs";
+import { ownControl, PROGRAM } from "../own-control.mjs";
 import { newcomer, server, terminal } from "../team.mjs";
 
 area("signin", "Signing in on the way to somewhere");
@@ -219,6 +221,26 @@ await step("a control plane whose GitHub is behind a certificate that only its S
   await refused.context().close();
   await stop();
 }, { timeout: 60_000 });
+await step("an operator's digest of a reviewer's password starts a control plane, and the password in its place does not", async () => {
+  const own = ownControl(4779);
+  const password = "si-reviewers-own-password";
+  const digest = (input) => spawnSync(PROGRAM, ["digest-password"], { input, env: {}, encoding: "utf8", timeout: 20_000 });
+  const made = digest(`${password}\n`);
+  equal(made.status, 0, "how digest-password ended");
+  check(/^\$argon2id\$v=19\$\S+\n$/.test(made.stdout), "it printed something else than one digest");
+  const short = digest("too short\n");
+  equal([short.status === 0, short.stdout], [false, ""], "whether a short password has a digest");
+  includes(short.stderr, "fewer than 16 characters");
+  const reviewer = { WEFT_DEMO: "1", WEFT_DEMO_REVIEWER_EMAIL: "si-reviewer@example.com" };
+  await (await own.start("reviewer", { ...reviewer, WEFT_DEMO_REVIEWER_DIGEST: made.stdout.trim() }))();
+  const env = { ...own.settings, ...reviewer, WEFT_DEMO_REVIEWER_DIGEST: password };
+  const refused = spawnSync(PROGRAM, [], { env, encoding: "utf8", timeout: 20_000 });
+  equal(refused.status, 1, "how a control plane with the password for its digest ended");
+  includes(refused.stderr, "WEFT_DEMO_REVIEWER_DIGEST is not an Argon2id digest");
+  for (const said of [refused.stderr, fs.readFileSync(`${E}/walk/cp-reviewer.log`, "utf8")]) {
+    for (const secret of [password, made.stdout.trim(), reviewer.WEFT_DEMO_REVIEWER_EMAIL]) lacks(said, secret, "what it said as it started");
+  }
+}, { timeout: 60_000 });
 await step("a control plane with WEFT_DEMO=1 answers a browser in the demo from samples and lets it change nothing, and without it takes it for nobody", async () => {
   const own = ownControl(4779);
   const cookie = "weft_session=demo_walk";
@@ -243,6 +265,37 @@ await step("a control plane with WEFT_DEMO=1 answers a browser in the demo from 
   await stop();
   stop = await own.start("no-demo", {});
   equal((await who()).status, 401, "the same browser where the demo is off");
+  await stop();
+}, { timeout: 60_000 });
+await step("somebody signed out looks around the demo from the sign-in page, goes on from it to GitHub, and the link takes nobody's session", async () => {
+  const own = ownControl(4778);
+  const stop = await own.start("look-around", { WEFT_DEMO: "1", WEFT_OPEN_SIGN_UP: "1", WEFT_DASHBOARD_DIR: `${TREE}/web/dashboard/out` });
+  const page = await person();
+  const bar = page.getByRole("banner").getByText("This is sample data");
+  const looks = async () => {
+    await page.goto(`${own.at}/`);
+    await page.getByRole("link", { name: "Look around the demo" }).click();
+    await bar.waitFor();
+  };
+  await looks();
+  // A page without samples asks for nothing, so it is whole whatever the demo answers by now.
+  await page.getByRole("link", { name: "Marketplace", exact: true }).click();
+  await page.getByText("The demo leaves this out").waitFor();
+  for (const width of [1280, 375, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    equal(await sideways(page), 0, `pixels it scrolls sideways at ${width}`);
+    await shot(page, `signin-demo-${width}`);
+  }
+  write(`the demo's marketplace says: ${await words(page)}`);
+  await page.getByRole("button", { name: "Leave the demo" }).click();
+  await looks();
+  await page.getByRole("banner").getByRole("link", { name: "Continue with GitHub" }).click();
+  await github(page, "si-vera");
+  await page.getByRole("banner").getByText("si-vera").waitFor();
+  equal(await bar.count(), 0, "bars of the demo, signed in");
+  await page.goto(`${own.at}/v1/auth/demo`);
+  await page.getByRole("banner").getByText("si-vera").waitFor();
+  await page.context().close();
   await stop();
 }, { timeout: 60_000 });
 await close();

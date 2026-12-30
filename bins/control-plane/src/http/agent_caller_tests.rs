@@ -230,6 +230,8 @@ async fn an_install_key_works_for_the_agent_that_first_used_it_alone() {
     let (status, answer, handed) = claimed_as(&app, &install, Some(&thief)).await;
     assert_eq!((status, handed), (StatusCode::UNAUTHORIZED, None), "{answer}");
     assert!(answer["message"].as_str().unwrap().contains("Install the server again"), "{answer}");
+    let said = answer["message"].as_str().unwrap();
+    assert!(said.contains("For one Weft made in a cloud account"), "no install runs over that one: {said}");
     assert_eq!(
         claimed_as(&app, &own, Some(&agent)).await.0,
         StatusCode::OK,

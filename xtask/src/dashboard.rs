@@ -14,7 +14,7 @@ use crate::gates::{Mode, has_tool, missing};
 use crate::legs::Part;
 use crate::metadata::cargo;
 use crate::site::{chrome, pnpm};
-use crate::web_tests::Suite;
+use crate::web_suites::Suite;
 
 /// Where the browser features find the control plane (`web/dashboard/playwright.config.ts`).
 const CONTROL_PLANE: &str = "target/debug/weft-control-plane";

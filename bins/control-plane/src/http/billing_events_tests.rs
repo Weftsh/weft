@@ -12,6 +12,7 @@ use weft_domain::TeamId;
 use weft_domain::billing::STRIPE_EVENT_LEASE;
 use weft_ports::BillingStore;
 use weft_reach::Trust;
+use weft_testkit::time_that_ran::Limit;
 
 use super::super::router;
 use super::super::tests::{State, authed, state};
@@ -27,7 +28,7 @@ fn event(id: &str, kind: &str, object: &Value) -> String {
 
 async fn delivered(app: &Router, body: &str) -> (StatusCode, Value) {
     let answer = deliver(app, Some(signature(SECRET, 1, body)), body);
-    tokio::time::timeout(SOON, answer).await.expect("Stripe is answered while it still listens")
+    Limit::of(SOON).wait_for(answer).await.expect("Stripe is answered while it still listens")
 }
 
 /// The team's one checkout, paid at Stripe, and Stripe's word of it, of its subscription, and of its invoice.
@@ -103,7 +104,7 @@ async fn until<F: Future<Output = bool>>(what: &str, done: impl Fn() -> F) {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     };
-    tokio::time::timeout(SOON, looked).await.unwrap_or_else(|_| panic!("{what}"));
+    Limit::of(SOON).wait_for(looked).await.unwrap_or_else(|_| panic!("{what}"));
 }
 
 /// The lock is held as whatever changes the plan holds it. The events' effect is there as soon as it is free.

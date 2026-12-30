@@ -15,6 +15,7 @@ use crate::config::Config;
 use crate::github::SignInWithGitHub;
 use crate::importer::ImportFrom;
 use crate::own_macs::OwnMacs;
+use crate::reviewer::Reviewer;
 use crate::shell::Shell;
 pub use crate::stores::{AbuseOf, AutoscalingOf, InMemory, MovingOf, Postgres, StoreSet, Stores};
 
@@ -165,8 +166,8 @@ pub struct Parts<S: Stores> {
     pub clock: Arc<dyn Clock>,
     pub domains: Domains,
     pub token: String,
-    /// The operator's own agent token, for agents they start by hand; `None` accepts only servers' own keys.
-    pub agent_token: Option<String>,
+    /// Whom the operator's settings let in besides whoever holds `token`.
+    pub also_let_in: AlsoLetIn,
     /// Signs and checks each server's own key (decision 0041).
     pub server_keys: Arc<dyn MessageAuth>,
     /// Signs and checks each app's own key, `WEFT_TOKEN` (decision 0057).
@@ -192,6 +193,27 @@ pub struct Parts<S: Stores> {
     pub(crate) database: crate::database_settings::Database,
     /// The apps that wait for a server, as the last passes of the loops that find them left them.
     pub(crate) without_server: Arc<crate::still_short::WithoutServer>,
+}
+
+/// Whom the operator's settings let in besides whoever holds their own token.
+#[derive(Clone)]
+pub struct AlsoLetIn {
+    /// The operator's own agent token, for agents they start by hand; `None` accepts only servers' own keys.
+    pub agent_token: Option<String>,
+    /// Tells the demo's reviewer by an email and a password (decision 2432); `None` lets nobody sign in to the demo.
+    pub reviewer: Option<Arc<Reviewer>>,
+}
+
+impl std::fmt::Debug for AlsoLetIn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AlsoLetIn(<hidden>)")
+    }
+}
+
+impl AlsoLetIn {
+    pub(crate) fn by(config: &Config) -> Self {
+        Self { agent_token: config.agent_token.clone(), reviewer: Reviewer::set_by(config) }
+    }
 }
 
 impl<S: Stores> AppState<S> {
@@ -271,7 +293,7 @@ impl<S: Stores> AppState<S> {
             clock: Arc::new(clock),
             domains: domains_of(config),
             token: config.token.clone(),
-            agent_token: config.agent_token.clone(),
+            also_let_in: AlsoLetIn::by(config),
             server_keys: Arc::new(HmacSha256::ephemeral()),
             app_keys: Arc::new(HmacSha256::ephemeral()),
             macs: OwnMacs::ephemeral(),

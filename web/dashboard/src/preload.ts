@@ -4,11 +4,10 @@
 // that misses only costs a read.
 
 import { type Asked, askedAt } from "./asked.ts";
+import { inDemo, leftOut } from "./demo.ts";
 import {
   Access,
   Activity,
-  BuildOutput,
-  DeployForm,
   Domains,
   Jobs,
   Logs,
@@ -16,8 +15,6 @@ import {
   Metrics,
   NetworkCard,
   NewNetwork,
-  NewProject,
-  RunningList,
   Settings,
   StoppedNotice,
   TeamStorage,
@@ -37,6 +34,7 @@ function project(name: string, { tab, period }: Asked): void {
   StoppedNotice.preload();
   // Whether it has a Jobs tab.
   preload("jobs.list", { name });
+  if (inDemo() && leftOut(tab)) return;
   switch (tab) {
     case "deployments":
       preload("deployments.list", { name });
@@ -111,34 +109,6 @@ function team({ teamTab }: Asked): void {
       const unreachable: never = teamTab;
       return unreachable;
     }
-  }
-}
-
-/** The code of every tab of the page at `url`, and of its forms, for once the browser has nothing else to do. */
-export function tabsOf(url: URL): void {
-  if (url.pathname === "/") {
-    NewProject.preload();
-  } else if (url.pathname === "/project/") {
-    DeployForm.preload();
-    BuildOutput.preload();
-    RunningList.preload();
-    Variables.preload();
-    Domains.preload();
-    Logs.preload();
-    Metrics.preload();
-    Jobs.preload();
-    Access.preload();
-    Settings.preload();
-  } else if (url.pathname === "/networks/") {
-    NetworkCard.preload();
-    NewNetwork.preload();
-  } else if (url.pathname === "/marketplace/") {
-    // Marketplace page is a single chunk; catalog and services preload with the page reads.
-  } else if (url.pathname === "/team/") {
-    Members.preload();
-    Tokens.preload();
-    Webhooks.preload();
-    Activity.preload();
   }
 }
 

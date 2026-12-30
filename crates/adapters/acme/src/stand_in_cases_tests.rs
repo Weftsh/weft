@@ -3,6 +3,8 @@
 
 use std::time::Duration;
 
+use weft_testkit::time_that_ran::Limit;
+
 use super::*;
 
 fn account_file(held: &Held) -> std::path::PathBuf {
@@ -131,7 +133,7 @@ fn is_given_up_on(start: &'static str, wildcard: bool) {
                 held.issue(&board.host, &*board).await
             }
         };
-        let asked = tokio::time::timeout(Duration::from_secs(10), asked).await.map(|issued| issued.map(drop));
+        let asked = Limit::of(Duration::from_secs(10)).wait_for(asked).await.map(|issued| issued.map(drop));
         let Ok(Err(CertError::Unavailable(why))) = asked else { panic!("silent at {start}: {asked:?}") };
         assert!(why.contains("did not answer within"), "silent at {start}: {why}");
         assert_eq!(board.answer("token-0"), None, "silent at {start}: its answer was left up");

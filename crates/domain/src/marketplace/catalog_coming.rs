@@ -26,6 +26,10 @@ fn coming(
         exports: &[],
         backup: BackupCapability::NONE,
         recommended,
+        door: None,
+        updates_in_place: false,
+        runs_commands: false,
+        backup_holds: None,
     }
 }
 

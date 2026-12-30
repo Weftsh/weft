@@ -2535,6 +2535,13 @@
           "backup_byo_s3": {
             "type": "boolean"
           },
+          "backup_holds": {
+            "description": "What of yours a backup of it has in it, where that is worth knowing before one is set up.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "backup_restore": {
             "type": "boolean"
           },
@@ -2745,8 +2752,22 @@
       "MarketplaceServiceView": {
         "description": "A provisioned service as shown.",
         "properties": {
+          "address": {
+            "description": "The `https://` address people open it at. Absent for a service that is not opened in a browser.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "backup_bucket": {
             "description": "The bucket its backups go to.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "backup_holds": {
+            "description": "What of yours its backups have in them, as its template in the catalog says it.",
             "type": [
               "string",
               "null"
@@ -2777,6 +2798,10 @@
           },
           "name": {
             "type": "string"
+          },
+          "newer_image": {
+            "description": "Whether its template has a newer image, which opens the data the service has.",
+            "type": "boolean"
           },
           "own_bucket": {
             "description": "Whether that is the team's own bucket, opened with the key the team has for it.",
@@ -3755,7 +3780,7 @@
         "description": "`agents.rollout` and `agents.halt`: the release the control plane names, and its rollout once one started.",
         "properties": {
           "cannot_update": {
-            "description": "Servers on another version whose agents cannot take a release themselves: installed again, they move.",
+            "description": "Servers on another version whose agents cannot take a release themselves: each stays until somebody moves it.",
             "items": {
               "$ref": "#/components/schemas/StuckView"
             },
@@ -6381,7 +6406,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Show the agent release servers are moving to: its stage, each server that took it and how it went, and the servers that must be installed again to move",
+        "summary": "Show the agent release servers are moving to: its stage, each server that took it and how it went, and the servers that cannot update themselves",
         "tags": [
           "agents"
         ],

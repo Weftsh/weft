@@ -61,7 +61,7 @@ fn unpacked(text: &str) -> Option<String> {
     String::from_utf8(weft_domain::base64url::decode(text)?).ok()
 }
 
-fn redirect(to: &str, cookies: &[String]) -> Response {
+pub(super) fn redirect(to: &str, cookies: &[String]) -> Response {
     let mut response = (StatusCode::SEE_OTHER, [(header::LOCATION, to.to_owned())]).into_response();
     for cookie in cookies {
         if let Ok(value) = cookie.parse() {

@@ -9,7 +9,7 @@ use weft_application::{BuildError, Claim, ClaimFailed, Ended, MoveStep};
 use weft_contracts::{AgentHello, AssignedJob, Claimed, ErrorCode, LinesFrom, MoveReached};
 use weft_domain::{
     BuildEnd, DeployUrls, EnvTarget, JobId, JobKind, LeaseError, OurDomains, Project, ProjectId, RevisionId,
-    ServerId, TeamId, previous_commit,
+    ServerId, ServerReach, TeamId, previous_commit,
 };
 use weft_ports::{Heartbeat, JobQueueError, ServerStore};
 
@@ -203,7 +203,9 @@ async fn claim_one<S: Stores>(
     let assigned = assigned.after_a_prebuild(claim.built_ahead);
     let assigned =
         assigned.of_folder(folder).with_build(settings).with_worker_only(worker_only).with_related(related);
-    if let Some(why) = assigned.work.too_new_for(hello) {
+    if let Some(too_new) = assigned.work.too_new_for(hello) {
+        let connection = state.servers.connection(team, server).await.map_err(unavailable)?;
+        let why = too_new.why(ServerReach::of(connection.is_some()));
         return refused(state, team, server, &job, why).await;
     }
     // What it is held to on this server, as its routes will say (decision 0257).

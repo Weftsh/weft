@@ -44,7 +44,7 @@ pub struct RolloutView {
     /// Each server that took the release.
     #[serde(default)]
     pub took: Vec<TookView>,
-    /// Servers on another version whose agents cannot take a release themselves: installed again, they move.
+    /// Servers on another version whose agents cannot take a release themselves: each stays until somebody moves it.
     #[serde(default)]
     pub cannot_update: Vec<StuckView>,
     /// Servers whose router serves by another release than their agent runs, and has for longer than a server is given

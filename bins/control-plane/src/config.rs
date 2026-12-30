@@ -89,6 +89,9 @@ pub struct Config {
     pub preview_wildcard: bool,
     /// Whether anyone may look around a demo team of made-up samples (`WEFT_DEMO=1`, decision 2431); off unless set.
     pub demo: bool,
+    /// The email and the password's digest that sign a reviewer in to the demo (`WEFT_DEMO_REVIEWER_EMAIL`,
+    /// `WEFT_DEMO_REVIEWER_DIGEST`; decision 2432); nobody signs in to it without them.
+    pub reviewer: Option<crate::reviewer_settings::ReviewerSettings>,
 }
 
 /// Its secrets (tokens, keys, and the database's URL, which may hold a password) never show in a `{:?}`.
@@ -165,6 +168,8 @@ pub enum ConfigError {
         "WEFT_SIGN_UP_MIN_ACCOUNT_DAYS needs WEFT_OPEN_SIGN_UP=1: closed to sign-up, no team is ever made for anyone"
     )]
     AgeWithoutSignUp,
+    #[error(transparent)]
+    Reviewer(#[from] crate::reviewer_settings::ReviewerError),
 }
 
 /// A switch that is off unless it says on.
@@ -300,14 +305,7 @@ impl Config {
             return Err(ConfigError::MissingSecretKey);
         }
         let github_webhook_secret = get("WEFT_GITHUB_WEBHOOK_SECRET").filter(|s| !s.is_empty());
-        let public_url = get("WEFT_PUBLIC_URL")
-            .filter(|url| !url.is_empty())
-            .unwrap_or_else(|| format!("http://{listen}"))
-            .trim_end_matches('/')
-            .to_owned();
-        if !(public_url.starts_with("http://") || public_url.starts_with("https://")) {
-            return Err(ConfigError::BadPublicUrl);
-        }
+        let public_url = public_url(get("WEFT_PUBLIC_URL"), listen)?;
         let (github_app, weft_app) =
             (crate::github_settings::github_app(&get)?, crate::github_settings::weft_app(&get)?);
         let open_sign_up = open_sign_up(get("WEFT_OPEN_SIGN_UP").as_deref())?;
@@ -350,12 +348,23 @@ impl Config {
                 get("WEFT_PREVIEW_WILDCARD").as_deref(),
             )?,
             demo: switch("WEFT_DEMO", get("WEFT_DEMO").as_deref())?,
+            reviewer: crate::reviewer_settings::reviewer(&get, &weft_adapter_crypto::Argon2id)?,
             posthog: get("WEFT_POSTHOG_KEY").filter(|key| !key.is_empty()).map(|key| PostHogSettings {
                 host: get("WEFT_POSTHOG_HOST").unwrap_or_else(|| "https://us.i.posthog.com".to_owned()),
                 key,
             }),
         })
     }
+}
+
+/// `WEFT_PUBLIC_URL`: where it listens, unless it says.
+fn public_url(raw: Option<String>, listen: SocketAddr) -> Result<String, ConfigError> {
+    let url = raw.filter(|url| !url.is_empty()).unwrap_or_else(|| format!("http://{listen}"));
+    let url = url.trim_end_matches('/').to_owned();
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err(ConfigError::BadPublicUrl);
+    }
+    Ok(url)
 }
 
 fn mcp_url(raw: Option<String>) -> Result<Option<String>, ConfigError> {

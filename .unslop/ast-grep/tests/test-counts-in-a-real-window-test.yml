@@ -1,0 +1,76 @@
+id: test-counts-in-a-real-window
+valid:
+  # It waits for what the thing itself says, or goes on until there was one.
+  - 'fn f() { let limit = Limit::of(SOON); while !throttled() { assert(!limit.is_over(), "never throttled"); looks += 1; } }'
+  - 'fn f() { while !racing.is_over() || (noted == 0 && !limit.is_over()) { if there() { noted += 1; } } }'
+  - 'fn f() { while started.elapsed() < WITHIN || noted == 0 { noted += 1; } }'
+  - 'fn f() { loop { if racing.is_over() && noted > 0 { break; } noted += 1; } }'
+  - 'fn f() { loop { if racing.is_over() { if noted > 0 { break; } } noted += 1; } }'
+  # The count ends it too.
+  - 'fn f() { while seen < 5 && started.elapsed() < WITHIN { seen += 1; } }'
+  - 'fn f() { while started.elapsed() < WITHIN { seen += 1; if seen == 5 { break; } } }'
+  - 'fn f() -> bool { while Instant::now() < end { if there() { return true; } looks += 1; } false }'
+  - 'fn f() -> Result<()> { while Instant::now() < end { ask()?; asked += 1; } Ok(()) }'
+  - "fn f() { 'all: while Instant::now() < end { for one in all() { if one { break 'all; } looks += 1; } } }"
+  - 'fn f() { loop { if there() { break; } if Instant::now() > end { panic(); } looks += 1; } }'
+  # It counts nothing: `tests_connections.rs` of the Postgres adapter.
+  - 'fn f() { while started.elapsed() < Duration::from_secs(5) { refused.extend(all_at_once(&stores)); } }'
+  - 'fn f() { while started.elapsed() < WITHIN { left -= 1; } }'
+  # A number of rounds, timed.
+  - 'fn f() { let began = Instant::now(); for _ in 0..5 { done += 1; } let took = began.elapsed(); }'
+  - 'fn f() { while asked.load(Relaxed) < 5 { ticks.fetch_add(1, Relaxed); } }'
+invalid:
+  # `capped_tests.rs` and `prune_tests.rs` of buildah's adapter as they were.
+  - |
+    fn f() {
+        let ticks = AtomicU64::new(0);
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_millis(400) {
+            ticks.fetch_add(1, Ordering::Relaxed);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert(ticks.load(Ordering::Relaxed) >= 150, "too few");
+    }
+  - |
+    fn f() {
+        threads.spawn(|| {
+            let started = Instant::now();
+            while started.elapsed() < Duration::from_secs(4) {
+                let building = store.building().unwrap();
+                if store.dir().join("bases/node=22").exists() {
+                    noted.fetch_add(1, Ordering::Relaxed);
+                }
+                drop(building);
+            }
+        });
+    }
+  # The clock's other spellings.
+  - 'fn f() { while Instant::now() < end { ticks += 1; } }'
+  - 'fn f() { while end > std::time::Instant::now() { ticks += 1; } }'
+  - 'fn f() { while tokio::time::Instant::now() <= end { ticks += 1; } }'
+  - 'fn f() { while SystemTime::now() < end { ticks += 1; } }'
+  - 'fn f() { while Instant::now() - started < WITHIN { ticks += 1; } }'
+  - 'fn f() { while Instant::now().duration_since(started) < WITHIN { ticks += 1; } }'
+  - 'fn f() { while self.started.elapsed().as_millis() < 400 { ticks += 1; } }'
+  - 'fn f() { while WITHIN > started.elapsed() { ticks += 1; } }'
+  - 'fn f() { while !(started.elapsed() >= WITHIN) { ticks += 1; } }'
+  - 'fn f() { while (started.elapsed() < WITHIN) { ticks += 1; } }'
+  - 'fn f() { while !limit.is_over() { ticks += 1; } }'
+  - 'fn f() { while !Limit::is_over(&limit) { ticks += 1; } }'
+  - 'fn f() { while limit.ran() < WITHIN { ticks += 1; } }'
+  # A `loop` that it ends.
+  - 'fn f() { loop { if started.elapsed() >= WITHIN { break; } ticks.fetch_add(1, Relaxed); } }'
+  - 'fn f() { loop { ticks.fetch_add(1, Relaxed); if Instant::now() > end { break; } } }'
+  - 'fn f() { loop { if limit.is_over() { return ticks; } ticks += 1; } }'
+  - 'fn f() { loop { if Instant::now() < end { ticks += 1; } else { break; } } }'
+  - 'fn f() { let ticks = loop { if started.elapsed() > WITHIN { break ticks; } ticks += 1; }; }'
+  - "fn f() { 'all: loop { if started.elapsed() > WITHIN { break 'all; } ticks += 1; } }"
+  # The count's.
+  - 'fn f() { while started.elapsed() < WITHIN { ticks = ticks + 1; } }'
+  - 'fn f() { while started.elapsed() < WITHIN { AtomicU64::fetch_add(&ticks, 1, Relaxed); } }'
+  - 'fn f() { while started.elapsed() < WITHIN { *ticks.lock().unwrap() += 1; } }'
+  - 'fn f() { while started.elapsed() < WITHIN { read += from.read(&mut some).unwrap(); } }'
+  - 'fn f() { while started.elapsed() < WITHIN { match ask() { Ok(_) => {} Err(_) => failed += 1 } } }'
+  # What ends a loop or a closure inside it does not end it.
+  - 'fn f() { while started.elapsed() < WITHIN { loop { if there() { break; } } ticks += 1; } }'
+  - 'fn f() { while started.elapsed() < WITHIN { let got = (|| { ask()?; Some(1) })(); ticks += 1; } }'

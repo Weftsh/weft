@@ -9,6 +9,7 @@ use tokio::sync::watch;
 use weft_adapter_fakes::MemoryDns;
 use weft_domain::{Activity, ProjectId, ServerId, TeamId};
 use weft_ports::{ActivityStore, AlertStore, DnsListing, EdgeStore, EdgeWritten};
+use weft_testkit::time_that_ran::Limit;
 use weft_testkit::traced_through;
 
 use super::*;
@@ -61,7 +62,7 @@ impl Shared {
     /// Whether it is listed `times` times within `most`.
     async fn listed_within(&self, times: u32, most: Duration) -> bool {
         let mut listings = self.0.listings.subscribe();
-        tokio::time::timeout(most, listings.wait_for(|n| *n >= times)).await.is_ok()
+        Limit::of(most).wait_for(listings.wait_for(|n| *n >= times)).await.is_ok()
     }
 }
 
@@ -169,7 +170,9 @@ async fn asks_nothing_of_a_provider_that_said_to_wait_until_the_wait_is_over() {
     *provider.0.limited.lock().unwrap() = None;
     challenge(&state).await;
     assert!(provider.listed_within(2, LONG).await, "what changed meanwhile is published once it is");
-    assert!(started.elapsed() >= wait, "{:?}", started.elapsed());
+    // ast-grep-ignore: test-limit-counts-a-halt (a real time: the wait the provider asked for)
+    let waited = started.elapsed() >= wait;
+    assert!(waited, "{:?}", started.elapsed());
 }
 
 /// What the made-up provider answers, about the operator's own token there.

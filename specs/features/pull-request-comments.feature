@@ -37,3 +37,23 @@ Feature: A pull request says where its preview is
     Then pull request #7 has one comment from Weft saying "| Building | Private: `http://shop.internal` |"
     And pull request #7 has one comment from Weft saying "shop is private: it has no public address"
     And pull request #7's comment from Weft does not say "https://feature-login--shop.preview.test"
+
+  Scenario: A preview that was only ever skipped has no address in the comment, until a push builds
+    Given the repository acme/shop has this vercel.json:
+      """
+      { "buildCommand": "true", "ignoreCommand": "echo \"$VERCEL_GIT_COMMIT_MESSAGE\" | grep -qF '[skip deploy]'" }
+      """
+    And a server is connected
+    And pull request #7 from "feature/login" is open on acme/shop
+    When GitHub delivers a push of "feature/login" at commit "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d" by "Ada Lovelace" saying "Fix a typo [skip deploy]" to acme/shop
+    And the server takes its next job
+    Then pull request #7 has one comment from Weft saying "exited 0: vercel.json's ignoreCommand skips this deploy"
+    And pull request #7 has one comment from Weft saying "There is no preview: the newest push was skipped"
+    And pull request #7's comment from Weft does not say "https://feature-login--shop.preview.test"
+    When GitHub delivers a push of "feature/login" at commit "2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e" by "Ada Lovelace" saying "Fix the cart" to acme/shop
+    And the server takes its next job
+    Then pull request #7 has one comment from Weft saying "| Ready | https://feature-login--shop.preview.test |"
+    When GitHub delivers a push of "feature/login" at commit "3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f" by "Ada Lovelace" saying "Fix a word [skip deploy]" to acme/shop
+    And the server takes its next job
+    Then pull request #7 has one comment from Weft saying "The newest push was skipped, so the preview is the one from before"
+    And pull request #7 has one comment from Weft saying "https://feature-login--shop.preview.test"

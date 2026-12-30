@@ -63,7 +63,10 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
   `--script <file>` one alone. Let it wait for what the script says, or hold the clock: a `date` and a `sleep` of the test's
   own first in `PATH`, node's mocked timers and `Date.now`.
 - **So does a dashboard scenario**: `cargo xtask shake --dashboard` when you add or edit one or a step of one, as CI does
-  (`--scenario <file>:<line>` for one alone). Let it wait for what the page itself says.
+  (`--scenario <file>:<line>` for one alone). Let it wait for what the page itself says. A step that records what a page
+  asks for, or leaves a second tab waiting, starts on a page that reads on no timer, and waits until that one is drawn:
+  Projects and Deployments read again every 2 to 3 seconds while anything is building, and in the demo something always is
+  (`askedByEach` in `web/dashboard/tests/steps/demo.ts`).
 - **A test that holds code to a time limit, or counts how often it asks again, has a clock of its own**: a busy machine
   uses up 10 ms, or 2 seconds, while the code is right. In Rust `#[tokio::test(start_paused = true)]` and tokio's
   `Instant`; over a real socket, where the limit must not pass, also a blocking task, as tokio moves that clock on while
@@ -85,6 +88,9 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
   clock goes on. `Limit` of `weft_testkit::time_that_ran`: `is_over()` in a loop, `wait_for(future)` for `timeout`,
   `recv(&receiver)` for `recv_timeout`. The rule pack refuses the clock itself (`test-limit-counts-a-halt`); its note says
   how a line about a real time keeps it.
+- **What must succeed within the product's own limit is given one no halt uses up, or a paused clock**: that limit counts
+  the halt too, and the rule pack does not see it. The router's tests get `Waits::GIVEN`, ten minutes for each
+  (`bins/router/src/waits.rs`), and name a short one only where a test is about it running out.
 - **A step you change is tried in scenarios that use it**: `cargo xtask scenarios` names them after those the change adds
   or edits, at most 12 of `weft-features` and 4 of the dashboard. A step is its words, its function and the comments
   right above it; those come first. A change elsewhere in its file, such as in a helper, counts for every step there.

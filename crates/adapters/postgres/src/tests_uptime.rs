@@ -10,6 +10,7 @@ use tokio::task::JoinHandle;
 use weft_domain::{CHECK_MINUTE_MS, Check, Found, ProjectId, Timestamp, UptimeStanding, UptimeStatus};
 use weft_ports::{Recorded, TellsOfUptime, UptimeStore};
 use weft_testkit::tells_of_servers::word;
+use weft_testkit::time_that_ran::Limit;
 use weft_testkit::uptime_store::answered;
 
 use crate::project_deletion::BY_ID;
@@ -39,13 +40,13 @@ fn records(stores: &PgStores, check: Check) -> JoinHandle<Recorded> {
 }
 
 async fn done<T>(task: JoinHandle<T>) -> T {
-    tokio::time::timeout(FOR_EVER, task).await.expect("nothing waits for ever").unwrap()
+    Limit::of(FOR_EVER).wait_for(task).await.expect("nothing waits for ever").unwrap()
 }
 
 /// Returns once `task` is done or, with it, `many` callers wait for a row.
 async fn done_or_waiting<T>(stores: &PgStores, task: &JoinHandle<T>, many: i64) {
     let waited = until_waiting(stores, many, task);
-    tokio::time::timeout(FOR_EVER, waited).await.expect("it ends, or waits");
+    Limit::of(FOR_EVER).wait_for(waited).await.expect("it ends, or waits");
 }
 
 /// Holds the row of the claimed minute of `check`, which whoever keeps it has to write.

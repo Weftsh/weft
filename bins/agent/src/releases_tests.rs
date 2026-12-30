@@ -171,6 +171,7 @@ fn does_not_update_itself_without_wefts_key_or_when_started_from_elsewhere() {
     let keyless = Releases::new(server.data.path(), None, Some(&exe));
     assert!(!keyless.updates_itself());
     assert!(keyless.why_not().unwrap_or_default().contains("without Weft's release key"));
+    assert!(keyless.why_not().unwrap_or_default().contains("For one Weft made in a cloud account"));
     let elsewhere =
         Releases::new(server.data.path(), Some(server.weft.public_key()), Some(server.published.path()));
     assert!(!elsewhere.updates_itself());

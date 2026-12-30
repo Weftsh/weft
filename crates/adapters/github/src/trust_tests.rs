@@ -1,17 +1,17 @@
-//! Whose word the three clients take for GitHub's certificate (decision 2228): Mozilla's authorities', and where those
+//! Whose word the four clients take for GitHub's certificate (decision 2228): Mozilla's authorities', and where those
 //! refuse it, those in the file the operator named. Each is tried by what the control plane has it do.
 
 use std::path::PathBuf;
 
 use weft_domain::{RepoRef, RepoToken};
-use weft_ports::{GitHubApp as _, PullRequests as _};
+use weft_ports::{ChangesBase, GitHubApp as _, PullRequests as _, RepoChanges as _};
 use weft_testkit::own_authority::OwnAuthority;
 
 use super::*;
 use crate::app::tests::the_apps_key;
 
-/// What the three ask as they are used below, in order.
-const ASKED: [&str; 8] = [
+/// What the four ask as they are used below, in order.
+const ASKED: [&str; 9] = [
     "POST /login/oauth/access_token",
     "GET /user",
     "GET /user/orgs?per_page=100&page=1",
@@ -20,6 +20,7 @@ const ASKED: [&str; 8] = [
     "GET /app/installations/7",
     "GET /repos/acme/shop/issues/1/comments?per_page=100&page=1",
     "POST /repos/acme/shop/issues/1/comments",
+    "GET /repos/acme/shop/compare/heads%2Fmain...aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa?per_page=1",
 ];
 
 fn answer(call: &str) -> (u16, &'static str) {
@@ -28,13 +29,14 @@ fn answer(call: &str) -> (u16, &'static str) {
         "GET /user" => (200, r#"{"id":7,"login":"ada"}"#),
         "GET /app/installations/7" => (200, r#"{"account":{"login":"acme","type":"Organization"}}"#),
         "POST /repos/acme/shop/issues/1/comments" => (201, "{}"),
+        compared if compared.contains("/compare/") => (200, r#"{"status":"identical","files":[]}"#),
         _ => (200, "[]"),
     }
 }
 
-/// Somebody signed in, the App asked for an installation and a comment made, each at `url` by a client that goes by the
+/// Somebody signed in, the App asked for an installation, a comment made and two commits compared, each at `url` by a client that goes by the
 /// authorities in `file`: what each came to.
-fn used(url: &str, file: Option<PathBuf>) -> [(&'static str, Result<(), String>); 3] {
+fn used(url: &str, file: Option<PathBuf>) -> [(&'static str, Result<(), String>); 4] {
     let trust = Trust::new(file);
     let runtime = tokio::runtime::Runtime::new().unwrap();
     runtime.block_on(async {
@@ -46,10 +48,13 @@ fn used(url: &str, file: Option<PathBuf>) -> [(&'static str, Result<(), String>)
         let comments = GitHubPullRequests::without_token(url, &trust).holding(&token);
         let shop = RepoRef::parse("acme/shop").unwrap();
         let said = comments.upsert_comment(&shop, 1, &weft_testkit::pull_requests::saying("Ready")).await;
+        let changes = GitHubRepoChanges::without_token(url, &trust).holding(&token);
+        let compared = changes.between(&shop, &ChangesBase::Branch("main".to_owned()), &"a".repeat(40)).await;
         [
             ("sign-in", signed_in.map(drop).map_err(|e| e.to_string())),
             ("the App", installed.map(drop).map_err(|e| e.to_string())),
             ("pull request comments", said.map_err(|e| e.to_string())),
+            ("changed files", compared.map(drop).map_err(|e| e.to_string())),
         ]
     })
 }

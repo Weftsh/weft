@@ -6,6 +6,7 @@ use std::time::Duration;
 use weft_domain::{BucketArea, ObjectKey};
 use weft_ports::{ObjectStore, StoreError, StoreOperation};
 use weft_testkit::blob_store::{Answer, Asked};
+use weft_testkit::time_that_ran::Limit;
 
 use super::{S3Location, S3Store};
 use weft_ports::BlobStore;
@@ -227,7 +228,8 @@ fn gives_up_on_a_bucket_that_takes_a_request_and_never_answers() {
             done.send(answers).unwrap();
         });
     });
-    let answers = said.recv_timeout(Duration::from_secs(10)).expect("still waiting on the bucket after 10 s");
+    let answers =
+        Limit::of(Duration::from_secs(10)).recv(&said).expect("still waiting on the bucket after 10 s");
     assert_eq!(answers, (true, true, true));
 }
 

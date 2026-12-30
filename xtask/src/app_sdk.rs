@@ -10,7 +10,7 @@ use serde_json::Value;
 use crate::Result;
 use crate::gates::{Mode, has_tool, missing};
 use crate::site::pnpm;
-use crate::web_tests::Suite;
+use crate::web_suites::Suite;
 
 /// Our npm organisation, the only scope the release can publish to: `weft` on npm is not ours to publish under.
 const SCOPE: &str = "@weftsh/";

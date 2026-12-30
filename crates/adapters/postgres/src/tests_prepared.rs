@@ -5,9 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use sqlx::{Connection, PgConnection};
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::sleep;
 use weft_domain::{TeamId, Timestamp};
 use weft_ports::AccountStore;
+use weft_testkit::time_that_ran::Limit;
 use weft_testkit::traced_through;
 
 use crate::connections::Connections;
@@ -126,7 +127,10 @@ fn connections_that_grow_old_in_a_quiet_pool_are_replaced_by_prepared_ones_befor
                 sleep(Duration::from_millis(20)).await;
             }
         };
-        timeout(SOON, replaced).await.expect("an old connection waits for a caller to be replaced");
+        Limit::of(SOON)
+            .wait_for(replaced)
+            .await
+            .expect("an old connection waits for a caller to be replaced");
 
         quiet(&stores, shares.kept()).await;
         let mut connection = stores.pool.pool().try_acquire().expect("a caller would wait for a connection");
@@ -211,7 +215,7 @@ fn a_call_that_finds_none_idle_takes_one_given_back_before_one_that_is_still_ope
         let mut holds = admin.begin().await.unwrap();
         sqlx::query("LOCK TABLE sessions, projects, team_cloud_accounts").execute(&mut *holds).await.unwrap();
         let mut held: Vec<_> = std::iter::from_fn(|| stores.pool.pool().try_acquire()).collect();
-        let asked = Instant::now();
+        let limit = Limit::of(Duration::from_secs(2));
         let call = tokio::spawn({
             let stores = stores.clone();
             async move { read(&stores).await }
@@ -220,7 +224,7 @@ fn a_call_that_finds_none_idle_takes_one_given_back_before_one_that_is_still_ope
         assert!(!call.is_finished(), "it found a connection");
         held.pop();
         assert_eq!(call.await.unwrap().unwrap(), 1);
-        assert!(asked.elapsed() < Duration::from_secs(2), "it waited {:?}", asked.elapsed());
+        assert!(!limit.is_over(), "it waited {:?}", limit.ran());
         // The one it left is there for the next.
         let many = stores.shares.kept() + 1;
         let opened = async {
@@ -228,7 +232,7 @@ fn a_call_that_finds_none_idle_takes_one_given_back_before_one_that_is_still_ope
                 sleep(Duration::from_millis(5)).await;
             }
         };
-        timeout(SOON, opened).await.expect("the one that was opened is gone");
+        Limit::of(SOON).wait_for(opened).await.expect("the one that was opened is gone");
     });
 }
 

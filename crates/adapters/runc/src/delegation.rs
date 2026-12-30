@@ -6,6 +6,8 @@
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
+use weft_domain::ServerReach;
+
 use crate::host::Host;
 use crate::runtime::RuncRuntime;
 
@@ -19,8 +21,13 @@ pub(crate) const SUBGROUP: &str = "agent";
 const CONTROLLERS: [&str; 3] = ["cpu", "memory", "pids"];
 
 /// What the unit needs, for the agent to say where it says why its apps are held to no limits.
-const UNIT: &str = "its systemd unit needs `Delegate=cpu memory pids` and `DelegateSubgroup=agent` (systemd 254 or \
-                    later): install it again";
+fn unit() -> String {
+    format!(
+        "its systemd unit needs `Delegate=cpu memory pids` and `DelegateSubgroup=agent` (systemd 254 or later), as an \
+         install writes it. {}",
+        ServerReach::newest_agent_either_way("<server>")
+    )
+}
 
 /// The cgroup handed to an agent running as `uid`, under `root` (`ROOT`), whose `/proc/self/cgroup` is `own`: its
 /// containers' cgroups are made in it. Why not, when it was handed none.
@@ -33,12 +40,12 @@ pub(crate) fn base(root: &Path, own: &str, uid: u32) -> Result<String, String> {
     let path = unified(own).ok_or("its cgroup is not one cgroup v2 path")?;
     let base = match path.rsplit_once('/') {
         Some((base, SUBGROUP)) if !base.is_empty() => base,
-        _ => return Err(format!("it runs in {path}, not in a subgroup of a cgroup of its own: {UNIT}")),
+        _ => return Err(format!("it runs in {path}, not in a subgroup of a cgroup of its own: {}", unit())),
     };
     let dir = folder(root, base);
     let owner = dir.metadata().map_err(|e| format!("cannot read {}: {e}", dir.display()))?.uid();
     if owner != uid {
-        return Err(format!("{base} is not its own to make cgroups in: {UNIT}"));
+        return Err(format!("{base} is not its own to make cgroups in: {}", unit()));
     }
     let given = std::fs::read_to_string(dir.join("cgroup.controllers")).unwrap_or_default();
     let missing: Vec<&str> = CONTROLLERS
@@ -47,7 +54,7 @@ pub(crate) fn base(root: &Path, own: &str, uid: u32) -> Result<String, String> {
         .filter(|wanted| !given.split_whitespace().any(|c| c == *wanted))
         .collect();
     if !missing.is_empty() {
-        return Err(format!("{base} is not handed the {} controllers: {UNIT}", missing.join(" and ")));
+        return Err(format!("{base} is not handed the {} controllers: {}", missing.join(" and "), unit()));
     }
     Ok(base.to_owned())
 }

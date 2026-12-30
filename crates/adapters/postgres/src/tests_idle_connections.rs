@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use sqlx::pool::PoolConnection;
 use sqlx::{Error, PgPool, Postgres};
-use tokio::time::{sleep, timeout};
+use tokio::time::sleep;
+use weft_testkit::time_that_ran::Limit;
 
 use crate::shares::Shares;
 use crate::tests::{empty, run};
@@ -39,7 +40,7 @@ async fn cut(admin: &PgPool, name: &str) {
             sleep(Duration::from_millis(5)).await;
         }
     };
-    timeout(SOON, gone).await.expect("a connection was not cut");
+    Limit::of(SOON).wait_for(gone).await.expect("a connection was not cut");
 }
 
 async fn accepts(admin: &PgPool, name: &str, yes: bool) {
@@ -66,7 +67,7 @@ pub(crate) async fn quiet_beside(stores: &PgStores, used: u32, many: u32) {
             sleep(Duration::from_millis(5)).await;
         }
     };
-    let settled = timeout(SOON, settled).await;
+    let settled = Limit::of(SOON).wait_for(settled).await;
     settled.unwrap_or_else(|_| panic!("{} open, {} idle", stores.pool.size(), stores.pool.pool().num_idle()));
 }
 
@@ -80,7 +81,7 @@ pub(crate) async fn freed(stores: &PgStores, many: u32, gives_up: Duration) {
             sleep(Duration::from_millis(5)).await;
         }
     };
-    let freed = timeout(gives_up, freed).await;
+    let freed = Limit::of(gives_up).wait_for(freed).await;
     freed.unwrap_or_else(|_| panic!("a place is not free: {} are taken, not {many}", stores.pool.size()));
 }
 
@@ -97,7 +98,7 @@ pub(crate) async fn hold_all(stores: &PgStores) -> Vec<PoolConnection<Postgres>>
             }
         }
     };
-    let holds = timeout(SOON, holds).await;
+    let holds = Limit::of(SOON).wait_for(holds).await;
     assert!(holds.is_ok(), "{} of {} can be had", held.len(), stores.shares.all());
     held
 }
@@ -186,7 +187,8 @@ fn after_a_restart_each_connection_fails_one_call_at_most() {
         back.store(true, Ordering::Relaxed);
         let mut failures = 0;
         for caller in callers {
-            failures += timeout(SOON, caller).await.expect("a caller was never answered again").unwrap();
+            failures +=
+                Limit::of(SOON).wait_for(caller).await.expect("a caller was never answered again").unwrap();
         }
         assert!(failures <= all, "{failures} calls failed once the database was back");
 
@@ -228,7 +230,7 @@ fn a_quiet_pool_keeps_its_number_open_after_start_and_after_the_old_ones_are_clo
                     read(&stores).await.unwrap();
                 }
             };
-            timeout(SOON, replaced).await.expect("an old connection was kept");
+            Limit::of(SOON).wait_for(replaced).await.expect("an old connection was kept");
             quiet(&stores, shares.kept()).await;
         }
         let stores = PgStores::connect(&empty().await).await.unwrap();
@@ -254,6 +256,6 @@ fn a_statement_by_itself_closes_an_old_connection_as_it_gives_it_back() {
                 sqlx::query("SELECT 1").execute(&pool).await.unwrap();
             }
         };
-        timeout(SOON, closed).await.expect("an old connection was kept");
+        Limit::of(SOON).wait_for(closed).await.expect("an old connection was kept");
     });
 }

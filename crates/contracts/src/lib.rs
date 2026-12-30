@@ -146,8 +146,8 @@ pub use agent_moves::{MoveReached, MoveReport, RouteMove};
 pub use agent_report::Report;
 pub use agent_services::{
     AgentService, AgentServices, AssignedServiceWork, EndedServiceWork, ReportedService, RoutedService,
-    RoutedServices, SERVICE_PORTS_FILE, ServiceCaller, ServiceCheck, ServiceLimits, ServiceLink,
-    ServicePorts, ServiceState, ServiceTask, ServiceWorkEnd, ServicesReport, StartStep,
+    RoutedServices, SERVICE_PORTS_FILE, ServiceAddress, ServiceCaller, ServiceCheck, ServiceLimits,
+    ServiceLink, ServicePorts, ServiceState, ServiceTask, ServiceWorkEnd, ServicesReport, StartStep,
 };
 pub use agent_spreads::RouteServer;
 pub use agents::{RolloutView, RouterApartView, StuckView, TookView, Update};
@@ -261,3 +261,4 @@ pub use webhooks::{
     WebhookSecretRotated, WebhookTested, WebhookView,
 };
 pub use whole_log::{WHOLE_LOG_DIR, WHOLE_LOG_PATH, whole_log_line};
+pub use work_needs::TooNew;

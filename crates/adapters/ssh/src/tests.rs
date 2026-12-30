@@ -11,6 +11,7 @@ use weft_domain::SshTarget;
 use weft_ports::KEY_EDIT_COMMAND;
 use weft_testkit::TempDir;
 use weft_testkit::remote_shell::{OUTLASTS, TestServer, answer};
+use weft_testkit::time_that_ran::Limit;
 
 use super::*;
 
@@ -197,7 +198,7 @@ fn gives_up_on_a_server_that_never_finishes_the_sign_in() {
         let remote =
             Remote { target: &server.target, credential: Credential::Password(STALLS), host_key: None };
         let asked = shell.run(&remote, "echo hello", b"", Duration::from_secs(600));
-        let refused = tokio::time::timeout(Duration::from_secs(10), asked).await.expect("still signing in");
+        let refused = Limit::of(Duration::from_secs(10)).wait_for(asked).await.expect("still signing in");
         let Err(RemoteError::Unreachable(why)) = refused else { panic!("{refused:?}") };
         assert!(why.contains("did not finish the sign-in"), "{why}");
     });

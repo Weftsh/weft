@@ -66,6 +66,8 @@ pub struct MemoryServers(
     pub(crate) Arc<Mutex<crate::room::Services>>,
     /// The deleted services each server has yet to remove (`crate::marketplace_gone`), taken after the services.
     pub(crate) Arc<Mutex<crate::marketplace_gone::Gone>>,
+    /// The teams whose connections cannot be read (`crate::servers_unread`).
+    pub(crate) Mutex<BTreeSet<TeamId>>,
 );
 
 /// A placement's key, in the order `placements` lists them: by project, then environment by name.
@@ -153,6 +155,7 @@ impl ServerStore for MemoryServers {
     }
 
     async fn connections(&self, team: &TeamId) -> Result<Vec<ServerConnection>, ServerStoreError> {
+        self.connections_of(team)?;
         Ok(lock(&self.1).values().filter(|c| &c.team == team).cloned().collect())
     }
 
@@ -161,6 +164,7 @@ impl ServerStore for MemoryServers {
         team: &TeamId,
         server: &ServerId,
     ) -> Result<Option<ServerConnection>, ServerStoreError> {
+        self.connections_of(team)?;
         Ok(lock(&self.1).get(server).filter(|c| &c.team == team).cloned())
     }
 

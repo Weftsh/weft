@@ -20,6 +20,7 @@ use rustix::net::{
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
+use weft_domain::ServerReach;
 
 use crate::stopping::DRAIN;
 
@@ -67,10 +68,13 @@ pub fn successor(exe: &Path) -> Option<PathBuf> {
 /// Why this router cannot hand over, if it cannot: under systemd, a unit that does not let the new router say it is
 /// the service's main process (`NotifyAccess=all` sets `NOTIFY_SOCKET`) would restart the service when the old one
 /// exits.
-pub fn cannot_hand_over(env: impl Fn(&str) -> Option<String>) -> Option<&'static str> {
-    (env("INVOCATION_ID").is_some() && env("NOTIFY_SOCKET").is_none()).then_some(
-        "its systemd unit lacks NotifyAccess=all: install Weft again to let the router move to new releases",
-    )
+pub fn cannot_hand_over(env: impl Fn(&str) -> Option<String>) -> Option<String> {
+    (env("INVOCATION_ID").is_some() && env("NOTIFY_SOCKET").is_none()).then(|| {
+        format!(
+            "its systemd unit lacks NotifyAccess=all, which lets the router move to new releases. {}",
+            ServerReach::newest_agent_either_way("<server>")
+        )
+    })
 }
 
 /// The old router's side, once the new one serves: tells it this one is done.
@@ -92,7 +96,7 @@ impl Handed {
 /// Follows the release this router was started from: returns once the router `current` leads to serves, or never.
 pub async fn follow(data_dir: PathBuf, exe: PathBuf, sockets: Arc<Sockets>) -> Handed {
     if let Some(why) = cannot_hand_over(|key| std::env::var(key).ok()) {
-        say_it_stays(&exe, why);
+        say_it_stays(&exe, &why);
         return std::future::pending().await;
     }
     let mut failed: Option<(PathBuf, Instant)> = None;

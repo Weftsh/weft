@@ -23,6 +23,9 @@ pub struct MarketplaceCatalogItem {
     /// The memory a service of it takes on its server. Absent for an app that has no template yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_mb: Option<u64>,
+    /// What of yours a backup of it has in it, where that is worth knowing before one is set up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup_holds: Option<String>,
 }
 
 /// A provisioned service as shown.
@@ -52,6 +55,15 @@ pub struct MarketplaceServiceView {
     /// When it is backed up by itself, as five cron fields; absent means only when asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup_schedule: Option<String>,
+    /// What of yours its backups have in them, as its template in the catalog says it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup_holds: Option<String>,
+    /// The `https://` address people open it at. Absent for a service that is not opened in a browser.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    /// Whether its template has a newer image, which opens the data the service has.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub newer_image: bool,
     pub detail: Option<String>,
 }
 

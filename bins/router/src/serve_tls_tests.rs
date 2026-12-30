@@ -16,6 +16,7 @@ use weft_adapter_fakes::{ManualClock, TestCa};
 use weft_domain::Timestamp;
 use weft_ports::{CertError, CertificateAuthority, Dns01, Http01, IssuedCertificate};
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
 use crate::{Certificates, RouterState, router};
 
@@ -274,6 +275,7 @@ async fn asks_for_a_host_a_change_another_is_reading_adds() {
         let state = Arc::clone(&state);
         async move { state.issue_certificates().await }
     });
+    // ast-grep-ignore: test-limit-counts-a-halt -- a moment in which it must not end yet.
     let early = tokio::time::timeout(Duration::from_millis(200), async {
         while !asking.is_finished() {
             tokio::task::yield_now().await;
@@ -373,12 +375,13 @@ async fn stops_taking_connections_and_closes_those_idle_when_asked_to_stop() {
         answer.extend_from_slice(&chunk[..read]);
     }
     stopper.stop();
-    tokio::time::timeout(Duration::from_secs(5), serving)
+    Limit::of(Duration::from_secs(5))
+        .wait_for(serving)
         .await
         .expect("returned once nothing was in flight")
         .unwrap();
     let mut rest = Vec::new();
-    let closed = tokio::time::timeout(Duration::from_secs(5), kept_open.read_to_end(&mut rest)).await;
+    let closed = Limit::of(Duration::from_secs(5)).wait_for(kept_open.read_to_end(&mut rest)).await;
     assert!(matches!(closed, Ok(Ok(0)) | Ok(Err(_))), "the idle connection is closed: {closed:?}");
     assert!(tokio::net::TcpStream::connect(kept.address()).await.is_err(), "no new connection is taken");
 }

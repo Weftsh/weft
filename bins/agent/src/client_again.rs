@@ -19,7 +19,7 @@ impl Client {
     pub(super) fn sent(&self, send: impl Fn(&ureq::Agent) -> Answer) -> Answer {
         let mut waited = Duration::ZERO;
         loop {
-            let answer = self.reach.call(&send);
+            let answer = send(&self.http);
             let wait = match &answer {
                 Ok(held) if held.status() == ureq::http::StatusCode::TOO_MANY_REQUESTS => {
                     self.heard(held.headers());

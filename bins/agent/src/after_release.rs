@@ -214,6 +214,8 @@ impl Agent {
             .http_status_as_error(false)
             .max_redirects(0)
             .timeout_global(Some(ANSWER_LIMIT))
+            // The router beside this agent keeps an idle connection for 30 seconds (`bins/router/src/waits.rs`).
+            .max_idle_age(Duration::from_secs(15))
             .build()
             .into();
         let router = format!("{}/", self.config.router.trim_end_matches('/'));

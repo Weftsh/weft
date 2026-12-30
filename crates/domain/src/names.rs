@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::ids::ProjectId;
+use crate::ids::{ProjectId, ServiceId};
 
 /// Longest project slug. Leaves room for a branch label and a scope inside one 63-character DNS label.
 pub const MAX_PROJECT_LEN: usize = 30;
@@ -135,14 +135,23 @@ impl fmt::Display for BranchLabel {
 /// different free hosts (decision 0195). Taken from the id's suffix when it is long enough; otherwise a
 /// short hash of the whole id, padded, so test ids such as `prj_1` stay stable and distinct.
 pub fn project_scope(id: &ProjectId) -> String {
-    let raw = id.as_str().strip_prefix("prj_").unwrap_or(id.as_str());
+    scope(id.as_str(), "prj_")
+}
+
+/// The same of a marketplace service's id, so two teams' services of the same name get different hosts too.
+pub(crate) fn service_scope(id: &ServiceId) -> String {
+    scope(id.as_str(), "svc_")
+}
+
+fn scope(id: &str, prefix: &str) -> String {
+    let raw = id.strip_prefix(prefix).unwrap_or(id);
     let cleaned: String =
         raw.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_lowercase()).collect();
     if cleaned.len() >= SCOPE_LEN {
         return cleaned.chars().take(SCOPE_LEN).collect();
     }
     let mut out = cleaned;
-    out.push_str(&short_hash(id.as_str()));
+    out.push_str(&short_hash(id));
     out.push_str("00000000");
     out.chars().take(SCOPE_LEN).collect()
 }

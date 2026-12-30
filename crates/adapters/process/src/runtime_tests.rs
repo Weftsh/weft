@@ -1,6 +1,6 @@
 use std::io::Read;
 
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, time_that_ran::Limit};
 
 use super::*;
 
@@ -29,9 +29,9 @@ fn spec(id: &str, command: &str, dir: &TempDir) -> ProcessSpec {
 
 /// Waits for `condition`, failing after five seconds.
 fn eventually(mut condition: impl FnMut() -> bool) {
-    let started = Instant::now();
+    let limit = Limit::of(Duration::from_secs(5));
     while !condition() {
-        assert!(started.elapsed() < Duration::from_secs(5), "never happened");
+        assert!(!limit.is_over(), "never happened");
         std::thread::sleep(Duration::from_millis(20));
     }
 }

@@ -152,7 +152,7 @@ Stop one share link, in browsers that already opened it too; the project's other
 
 ## `weft agents rollout`
 
-Show the agent release servers are moving to: its stage, each server that took it and how it went, and the servers that must be installed again to move.
+Show the agent release servers are moving to: its stage, each server that took it and how it went, and the servers that cannot update themselves.
 
 - HTTP: `GET /v1/agents/rollout`
 - MCP tool: `agent_rollout`

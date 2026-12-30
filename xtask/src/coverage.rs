@@ -21,7 +21,7 @@ use crate::architecture::Architecture;
 use crate::gates::{Mode, has_tool, run_with};
 use crate::metadata::{self, Package, cargo, field};
 use crate::only_tests_build::TestFiles;
-use crate::rust_tests::{self, How};
+use crate::rust_test_run::{self, How};
 use crate::scan::repo_files;
 use crate::temp_folder::TempFolder;
 
@@ -144,7 +144,7 @@ pub(crate) fn gate(root: &Path, mode: Mode, crates: &[Gated]) -> Result {
     let mut shares = Vec::new();
     for batch in [domain, rest].into_iter().filter(|batch| !batch.is_empty()) {
         let names: BTreeSet<String> = batch.iter().map(|c| c.name.clone()).collect();
-        let prepared = rust_tests::prepare(&Scope::Packages(names), mode)?;
+        let prepared = rust_test_run::prepare(&Scope::Packages(names), mode)?;
         llvm_cov(root, &["clean", "--profraw-only"], &env)?;
         prepared.run(root, mode, How::Measured, &env)?;
         if prepared.under_sudo() {

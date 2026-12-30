@@ -10,6 +10,7 @@
 import type { MetricsView, MinuteView, Project } from "@weft/sdk";
 import { cx, Words } from "@weft/ui";
 
+import { inDemo } from "./demo.ts";
 import { asMinutes } from "./full-metrics.ts";
 import { projectHref } from "./links.ts";
 import { Charts } from "./metrics-chart.tsx";
@@ -31,11 +32,14 @@ function metricsHref(name: string, hours: number): string {
   return hours === 1 ? href : `${href}&hours=${hours}`;
 }
 
+/** The demo has no servers to ask, so it offers what the control plane keeps alone. */
+const offered = (period: Period) => !(period.fromServers && inDemo());
+
 function Periods({ name, current }: { name: string; current: Period }) {
   return (
     <nav aria-label="How far back" className="max-w-full">
       <ul className="flex flex-wrap rounded-md border border-border bg-card p-0.5 text-sm">
-        {PERIODS.map((period) => (
+        {PERIODS.filter(offered).map((period) => (
           <li key={period.hours}>
             <a
               href={metricsHref(name, period.hours)}
@@ -193,7 +197,8 @@ function Kept({ project, period }: { project: Project; period: Period }) {
   );
 }
 
-export function Metrics({ project, period }: { project: Project; period: Period }) {
+export function Metrics({ project, period: asked }: { project: Project; period: Period }) {
+  const period = offered(asked) ? asked : PERIODS[0];
   return (
     <section aria-labelledby="metrics-heading" className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">

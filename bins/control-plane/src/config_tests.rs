@@ -51,8 +51,10 @@ fn signs_people_in_with_a_whole_github_app_only() {
     assert_eq!(config.public_url, "http://127.0.0.1:4700");
     let half = [("WEFT_TOKEN", token.as_str()), ("WEFT_GITHUB_CLIENT_ID", "Iv1.x")];
     assert_eq!(Config::from_env(env(&half)), Err(ConfigError::HalfAGitHubApp));
-    let ftp = [("WEFT_TOKEN", token.as_str()), ("WEFT_PUBLIC_URL", "ftp://x")];
-    assert_eq!(Config::from_env(env(&ftp)), Err(ConfigError::BadPublicUrl));
+    for bad in ["ftp://x", "http://"] {
+        let bad = [("WEFT_TOKEN", token.as_str()), ("WEFT_PUBLIC_URL", bad)];
+        assert_eq!(Config::from_env(env(&bad)), Err(ConfigError::BadPublicUrl));
+    }
 }
 
 #[test]

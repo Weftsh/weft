@@ -11,12 +11,14 @@ import { useEffect, useLayoutEffect, useState, useSyncExternalStore, type ReactN
 
 import { AgentBridge } from "./agent-bridge.tsx";
 import { asApiError } from "./api-error.ts";
+import { inDemo, leftOut } from "./demo.ts";
 import { later } from "./later.tsx";
 import { MARKETPLACE_HREF, SERVERS_HREF, teamHref } from "./links.ts";
 import { drawByMark } from "./mark.ts";
 import { Navigation } from "./navigation.tsx";
 import { SignIn } from "./sign-in.tsx";
 import { sweep } from "./kept.ts";
+import { DemoPart } from "./tab-code.ts";
 import { began, drawWhoBefore, keptAnswer, onBeganAfresh, read } from "./use-operation.ts";
 
 export type Session = (
@@ -27,13 +29,15 @@ export type Session = (
   readonly me?: WhoAmI;
   /** Whether `auth.whoami` has answered. */
   readonly known?: true;
+  /** Whether it said, of somebody signed out, that there is a demo to look around. */
+  readonly offersDemo?: boolean;
 };
 
 /** What `auth.whoami` answering, or refusing, says about the session. */
 function sessionOf(answer: { me: WhoAmI } | { thrown: unknown }): Session {
   if ("me" in answer) return { state: "member", me: answer.me, known: true };
-  const { status, message } = asApiError(answer.thrown);
-  if (status === 401) return { state: "signed-out", known: true };
+  const { status, message, offersDemo } = asApiError(answer.thrown);
+  if (status === 401) return { state: "signed-out", known: true, offersDemo };
   return { state: status === 403 ? "on-no-team" : "unreachable", message, known: true };
 }
 
@@ -76,18 +80,18 @@ const AsItWas = later(
 );
 const FeedbackModal = later(() => import("./feedback-modal.tsx").then((m) => m.FeedbackModal), true);
 
-function SignOut() {
+function SignOut({ demo }: { demo: boolean }) {
   return (
     <form method="post" action={SIGN_OUT_URL}>
       <Button type="submit" variant="ghost" size="sm">
-        Sign out
+        {demo ? "Leave the demo" : "Sign out"}
       </Button>
     </form>
   );
 }
 
-/** The pages the header leads to; a project's page counts as Projects. */
-export type Page = "Projects" | "Servers" | "Marketplace" | "Team";
+/** The pages the header leads to, and Networks, which Projects leads to; a project's page counts as Projects. */
+export type Page = "Projects" | "Servers" | "Marketplace" | "Team" | "Networks";
 
 const PAGES: readonly { name: Page; href: string }[] = [
   { name: "Projects", href: "/" },
@@ -96,10 +100,12 @@ const PAGES: readonly { name: Page; href: string }[] = [
   { name: "Team", href: teamHref() },
 ];
 
-function Header({ session, page }: { session: Session; page: Page }) {
+function Header({ session, page, demo }: { session: Session; page: Page; demo: boolean }) {
   const signedIn = session.state === "member" || session.state === "on-no-team";
+  const under = page === "Networks" ? "Projects" : page;
   return (
-    <header className="border-b border-border bg-card">
+    // In the demo it stays in sight, or its bar does (`globals.css`).
+    <header data-demo={demo || undefined} className="border-b border-border bg-card">
       {/* On a phone the four links have a row of their own, below the name and Sign out: all of them fit it. */}
       <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-5 px-4 md:h-14">
         <a href="/" className="flex h-12 items-center gap-2 font-semibold tracking-tight">
@@ -112,7 +118,7 @@ function Header({ session, page }: { session: Session; page: Page }) {
               <a
                 key={link.name}
                 href={link.href}
-                aria-current={link.name === page ? "page" : undefined}
+                aria-current={link.name === under ? "page" : undefined}
                 className="py-2 text-muted-foreground hover:text-foreground aria-[current=page]:font-medium aria-[current=page]:text-foreground"
               >
                 {link.name}
@@ -124,9 +130,9 @@ function Header({ session, page }: { session: Session; page: Page }) {
           {/* The place of the login, empty and busy until it is known who is signed in, on every page. Not the line that
               says "Loading…": a screen reader may keep quiet about what is busy. */}
           <span aria-busy={!session.known} className="truncate text-sm text-muted-foreground">
-            {session.me?.login}
+            {demo && session.me ? <DemoPart part="bar" /> : session.me?.login}
           </span>
-          {signedIn ? <SignOut /> : null}
+          {signedIn ? <SignOut demo={demo} /> : null}
         </div>
       </div>
     </header>
@@ -153,23 +159,24 @@ export function Shell(props: FrameProps) {
 function Frame({ children, page = "Projects" }: FrameProps) {
   const session = useSession();
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const demo = session.state === "member" && inDemo();
   return (
     <>
       <AgentBridge />
       <Navigation />
-      <Header session={session} page={page} />
+      <Header session={session} page={page} demo={demo} />
       <main className="relative mx-auto max-w-5xl px-4 py-8">
         {session.state === "member" ? <AsItWas /> : null}
         {/* Seen only until the page's scripts are there: then a page, or the sign-in page, stands under it. */}
         <div role="status" className={session.state === "loading" ? "text-sm text-muted-foreground" : "sr-only"}>
           {session.known ? null : "Loading…"}
         </div>
-        {session.state === "signed-out" ? <SignIn /> : null}
+        {session.state === "signed-out" ? <SignIn offersDemo={session.offersDemo} /> : null}
         {session.state === "on-no-team" ? <OnNoTeam message={session.message} /> : null}
         {session.state === "unreachable" ? <Notice tone="error">{session.message}</Notice> : null}
-        {session.state === "member" ? children(session.me) : null}
+        {demo && leftOut(page) ? <DemoPart part={page} /> : session.state === "member" ? children(session.me) : null}
       </main>
-      {session.me ? (
+      {session.me && !demo ? (
         <footer className="mx-auto flex max-w-5xl justify-end px-4 pb-8">
           <Button type="button" variant="ghost" size="sm" onClick={() => setFeedbackOpen(true)}>
             Feedback

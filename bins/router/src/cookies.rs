@@ -13,9 +13,13 @@ pub(crate) fn own(state: &RouterState, name: &str) -> String {
     own_cookie(name, state.scheme == "https")
 }
 
-/// Every cookie that is Weft's, by the name it has over plain HTTP: what opens a preview, and what a sign-in and a smoke
-/// test keep on the way. Neither a build's routes nor its app are sent one, by either name.
-const OURS: [&str; 5] = [PREVIEW_COOKIE, PENDING_COOKIE, BYPASS_COOKIE, SHARE_COOKIE, SMOKE_COOKIE];
+/// The cookie a service's door leaves in a browser it let in (`service_door`): what `Authorization: Basic` says.
+pub(crate) const SERVICE_COOKIE: &str = "weft_service";
+
+/// Every cookie that is Weft's, by the name it has over plain HTTP: what opens a preview or a service, and what a sign-in
+/// and a smoke test keep on the way. No build's routes, app or service is sent one, by either name.
+const OURS: [&str; 6] =
+    [PREVIEW_COOKIE, PENDING_COOKIE, BYPASS_COOKIE, SHARE_COOKIE, SMOKE_COOKIE, SERVICE_COOKIE];
 
 /// The cookies a request carries, each a name and a value as the browser wrote them, in bytes: a browser sends a
 /// cookie's non-ASCII value as it was set, and reading the header as text would drop every cookie beside it.

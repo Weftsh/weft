@@ -2,6 +2,7 @@
 //! stands, and its kill switch. The operator's alone: the control plane refuses any other token.
 
 use weft_contracts::{ApiError, RolloutView, TookView};
+use weft_domain::ServerReach;
 
 use crate::Done;
 use crate::args::AgentsCommand;
@@ -42,9 +43,10 @@ pub(crate) fn text(view: &RolloutView, now: u64) -> String {
     if !view.cannot_update.is_empty() {
         lines.push(String::new());
         lines.push(format!(
-            "{} server(s) cannot update themselves: install Weft on them again to move them to {}.",
+            "{} server(s) cannot update themselves to {}. {}.",
             view.cannot_update.len(),
-            view.release
+            view.release,
+            ServerReach::newest_agent_either_way("<server>")
         ));
         let rows: Vec<Vec<String>> = view
             .cannot_update
@@ -127,6 +129,20 @@ mod tests {
             "moving": 1, "took": [], "cannot_update": [],
         }))
         .unwrap()
+    }
+
+    /// The operator sees every team's servers, and the rollout does not say how each is reached.
+    #[test]
+    fn says_for_each_kind_of_server_what_moves_one_that_cannot_update_itself() {
+        let view = serde_json::from_value(serde_json::json!({
+            "release": "1.4.0", "stage": "canary", "halted": false, "started_at": 0, "moving": 0, "took": [],
+            "cannot_update": [{"server": "srv_1", "team": "acme", "version": "1.3.0"}],
+        }));
+        let said = text(&view.unwrap(), 0);
+        let at = |words: &str| said.find(words).unwrap_or_else(|| panic!("no {words:?} in: {said}"));
+        assert!(at("connected over SSH") < at("`weft servers install <server>`"), "{said}");
+        assert!(at("`weft servers install <server>`") < at("Weft made in a cloud account"), "{said}");
+        assert!(at("Weft made in a cloud account") < at("`weft servers destroy <server>`"), "{said}");
     }
 
     /// Restarting a control plane that names it changes nothing, which is what an operator would try first.

@@ -78,8 +78,9 @@ pub(crate) fn keeps_tcp_alive_line(line: &str) -> Result<(), String> {
         _ => Err(format!(
             "pasta {line} drops idle TCP connections that use SO_KEEPALIVE (~10 s after the first probe): need \
              git{SINCE} or later (decision 0202). On Ubuntu 24.04 the weft-runtime service upgrades pasta when \
-             the agent moves to a release that includes this check; or, once `weft servers rotate-key` has \
-             made an SSH key to add there if Weft holds none, re-run `weft servers install`"
+             the agent moves to a newer release, which is how a server Weft made in a cloud account gets it. On \
+             one connected over SSH, once `weft servers rotate-key` has made an SSH key to add there if Weft holds \
+             none, re-run `weft servers install`"
         )),
     }
 }
@@ -128,5 +129,9 @@ mod tests {
         assert!(err.contains("SO_KEEPALIVE"), "{err}");
         assert!(err.contains("decision 0202"), "{err}");
         assert!(err.contains("weft-runtime"), "{err}");
+        let at = |words| err.find(words).unwrap_or_else(|| panic!("no {words:?} in: {err}"));
+        assert!(at("a server Weft made") < at("one connected over SSH"), "{err}");
+        assert!(at("one connected over SSH") < at("`weft servers rotate-key`"), "{err}");
+        assert!(at("`weft servers rotate-key`") < at("`weft servers install`"), "{err}");
     }
 }

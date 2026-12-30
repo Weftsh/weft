@@ -1,6 +1,6 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use weft_testkit::{TempDir, write_program};
+use weft_testkit::{TempDir, time_that_ran::Limit, write_program};
 
 use super::*;
 
@@ -185,10 +185,10 @@ fn keeps_output_and_errors_in_the_order_they_were_written() {
 
 #[test]
 fn stops_a_command_and_everything_it_started_at_its_time_limit() {
-    let started = Instant::now();
+    let limit = Limit::of(Duration::from_secs(3));
     let outcome = run("sleep 5; echo never", Duration::from_millis(200));
     assert!(outcome.timed_out && !outcome.succeeded);
-    assert!(started.elapsed() < Duration::from_secs(3));
+    assert!(!limit.is_over());
 }
 
 #[test]
@@ -222,9 +222,9 @@ fn adds_what_a_command_prints_to_its_log_as_it_prints_it() {
     };
     std::thread::scope(|scope| {
         let running = scope.spawn(|| ShellRunner.run(&spec).unwrap());
-        let deadline = Instant::now() + ENOUGH;
+        let limit = Limit::of(ENOUGH);
         while !std::fs::read_to_string(&log).unwrap().contains("warned") {
-            assert!(Instant::now() < deadline, "nothing reached the log while the command ran");
+            assert!(!limit.is_over(), "nothing reached the log while the command ran");
             std::thread::sleep(Duration::from_millis(20));
         }
         std::fs::write(dir.path().join("go"), "").unwrap();

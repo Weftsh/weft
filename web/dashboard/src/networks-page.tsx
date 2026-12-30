@@ -69,5 +69,5 @@ function Networks() {
 }
 
 export function NetworksPage() {
-  return <Shell>{() => <Networks />}</Shell>;
+  return <Shell page="Networks">{() => <Networks />}</Shell>;
 }

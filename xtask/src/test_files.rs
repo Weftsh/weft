@@ -7,7 +7,7 @@ use std::process::Command;
 
 use crate::tlc::DROP_RULES_TEST;
 use crate::tools_lib;
-use crate::web_tests::{Pattern, Suite};
+use crate::web_suites::{Pattern, Suite};
 
 const ENDS: [&str; 7] =
     [".test.mjs", ".test.cjs", ".test.js", ".test.ts", ".test.tsx", "_test.sh", "_test.py"];
@@ -67,7 +67,7 @@ fn refusal(file: &str, web: &Taken) -> String {
     };
     let to_do = web.iter().find_map(near).unwrap_or_else(|| {
         "a `_test.sh` or `_test.py` belongs in tools/lib/ or tools/factory/, one of node's anywhere under tools/ with a \
-         name that ends in `.test.mjs`, and one of a web package where a script in `Suite` (xtask/src/web_tests.rs) looks"
+         name that ends in `.test.mjs`, and one of a web package where a script in `Suite` (xtask/src/web_suites.rs) looks"
             .to_owned()
     });
     format!("{file}: nothing in CI runs this test, so it holds nothing: {to_do}")

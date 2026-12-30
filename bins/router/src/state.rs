@@ -119,7 +119,7 @@ impl RouterState {
             clock: Arc::new(WallClock),
             lifecycle: None,
             wake_waits: (crate::waking::PAGE_AFTER, crate::waking::HARD_LIMIT),
-            waits: Waits::REAL,
+            waits: Waits::GIVEN,
             certificates: None,
             images: crate::image_work::ImageWork::over(weft_adapter_images::RasterImages),
             fetcher: None,

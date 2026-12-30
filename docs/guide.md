@@ -100,8 +100,8 @@ server's own key at its first call. The agent also makes a key pair of its own a
 read it, and signs every call with it; that first call ties the key pair to the server, and from then on neither key
 opens anything for a call the key pair did not sign. So a copy of the script, a cloud's user data, or the server's own
 key read from its disk opens nothing once its server is up, and a copy used first leaves the server's own agent
-refused, which the control plane logs: install the server again. Each install, by hand or by Weft, takes a script
-fetched for it; one fetched and never run works until a later install's agent has called with the server's own key
+refused, which the control plane logs: install the server again, or replace one Weft made in a
+cloud account. Each install, by hand or by Weft, takes a script fetched for it; one fetched and never run works until a later install's agent has called with the server's own key
 (decisions 0180 and 0181).
 
 Production's key is rotated alone when it leaked (printed in a build log, committed, read off a server): `weft app-key

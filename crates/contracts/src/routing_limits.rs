@@ -17,7 +17,7 @@ mod tests {
     use super::*;
     use crate::{
         BypassDigest, HostRoute, IpRuleView, ProjectAccess, ProjectFirewall, RateLimitView, RouteEnvironment,
-        RouteMove, RoutedService, RoutedServices, RoutingTable, ServiceCaller, ServiceLink,
+        RouteMove, RoutedService, RoutedServices, RoutingTable, ServiceAddress, ServiceCaller, ServiceLink,
         StoppedChallenges, StoppedProject,
     };
 
@@ -127,6 +127,15 @@ mod tests {
             links: environments
                 .map(|environment| ServiceLink { project: project.to_owned(), environment })
                 .into(),
+            address: Some(ServiceAddress {
+                host: "h".repeat(253),
+                // Both are words of the catalog's, and short ones.
+                sign_in_name: "n".repeat(40),
+                query_parameter: Some("q".repeat(40)),
+                digest: format!("sha256:{}", "d".repeat(64)),
+                // Its server's, of each family.
+                published: vec![std::net::Ipv6Addr::from([0x1111; 8]).into(); 2],
+            }),
         };
         let caller = |environment| ServiceCaller {
             project: project.to_owned(),

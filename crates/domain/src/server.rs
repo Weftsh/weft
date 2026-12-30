@@ -1,5 +1,8 @@
 //! Servers as the control plane sees them: what their agent last told it, and when.
 
+mod reach;
+pub use reach::ServerReach;
+
 use std::collections::BTreeSet;
 use std::time::Duration;
 // `core::net` holds addresses alone, no sockets: the domain does no I/O with it.

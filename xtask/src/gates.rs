@@ -13,7 +13,7 @@ use crate::metadata::{self, cargo};
 use crate::only_tests_build::TestFiles;
 use crate::specs::Specs;
 use crate::{
-    Result, astro_css, changelog, layout, map, migrations, rule_pack, rust_tests, scan, tlc, web_graph,
+    Result, astro_css, changelog, layout, map, migrations, rule_pack, rust_test_run, scan, tlc, web_graph,
     web_lint, web_rules,
 };
 
@@ -144,6 +144,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
         &|| crate::doc_links::shape(root, &files),
         &|| crate::guide_settings::shape(root, &files),
     ]));
+    problems.extend(crate::shipped_test_names::shape(&files, &tests));
     problems.extend(web_rules::violations(root, &files));
     problems.extend(crate::css_layers::violations(root, &files));
     problems.extend(crate::font_letters::violations(root, &files));
@@ -227,7 +228,7 @@ pub(crate) fn specs(root: &Path, mode: Mode) -> Result {
 }
 
 pub(crate) fn clippy(root: &Path, scope: &Scope) -> Result {
-    let Some(selected) = rust_tests::selection(scope) else { return skip("no crate changed") };
+    let Some(selected) = rust_test_run::selection(scope) else { return skip("no crate changed") };
     let mut args = vec!["clippy", "--all-targets", "--locked"];
     args.extend(selected.iter().map(String::as_str));
     args.extend(["--", "-D", "warnings"]);

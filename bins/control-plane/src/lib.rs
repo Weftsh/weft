@@ -75,6 +75,8 @@ pub mod rekeying;
 pub mod release_key;
 pub mod reputation;
 mod requests;
+pub mod reviewer;
+mod reviewer_settings;
 mod routing_openers_reads;
 mod routing_reads;
 mod routing_serving_reads;
@@ -112,5 +114,6 @@ mod writing;
 
 pub use config::{CloudApis, Config};
 pub use http::router;
+pub use reviewer_settings::ReviewerSettings;
 pub use state::{AppState, InMemory, Postgres, StoreSet, Stores};
 pub use web_risk_settings::WebRiskSettings;

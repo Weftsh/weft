@@ -18,6 +18,9 @@ use crate::server_install::{Install, Release, test_release};
 use crate::ssh_key::{Rotated, SshKey};
 use crate::ssh_key_given_up::KeysGivenUp;
 
+#[path = "marketplace_placing_made_tests.rs"]
+mod made;
+
 fn ours() -> TeamId {
     TeamId::parse("team_b").unwrap()
 }
@@ -78,6 +81,7 @@ fn that_cannot(world: &World) {
     stands(world, "srv_leaves", Standing::Draining);
     calls(world, "srv_gone", 9000, |_| ());
     stands(world, "srv_gone", Standing::Retired);
+    made::over_ssh(world, "srv_old");
     calls(world, "srv_old", 9000, |says| says.runs_services = false);
     calls(world, "srv_plain", 9000, |says| (says.runs_services, says.plain_processes) = (false, true));
 }

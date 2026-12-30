@@ -3,6 +3,7 @@ use std::os::unix::fs::symlink;
 use std::os::unix::net::UnixDatagram;
 
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
 use super::*;
 
@@ -68,6 +69,7 @@ fn hands_over_under_systemd_only_where_the_new_router_may_take_the_service() {
     );
     let why = cannot_hand_over(env(&[("INVOCATION_ID", "1")])).unwrap();
     assert!(why.contains("NotifyAccess=all"), "{why}");
+    assert!(why.contains("For one Weft made in a cloud account"), "installing over it is refused: {why}");
 }
 
 #[tokio::test]
@@ -104,9 +106,9 @@ async fn hands_the_same_listening_sockets_to_the_next_router() {
 
     // Once the old router says it is done, the new one carries on at once.
     let handed = Handed { stream: reader.into_inner(), pid: 1 };
-    let started = Instant::now();
+    let at_once = Limit::of(Duration::from_secs(5));
     tokio::join!(handed.done(), predecessor.done());
-    assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+    assert!(!at_once.is_over(), "{:?}", at_once.ran());
 }
 
 #[test]

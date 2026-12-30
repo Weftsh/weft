@@ -12,9 +12,10 @@ export const Access = later(() => import("./access.tsx").then((m) => m.Access));
 export const Settings = later(() => import("./settings.tsx").then((m) => m.Settings));
 
 // Beside a project's address, which is there without it.
-export const Uptime = later(() => import("./uptime.tsx").then((m) => m.Uptime), true);
+const head = () => import("./project-head.tsx");
+export const Uptime = later(() => head().then((m) => m.Uptime), true);
 // Under a project's name while it is stopped, and for what a screen reader is told once it is not.
-export const StoppedNotice = later(() => import("./start-project.tsx").then((m) => m.StoppedNotice), true);
+export const StoppedNotice = later(() => head().then((m) => m.StoppedNotice), true);
 
 export const Members = later(() => import("./members.tsx").then((m) => m.Members));
 export const Tokens = later(() => import("./tokens.tsx").then((m) => m.Tokens));
@@ -22,9 +23,15 @@ export const Webhooks = later(() => import("./webhooks.tsx").then((m) => m.Webho
 export const Activity = later(() => import("./activity.tsx").then((m) => m.Activity));
 export const TeamStorage = later(() => import("./team-storage.tsx").then((m) => m.TeamStorage));
 
+// Only somebody in the demo sees it, or on the way in.
+export const DemoPart = later(() => import("./demo-parts.tsx").then((m) => m.DemoPart), true);
+
 export const DeployForm = later(() => import("./deploy-form.tsx").then((m) => m.DeployForm));
-export const BuildOutput = later(() => import("./build-output.tsx").then((m) => m.Output));
-export const RunningList = later(() => import("./running-list.tsx").then((m) => m.RunningList));
+const details = () => import("./row-details.tsx");
+export const BuildOutput = later(() => details().then((m) => m.Output));
+export const RunningList = later(() => details().then((m) => m.RunningList));
+export const DeployRunTimeline = later(() => details().then((m) => m.DeployRunTimeline), true);
 export const NewProject = later(() => import("./new-project.tsx").then((m) => m.NewProject));
-export const NetworkCard = later(() => import("./network-card.tsx").then((m) => m.NetworkCard));
-export const NewNetwork = later(() => import("./new-network.tsx").then((m) => m.NewNetwork));
+const networks = () => import("./network-parts.tsx");
+export const NetworkCard = later(() => networks().then((m) => m.NetworkCard));
+export const NewNetwork = later(() => networks().then((m) => m.NewNetwork));

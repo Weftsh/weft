@@ -33,7 +33,8 @@ Feature: The dashboard: new-user onboarding
 
   Scenario: The hosted Weft says at sign-in that signing in is agreeing to the terms
     When I open the dashboard at "app.weft.sh"
-    Then right under "Continue with GitHub" is "By signing in you agree to the terms"
+    Then right under "Continue with GitHub" is "Look around the demo"
+    And right under "Look around the demo" is "By signing in you agree to the terms"
     And on the sign-in screen "terms" leads to "https://weft.sh/terms"
     And I see "What we keep about you: Privacy"
     And on the sign-in screen "Privacy" leads to "https://weft.sh/privacy"
