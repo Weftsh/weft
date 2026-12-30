@@ -40,12 +40,34 @@ fn refuses_every_way_to_a_client() {
         "let http = <::ureq::Agent>::new_with_defaults();",
         "let http = <ureq::Agent as From<ureq::config::Config>>::from(config);",
         "let make = ureq::config::Config::new_agent;",
+        "let http = <ureq::config::Config as Settings<u8>>::new_agent(&config);",
         "let had = Had { config, ..ureq::config::Config::default() };",
         "macro_rules! http { () => { ureq::Agent::new_with_defaults() }; }",
         "let said = RequestExt::with_default_agent(request).run();",
     ];
     for way in of_ureq.iter().map(String::as_str).chain(others) {
         assert_eq!(asked(way).len(), 1, "{way}: {:?}", asked(way));
+    }
+    // The `<` and the `as` of a comparison are no `<T as Trait>`: what follows them is read, and what stands in it.
+    for (line, compared) in [
+        (
+            5,
+            "if a < b as u64 {\n    return;\n}\nlet seen: Vec<u8> = Vec::new();\nlet http = ureq::Agent::from(config);",
+        ),
+        (
+            2,
+            "let less = a < b as u64;\nlet http = ureq::Agent::new_with_defaults();\nlet seen: Vec<u8> = Vec::new();",
+        ),
+        (1, "let any = a < b as u64 && ureq::get(url).call().is_ok() && c > d;"),
+        (1, "let any = a < b as u64 && ureq::get(url).call().is_ok() && c > ::std::u64::MIN;"),
+        (1, "let had = <Had<{ ureq::get }> as Of<u8>>::of();"),
+        (1, "let had = <Had as Of<{ ureq::get }>>::of();"),
+    ] {
+        let found = asked(compared);
+        assert!(
+            matches!(found.as_slice(), [one] if one.starts_with(&format!("{FILE}:{line}: `ureq::"))),
+            "{compared}: {found:?}"
+        );
     }
     // A client's own settings, in a file that never says whose they are.
     let of_a_client = asked("let http = self.http.config().new_agent();");

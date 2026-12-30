@@ -7,6 +7,7 @@
 //! (`use super::Agent;`), `ureq` under another name in a `Cargo.toml`, and what a type alone says is `ureq`'s: a `Config`
 //! (`let config: Config = Default::default();`), and a client made of one (`let http: Agent = config.into();`).
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use super::{Code, only_tests, without_tests};
@@ -77,10 +78,11 @@ pub(super) fn shape(root: &Path, code: &[Code]) -> Vec<String> {
 }
 
 fn judge(files: &[Code], listed: &[Listed]) -> Vec<String> {
+    let mut named = Named::new();
     let made: Vec<_> = files
         .iter()
         .map(|(file, text)| (file.as_str(), clients(text)))
-        .filter(|(file, clients)| !clients.is_empty() && !tests_alone(file, files))
+        .filter(|(file, clients)| !clients.is_empty() && !tests_alone(file, files, &mut named))
         .collect();
     let may = |file: &str| listed.iter().any(|(_, listed)| listed.contains(&file));
     let mut found = Vec::new();
@@ -104,14 +106,30 @@ fn judge(files: &[Code], listed: &[Listed]) -> Vec<String> {
     found
 }
 
+/// By file the modules it names, each with whether only its tests have it. Reading them is most of what this check may
+/// take, so a file is read once for all the clients beside it.
+type Named<'a> = HashMap<&'a str, Vec<(Module, bool)>>;
+
+fn named_by(text: &str) -> Vec<(Module, bool)> {
+    let tests = only_tests(text);
+    let tests: Vec<_> = tests.lines().map(|line| !line.is_empty()).collect();
+    let of_tests = |module: Module| {
+        let alone = tests.get(module.line).is_some_and(|test| *test);
+        (module, alone)
+    };
+    modules(text).into_iter().map(of_tests).collect()
+}
+
 /// Whether `file` is a module that only tests build: a file that names it says so, and none names it for what ships.
-fn tests_alone(file: &str, files: &[Code]) -> bool {
+fn tests_alone<'a>(file: &str, files: &'a [Code], named: &mut Named<'a>) -> bool {
     let (dir, name) = file.rsplit_once('/').unwrap_or(("", file));
     let above = format!("{dir}.rs");
+    // What a file that names this one says, in one of the two ways there are.
+    let (by_mod, by_path) = (format!("mod {}", name.trim_end_matches(".rs")), format!("\"{name}\""));
     let mut said = Vec::new();
-    for (other, text) in files {
+    for (other, text) in files.iter().filter(|(other, _)| other.starts_with(dir)) {
         let beside = other.rsplit_once('/').filter(|(of, _)| *of == dir).map(|(_, other)| other);
-        if beside.is_none() && *other != above {
+        if (beside.is_none() && *other != above) || !(text.contains(&by_mod) || text.contains(&by_path)) {
             continue;
         }
         // Rust looks for `mod x;` beside these alone. Any other file has its modules in the folder of its own name.
@@ -121,13 +139,8 @@ fn tests_alone(file: &str, files: &[Code]) -> bool {
             Some(path) => beside.is_some() && path == name,
             None => by_name && name.strip_suffix(".rs") == Some(module.name.as_str()),
         };
-        let mut named = modules(text).into_iter().filter(names).peekable();
-        if named.peek().is_some() {
-            let tests = only_tests(text);
-            said.extend(
-                named.map(|module| tests.lines().nth(module.line).is_some_and(|line| !line.is_empty())),
-            );
-        }
+        let modules = named.entry(other).or_insert_with(|| named_by(text));
+        said.extend(modules.iter().filter(|(module, _)| names(module)).map(|(_, tests)| *tests));
     }
     !said.is_empty() && said.into_iter().all(|tests| tests)
 }
@@ -182,6 +195,8 @@ fn clients(text: &str) -> Vec<(usize, String)> {
         }
     }
     found.sort();
+    // `<Config as Trait>::new_agent()` is read as a whole, and its end again.
+    found.dedup();
     found
 }
 
@@ -268,27 +283,23 @@ impl<'a> Tokens<'a> {
         (said, brought)
     }
 
-    /// The path that starts at `at`, and where it is over.
+    /// The path that starts at `at`, and where to read on: after it, or at what its `as` says, so that nothing is hidden
+    /// by a `<` and an `as` that are a comparison's (`a < b as u64`).
     fn path(&self, at: usize) -> (Said<'a>, usize) {
         let from = if self.at(at) == "::" { at + 1 } else { at };
-        let (mut words, mut end) = (vec![self.at(from)], from + 1);
+        let (mut words, mut end, mut unread) = (vec![self.at(from)], from + 1, None);
         // `<ureq::config::Config as Default>::default()` is `ureq::config::Config::default()`.
         let quoted = matches!((self.before(at, 2), self.before(at, 1)), (_, "<") | ("<", "::"));
         loop {
             if self.at(end) == "::" && self.at(end + 1).starts_with(is_word) {
                 words.push(self.at(end + 1));
                 end += 2;
-            } else if quoted && self.at(end) == "as" {
-                // `as From<Config>>` has a `>` of its own before the one that ends it.
-                let mut open = 0;
-                while !matches!((self.at(end), open), (">", 0) | ("", _)) {
-                    match self.at(end) {
-                        "<" => open += 1,
-                        ">" => open -= 1,
-                        _ => {}
-                    }
-                    end += 1;
-                }
+            } else if quoted
+                && self.at(end) == "as"
+                && let Some(closed) = self.closed(end)
+            {
+                unread = Some(end + 1);
+                end = closed;
             } else if quoted && self.at(end) == ">" && self.at(end + 1) == "::" {
                 end += 1;
             } else {
@@ -302,7 +313,23 @@ impl<'a> Tokens<'a> {
             _ => false,
         };
         let line = self.0.get(end - 1).map_or(0, |(line, _)| *line);
-        (Said { words, line, of_a_value, called: self.at(end) == "(" }, end)
+        (Said { words, line, of_a_value, called: self.at(end) == "(" }, unread.unwrap_or(end))
+    }
+
+    /// Where the `<` that is open at `at` closes, when it does before a block or the end of a statement.
+    fn closed(&self, mut at: usize) -> Option<usize> {
+        // `as From<Config>>` has a `>` of its own before the one that ends it.
+        let mut open = 0;
+        loop {
+            match self.at(at) {
+                ">" if open == 0 => return Some(at),
+                ">" => open -= 1,
+                "<" => open += 1,
+                "" | "{" | "}" | ";" => return None,
+                _ => {}
+            }
+            at += 1;
+        }
     }
 
     /// What the tree of a `use` at `at` brings in under `within`, each with its name, and where the tree is over.
