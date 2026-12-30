@@ -34,7 +34,7 @@ fn tests_only_xtask_for_its_code_that_runs_the_web_gates_alone() {
         assert!(plan.web_lint && !plan.deny, "{web_only}");
     }
     // What runs every gate, the Rust ones among them, stays a global input, alone or beside one of them.
-    for every_gate in ["xtask/src/gates.rs", "xtask/src/background.rs", "xtask/src/rust_tests.rs"] {
+    for every_gate in ["xtask/src/gates.rs", "xtask/src/background.rs", "xtask/src/rust_test_run.rs"] {
         let plan = plan_for(&files(&[every_gate, "xtask/src/site.rs"]), &workspace());
         assert_eq!(plan.rust, Scope::Everything, "{every_gate}");
     }
@@ -65,7 +65,7 @@ fn tests_only_xtask_for_the_tests_of_its_code_that_runs_the_web_gates_alone() {
         .map(|(_, tests)| tests)
         .collect();
     assert!(run_more.is_empty(), "add these to RULES_ALONE (affected_rules.rs): {run_more:#?}");
-    for every_gate in ["xtask/src/gates.rs", "xtask/src/background.rs", "xtask/src/rust_tests.rs"] {
+    for every_gate in ["xtask/src/gates.rs", "xtask/src/background.rs", "xtask/src/rust_test_run.rs"] {
         for (_, tests) in &split_off {
             let plan = plan_for(&files(&[every_gate, tests]), &workspace());
             assert_eq!(plan.rust, Scope::Everything, "{every_gate} beside {tests}");
@@ -249,7 +249,7 @@ fn tests_xtask_for_every_file_that_a_test_of_its_own_names() {
         (".gitignore", "public_leaks_tests.rs"),
         (".semgrep/secret-compared-with-eq.yml", "secret_shapes_tests.rs"),
         ("docs/decisions/0526-the-walk-of-a-pull-request-is-spread.md", "workflows_walk_tests.rs"),
-        ("bins/control-plane/src/http/mod.rs", "rust_tests.rs"),
+        ("bins/control-plane/src/http/mod.rs", "rust_test_run.rs"),
         ("bins/control-plane/src/http/database_trips_loops_history_tests.rs", "postgres.rs"),
         ("bins/cli/src/args.rs", "site_cli_tests.rs"),
         ("crates/features/src/failed.rs", "shake_scenarios_tests.rs"),

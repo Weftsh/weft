@@ -18,12 +18,14 @@ pub use backup::{
     MAX_BACKUPS_OF_DELETED, MAX_FAILURES_KEPT, MarketplaceBackupConfig, Sha256Hex, same_bucket, to_forget,
 };
 pub use catalog::{Category, TemplateStatus, catalog, catalog_entries, catalog_entry};
-pub use instance::{ExportedEnv, ListedService, MarketplaceLink, MarketplaceService, ServiceChange};
+pub use instance::{
+    ExportedEnv, ListedService, MarketplaceLink, MarketplaceService, ServiceChange, service_host,
+};
 pub use name::{MAX_SERVICE_NAME_LEN, MAX_SERVICES, MarketplaceName, MarketplaceNameError};
 pub use schedule::{NEVER, next_due};
 pub use status::{ServiceEvent, ServiceStatus, TRANSITIONS};
 pub use template::{
-    ConfigField, Dumps, EnvExport, HealthCheck, ImageFile, NOTHING_TO_RESTORE, Pattern, RestoreBy,
+    ConfigField, Door, Dumps, EnvExport, HealthCheck, ImageFile, NOTHING_TO_RESTORE, Pattern, RestoreBy,
     RuntimeSpec, ServiceTemplate, TemplateId, TemplateIdError, UnknownWord, Variable, VariableValue, filled,
 };
 pub use work::{Deletion, NewWork, RecordEnd, ServiceWork, WORK_LASTS, WorkEnd};

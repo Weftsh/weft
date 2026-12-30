@@ -2,7 +2,9 @@
 
 use std::fmt;
 
-use weft_domain::marketplace::{BackupCapability, BackupsTo, ListedService, ServiceTemplate};
+use weft_domain::marketplace::{
+    BackupCapability, BackupsTo, ListedService, ServiceTemplate, catalog_entry, service_host,
+};
 use weft_domain::{BucketError, BucketPlace, Connection, Project, ProjectSlug, Timestamp, check_bucket_keys};
 
 use crate::BucketAccess;
@@ -66,6 +68,7 @@ pub struct CatalogItem {
     pub recommended: bool,
     /// What a service of it takes of its server; none is known without a template to run.
     pub memory_mb: Option<u64>,
+    pub backup_holds: Option<&'static str>,
 }
 
 impl From<&ServiceTemplate> for CatalogItem {
@@ -81,6 +84,7 @@ impl From<&ServiceTemplate> for CatalogItem {
             backup: template.backup,
             recommended: template.recommended,
             memory_mb: template.runtime.as_ref().map(|runtime| runtime.limits.memory_mb),
+            backup_holds: template.backup_holds,
         }
     }
 }
@@ -96,6 +100,12 @@ pub struct ShownService {
     pub bucket_changed: bool,
     /// When its server last called, while that is offline: nothing is known of the service since.
     pub server_silent_since: Option<Timestamp>,
+    /// Whether people open it at an address of its own.
+    pub has_door: bool,
+    /// Whether its template has a newer image that opens its data.
+    pub newer_image: bool,
+    /// What of the person's its backups have in them.
+    pub backup_holds: Option<&'static str>,
 }
 
 impl ShownService {
@@ -118,6 +128,37 @@ impl ShownService {
         names.dedup();
         let server_silent_since = server_called.filter(|at| Connection::by(*at, now) == Connection::Offline);
         let bucket_changed = backups_to.as_ref().is_some_and(|to| to.changed(team_bucket));
-        Self { service, projects: names, backups_to, bucket_changed, server_silent_since }
+        let template = catalog_entry(&service.template);
+        let shown = Self {
+            service,
+            projects: names,
+            backups_to,
+            bucket_changed,
+            server_silent_since,
+            has_door: false,
+            newer_image: false,
+            backup_holds: None,
+        };
+        // One the catalog has no template for any more is said none of it.
+        match template {
+            Some(template) => shown.as_said_by(template),
+            None => shown,
+        }
+    }
+
+    /// The same service with what `template` says of it.
+    pub fn as_said_by(self, template: &ServiceTemplate) -> Self {
+        Self {
+            has_door: template.door.is_some(),
+            newer_image: template.has_newer_than(self.service.image.as_deref()),
+            backup_holds: template.backup_holds,
+            ..self
+        }
+    }
+
+    /// Where people open it, if they do.
+    pub fn address(&self, platform_domain: &str) -> Option<String> {
+        let host = || service_host(&self.service.name, &self.service.id, platform_domain);
+        self.has_door.then(|| format!("https://{}", host()))
     }
 }

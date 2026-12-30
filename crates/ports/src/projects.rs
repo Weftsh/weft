@@ -3,7 +3,7 @@
 use std::future::Future;
 
 use weft_domain::{
-    AccessPolicy, Firewall, FirewallChange, FirewallError, FreezePolicy, MemoryFigures, Project,
+    AccessPolicy, DeployPaths, Firewall, FirewallChange, FirewallError, FreezePolicy, MemoryFigures, Project,
     ProjectBuild, ProjectId, ProjectSlug, RepoRef, RevisionId, RootDirectory, ServerId, TeamId,
 };
 
@@ -135,6 +135,14 @@ pub trait ProjectStore: Send + Sync {
         &self,
         project: &ProjectId,
         enabled: bool,
+    ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
+
+    /// The files and folders a push has to change to deploy it, in place of those it had (decision 2505); false for a
+    /// project it does not have.
+    fn set_deploy_paths(
+        &self,
+        project: &ProjectId,
+        paths: &DeployPaths,
     ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
 
     /// Whether a Dockerfile deploy runs as a worker only (decision 0206); false for a project it does not have.

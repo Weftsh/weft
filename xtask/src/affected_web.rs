@@ -22,7 +22,7 @@ pub(super) const WEB_SHARED: [&str; 15] = [
     "xtask/src/site.rs",
     "xtask/src/dashboard.rs",
     "xtask/src/app_sdk.rs",
-    "xtask/src/web_tests.rs",
+    "xtask/src/web_suites.rs",
 ];
 /// Inputs of ESLint and Prettier (decision 0128) beyond what every web package shares: everything they read is in
 /// `web/`, their configuration with it, and the xtask code that runs them alone. And what the walk's browser tests, which

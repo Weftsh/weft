@@ -36,7 +36,7 @@ const RUNS_WEB_GATES_ONLY: [&str; 6] = [
     "xtask/src/app_sdk.rs",
     "xtask/src/web_rules.rs",
     "xtask/src/web_lint.rs",
-    "xtask/src/web_tests.rs",
+    "xtask/src/web_suites.rs",
 ];
 /// What decides how every gate runs, the TLA+ one included; the other global inputs are Rust's alone.
 const HOW_GATES_RUN: [&str; 2] = [CI_WORKFLOW, "xtask/"];

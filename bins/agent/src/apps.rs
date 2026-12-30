@@ -108,6 +108,8 @@ pub(crate) struct Apps {
     sent: Mutex<BTreeMap<String, u64>>,
     /// Which output of each process's that is of.
     outputs: last_words::Outputs,
+    /// When it was last said that a minute of the access log cannot be read, in milliseconds (`shipping`).
+    said_unread: Mutex<Option<u64>>,
     clock: Box<dyn Clock + Send + Sync>,
     /// Processes that crashed lately: when each last started, how many crashes in a row, and when it may
     /// start again.
@@ -206,6 +208,7 @@ impl Apps {
             listening: Mutex::new(remembered.listening),
             down: Mutex::default(),
             sent: Mutex::new(remembered.sent),
+            said_unread: Mutex::default(),
             outputs: last_words::Outputs::default(),
             replicas: Mutex::new(remembered.replicas),
             retiring: Mutex::default(),

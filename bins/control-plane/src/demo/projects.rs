@@ -50,6 +50,7 @@ fn project(sample: &Sample, now: Timestamp) -> Option<Project> {
         production_branch: weft_domain::DEFAULT_PRODUCTION_BRANCH.to_owned(),
         branch_previews_enabled: true,
         auto_deploy: true,
+        deploy_paths: Default::default(),
         worker_only: false,
         uptime_alerts_enabled: true,
         uptime_recovery_alerts: true,

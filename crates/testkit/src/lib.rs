@@ -76,6 +76,7 @@ pub mod network_store;
 pub mod object_store;
 pub mod own_authority;
 mod programs;
+mod project_deploy_paths;
 pub mod project_memory;
 mod project_settings;
 mod project_stops;
