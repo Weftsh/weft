@@ -2,8 +2,8 @@
 //! instead, and what `mac-report` says of a build that did not come. Both are release.yml's own steps, run with a `gh`
 //! that answers from a file, through jq as GitHub's does.
 
+use crate::temp_folder::write_program;
 use crate::test_programs::program;
-use std::os::unix::fs::PermissionsExt;
 
 use super::super::{Job, jobs};
 
@@ -58,8 +58,7 @@ fn run(name: &str, of: &str, answer: Option<&str>, env: &[(&str, &str)]) -> Ran 
     let asks = |run: &&str| run.contains("gh api");
     let step = job(&jobs, of).steps.iter().filter_map(|step| step.run.as_deref()).find(asks).unwrap();
     let dir = folder(name, of);
-    std::fs::write(dir.join("gh"), GH).unwrap();
-    std::fs::set_permissions(dir.join("gh"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&dir.join("gh"), GH);
     std::fs::write(dir.join("written"), r#"{"html_url": "https://github.com/Weftsh/weft/issues/9"}"#)
         .unwrap();
     if let Some(answer) = answer {

@@ -1,7 +1,7 @@
 //! The night's heavy suites (decision 0243): what `nightly.yml` starts, and what `heavy.yml` says of a red one.
 
+use crate::temp_folder::write_program;
 use crate::test_programs::program;
-use std::path::Path;
 
 use super::{jobs, steps_of};
 
@@ -47,12 +47,6 @@ esac
     let asked = std::fs::read_to_string(dir.join("asked")).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
     asked
-}
-
-fn write_program(path: &Path, text: &str) {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::write(path, text).unwrap();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 /// The jobs a person picks by a word, `mutants` for one.

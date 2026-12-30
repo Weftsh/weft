@@ -12,16 +12,15 @@ fn names_a_rule_that_has_no_cases() {
     assert!(untested(&rules, &names(&["lock-taken-twice-test", "secret-in-log-test"])).is_empty());
 }
 
-/// `check` holds every rule to its cases at every change too, so none to a rule has to start this test. One to the pinned
-/// release does.
+/// `check` holds every rule to its cases, and the pin to an exact release, at every change too, so none to either has to
+/// start this test.
 #[test]
 fn every_rule_of_weft_s_own_pack_has_its_cases_and_a_release_pinned() {
     let root = crate::own_tree::whole();
     let rules = stems(&root.join(RULES)).unwrap();
     assert!(rules.contains(&"secret-in-log".to_owned()), "the log-redaction lint is in the pack: {rules:?}");
     assert!(untested(&rules, &stems(&root.join(CASES)).unwrap()).is_empty());
-    let release = pinned(root).unwrap();
-    assert!(release.split('.').all(|part| part.parse::<u32>().is_ok()), "an exact release: {release}");
+    pinned(root).unwrap();
 }
 
 /// Four whole files were left out of this rule as holding no tests, and two of them did (#993): a loop that is no wait

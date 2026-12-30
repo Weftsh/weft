@@ -45,9 +45,12 @@ Rust-wide input leaves alone: they build with Node, and TLC reads the specs and 
 `ci.yml` and the part of xtask that runs them (`gates.rs`, `site.rs`, `dashboard.rs`, `app_sdk.rs`, `web_rules.rs`,
 `web_tests.rs`, `background.rs`; `web_lint.rs` runs the web lint alone), not its fuzz, mutants or coverage commands; of those, the
 files that run web gates alone (`site.rs`, `dashboard.rs`, `app_sdk.rs`, `web_rules.rs`, `web_lint.rs`, `web_tests.rs`) change nothing
-a Rust test sees, so they run xtask's own tests and the web gates, not every crate's. A change to a static rule
-(`.unslop/ast-grep`, xtask's checks) runs xtask's tests and no crate's, as every run holds every file to it anyway; a
-new check's file joins that list. GitHub's other workflows and `.github/deploy` run the tests that read them.
+a Rust test sees, so they run xtask's own tests and the web gates, not every crate's. A change to one of
+xtask's checks runs xtask's tests and no other crate's, as every run holds every file to it anyway; a new check's file
+joins that list. A change to the rule pack (`.unslop/ast-grep`) runs no crate's tests, xtask's neither, as `cargo xtask
+check` holds the pack at every run: its cases, its names (`<id>.yml`, `<id>-test.yml`) and the release it is pinned to.
+Only the few files of it that a test of xtask's reads by name (`READ_BY_TESTS`) start xtask's. GitHub's other workflows
+and `.github/deploy` run the tests that read them.
 `xtask/src/affected.rs` holds those lists; a crate that reads files outside its own directory at compile time is
 listed there too (`READ_BY`), so a change to `specs/tla` reruns the domain's conformance test
 (not one to a model's `.md` alone, which no test reads).
