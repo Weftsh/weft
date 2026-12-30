@@ -19,12 +19,20 @@ fn is_ours(file: &str) -> bool {
     file.ends_with(".rs") && ["bins/", "crates/", "xtask/"].iter().any(|at| file.starts_with(at))
 }
 
-/// Whether an `ignores` for tests may take `file`: `*tests.rs`, `tests*.rs`, and a folder `tests` under a `src/`.
+/// Whether an `ignores` for tests may take `file`: `*tests.rs`, `tests*.rs`, `stand_in*.rs` and `tests/**`. A `*` of
+/// ast-grep's takes a `/` too, so `**/tests*.rs` leaves out all of a folder `testsupport`.
 fn has_a_tests_name(file: &str) -> bool {
-    let (folder, name) = file.rsplit_once('/').unwrap_or(("", file));
-    name.ends_with("tests.rs")
-        || name.starts_with("tests")
-        || folder.split('/').skip_while(|part| *part != "src").any(|part| part == "tests")
+    file.ends_with("tests.rs")
+        || file.split('/').any(|part| part.starts_with("tests") || part.starts_with("stand_in"))
+}
+
+/// Whether the names `glob` leaves out, an entry of a Rust rule's `ignores`, are ones that no file that ships may have.
+/// One that says a place (`crates/fuzz/**`) or one file leaves nothing out by its name.
+pub(crate) fn knows(glob: &str) -> bool {
+    let anywhere = glob.strip_prefix("**/");
+    let name = anywhere.or_else(|| glob.rsplit('/').next()).unwrap_or(glob);
+    let by_name = (anywhere.is_some() || name.contains('*')) && !["*", "**", "*.rs"].contains(&name);
+    !by_name || has_a_tests_name(&glob.replace("**/", "src/").replace('*', "x/y"))
 }
 
 #[cfg(test)]

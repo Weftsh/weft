@@ -1,4 +1,4 @@
-use super::shape;
+use super::{knows, shape};
 use crate::only_tests_build::TestFiles;
 use crate::scan::repo_files;
 use crate::unnamed_files::modules;
@@ -12,7 +12,7 @@ fn said(file: &str, named: &str) -> Vec<String> {
 }
 
 /// Each kind of name the rules leave out, and the `mod` that names it.
-const NAMES: [(&str, &str); 7] = [
+const NAMES: [(&str, &str); 13] = [
     ("crates/adapters/s3/src/web_tests.rs", "mod web_tests;\n"),
     ("crates/adapters/s3/src/tests.rs", "mod tests;\n"),
     ("crates/adapters/s3/src/webtests.rs", "mod webtests;\n"),
@@ -20,6 +20,13 @@ const NAMES: [(&str, &str); 7] = [
     ("crates/adapters/s3/src/tests/waiting.rs", "#[path = \"tests/waiting.rs\"]\nmod waiting;\n"),
     ("crates/adapters/s3/src/web/tests/mod.rs", "#[path = \"web/tests/mod.rs\"]\nmod web;\n"),
     ("crates/adapters/s3/src/tests/web/deep.rs", "#[path = \"tests/web/deep.rs\"]\nmod deep;\n"),
+    // The `*` of `**/tests*.rs` takes a `/` too, so a folder whose name only starts so is left out whole.
+    ("crates/adapters/s3/src/testsupport/waiting.rs", "#[path = \"testsupport/waiting.rs\"]\nmod waiting;\n"),
+    ("crates/adapters/s3/src/tests_support/mod.rs", "mod tests_support;\n"),
+    ("crates/adapters/s3/src/web/tests_support/a.rs", "#[path = \"web/tests_support/a.rs\"]\nmod a;\n"),
+    ("crates/adapters/s3/src/stand_in.rs", "mod stand_in;\n"),
+    ("crates/adapters/s3/src/stand_in_server.rs", "mod stand_in_server;\n"),
+    ("crates/adapters/s3/src/stand_ins/one.rs", "#[path = \"stand_ins/one.rs\"]\nmod one;\n"),
 ];
 
 #[test]
@@ -36,6 +43,11 @@ fn refuses_a_file_that_ships_under_a_tests_name() {
             );
         }
     }
+}
+
+#[test]
+fn refuses_what_ships_in_a_crate_whose_folder_has_such_a_name() {
+    assert_eq!(said("crates/testsuite/src/lib.rs", "").len(), 1);
 }
 
 /// The two of xtask as they were on 58b424d5, which the pack's rules passed over.
@@ -64,10 +76,37 @@ fn passes_what_ships_under_another_name_and_what_is_no_crates() {
         // Cargo finds a crate's own `tests/` itself, and builds it for tests alone.
         ("crates/adapters/s3/tests/real.rs", ""),
         ("crates/adapters/s3/tests/src/real_tests.rs", ""),
+        ("crates/adapters/s3/src/understand_in.rs", "mod understand_in;\n"),
         (".semgrep/web_tests.rs", ""),
         ("crates/adapters/s3/src/tests.sql", ""),
     ] {
         assert_eq!(said(file, named), Vec::<String>::new(), "{file}");
+    }
+}
+
+#[test]
+fn knows_the_names_the_rules_leave_out_and_no_others() {
+    for glob in [
+        "**/*_tests.rs",
+        "**/tests.rs",
+        "**/tests*.rs",
+        "**/tests_*.rs",
+        "**/tests/**",
+        "**/stand_in*.rs",
+        "crates/adapters/**/stand_in_*.rs",
+        "crates/adapters/github/src/*tests.rs",
+        // Places, and files named whole.
+        "crates/fuzz/**",
+        "crates/adapters/*/src/**/*.rs",
+        "**/*.rs",
+        "crates/adapters/buildah/src/testing.rs",
+    ] {
+        assert!(knows(glob), "{glob}");
+    }
+    for glob in
+        ["**/*_test.rs", "**/fake*.rs", "**/support.rs", "**/fixtures/**", "bins/router/src/*_cases.rs"]
+    {
+        assert!(!knows(glob), "{glob}");
     }
 }
 
