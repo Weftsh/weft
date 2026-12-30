@@ -107,19 +107,32 @@ Held by the code and its tests:
 - **Nothing is linked to a service that nothing answers for**: one not started yet, stopped, or left half restored.
 - **The operations' summaries say that nothing can be provisioned** for as long as nothing can.
 
-Owed by the change that runs services, and to be reviewed with it, before any status changes:
+Owed by the change that runs services, and to be reviewed with it, before any status changes. What answers each was added on
+30 December 2026 (#2081); one is still open in part:
 
 - `<service>.services.internal` answers from the apps linked to the service, on any of the team's servers, over the channel
   between routers, and from nothing else: not another project, not a build, not the server's public address.
+  **Answered**: #2152 and #2169, by the tests in the row on what is not linked in `docs/threat-model.md`, section 4.2.
 - The service has memory, CPU and process limits of its own. The disk floor (which stops the app that fills a
   server's disk) says so when it is a service it would stop, and what then happens to its data. (Changed 29 December 2026:
   a disk limit of its own was owed here too. Decision 2051 replaces it with the floor of 0185.)
+  **Answered**: #2062, `is_listed_held_to_its_limits_and_listened_for_as_an_app_is`; #2078 (decision 2078),
+  `one_the_floor_stopped_starts_again_once_the_disk_is_above_twice_the_floor_and_not_before`.
 - A server stops a backup or a restore by the end it was given (`ServiceOps`, `Outlives`), and answers with its id.
+  **Answered**: #2063, #2072 and #2074, `a_command_is_given_until_shortly_before_the_end_and_none_begins_after_that`,
+  `a_restore_that_reaches_its_end_is_stopped_and_what_it_made_is_removed` and
+  `a_word_on_any_work_but_the_one_in_hand_changes_nothing`.
 - A restore checks the dump against the SHA-256 its record holds before any of it runs, as whoever may write to the bucket
   may have changed it, and runs it as the database's owner, not as its superuser.
+  **Answered**: #2074, `a_dump_that_is_not_the_one_that_was_made_is_refused_and_nothing_runs` and
+  `a_dump_that_runs_a_program_on_the_server_fails_and_leaves_what_was_there`.
 - Draining, moving and losing the server a service is on: what becomes of it and its data, said to the team before.
+  **Answered** for a drain, #2097, `a_drain_names_the_services_on_the_server_and_neither_it_nor_its_end_changes_them`; and for
+  moving and removing, #2096, `keeps_a_server_a_service_is_on_as_it_stood_and_says_how_to_take_it_elsewhere`. **Still open**
+  for losing it: nothing says so as a service is installed. #2359, which blocks #2082.
 - docs/threat-model.md has a row for services: who reaches one, what a linked app that is taken over reaches through it,
   and what whoever may write to the backup bucket can do.
+  **Answered**: #2081, in sections 4.2, 4.3, 4.5 and 5 (23 to 28).
 
 ## Changed 29 December 2026: a service with a schedule is backed up by itself
 

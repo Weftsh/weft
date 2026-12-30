@@ -9,7 +9,7 @@ use weft_contracts::ServiceWorkEnd;
 use weft_domain::FreeDisk;
 use weft_ports::{CommandOutcome, ObjectStore, Runtime};
 use weft_testkit::block_on;
-use weft_testkit::traced::{heard_on_every_thread, traced};
+use weft_testkit::traced::traced;
 
 use super::*;
 use crate::Agent;
@@ -59,7 +59,6 @@ pub(crate) struct Backed {
 
 impl Backed {
     pub(crate) fn up(name: &str) -> Self {
-        heard_on_every_thread();
         let server = Server::new(name);
         let (gates, dumps) = (Arc::new(Gates::default()), server.data.path().join("services/svc_1/dumps"));
         let held = Arc::clone(&gates);

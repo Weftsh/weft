@@ -8,7 +8,7 @@ use sqlx::{Connection, PgConnection};
 use tokio::time::{Instant, sleep, timeout};
 use weft_domain::{TeamId, Timestamp};
 use weft_ports::AccountStore;
-use weft_testkit::{heard_on_every_thread, traced_through};
+use weft_testkit::traced_through;
 
 use crate::connections::Connections;
 use crate::prepared::{AHEAD, open};
@@ -168,7 +168,6 @@ fn the_calls_run_what_was_prepared() {
 /// As when a release beside this one changed a table: of the statements, `projects.list`'s alone reads this one.
 #[test]
 fn a_statement_that_cannot_be_prepared_is_said_and_the_rest_is_used() {
-    heard_on_every_thread();
     run(async {
         let url = empty().await;
         let old = PgStores::connect(&url).await.unwrap();

@@ -25,7 +25,7 @@ use weft_adapter_fakes::{
 use weft_domain::edge_asked::Giving;
 use weft_domain::{AgentReport, CloudKind, EdgeAsked, ServerId, Standing, TeamId, Timestamp};
 use weft_ports::{ComputeProvider as _, EdgeStore as _, ServerStore as _};
-use weft_testkit::{heard_on_every_thread, traced_through};
+use weft_testkit::traced_through;
 
 use self::passes::{Now, World};
 use super::relay::{Trip, new_database, run};
@@ -153,7 +153,6 @@ async fn a_pass_of_the_autoscaler_reads_spreads_then_placements_then_moves() {
 /// looked at without them, and `team_hubot`'s look destroys what it would have.
 #[tokio::test]
 async fn a_server_that_does_not_read_back_costs_no_other_team_its_look_at_the_pool() {
-    heard_on_every_thread();
     let url = new_database("autoscaler_unreadable").await;
     let state = teams::plane(&url).await;
     teams::two_teams(&state, 1).await;
