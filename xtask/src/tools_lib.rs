@@ -365,3 +365,7 @@ fn run_test(root: &Path, script: &Path) -> Option<String> {
 #[cfg(test)]
 #[path = "tools_lib_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tools_lib_limits_tests.rs"]
+mod limits;
