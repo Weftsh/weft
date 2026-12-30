@@ -5,7 +5,9 @@
 use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 
-use weft_adapter_postgres::{QueueLook, RoutingOpeners, RoutingPlaces, RoutingRead, RoutingServing};
+use weft_adapter_postgres::{
+    QueueLook, RoutingOpeners, RoutingPlaces, RoutingRead, RoutingServices, RoutingServing,
+};
 use weft_application::{Lingering, lingering_by, pinned_among};
 use weft_contracts::{BypassDigest, PreviewSignIn};
 use weft_domain::network::Network;
@@ -44,6 +46,7 @@ pub(super) struct TeamReading {
     /// The share links each project revoked.
     pub(super) revoked: Vec<(ProjectId, String)>,
     pub(super) published: Published,
+    pub(super) services: RoutingServices,
     pub(super) networks: Vec<Network>,
     /// The bypass tokens of its projects.
     pub(super) bypass: Vec<BypassDigest>,
@@ -107,7 +110,7 @@ impl TeamReading {
         let RoutingOpeners { mut revoked, mut bypass, members, networks } = openers;
         revoked.retain(|(project, _)| up.contains(project));
         bypass.retain(|(project, _)| up.contains(project));
-        let RoutingServing { mut routed, names, words } = serving;
+        let RoutingServing { mut routed, names, words, services } = serving;
         routed.retain(|of| up.contains(&of.project));
         // While the secret key changes, a grant signed under either key is good at every router (decision 0176).
         let keys = state.secret_keys.as_ref().map(|keys| keys.signer.public_keys());
@@ -125,6 +128,7 @@ impl TeamReading {
             words,
             revoked,
             published: published(names, state.names_published.load(Ordering::Relaxed)),
+            services,
             networks,
             bypass: bypass.into_iter().map(digest).collect(),
             sign_in: sign_in(state, members),

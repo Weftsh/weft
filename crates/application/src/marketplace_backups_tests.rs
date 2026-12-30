@@ -258,7 +258,8 @@ fn a_service_is_gone_once_its_server_says_that_its_last_backup_is_complete() {
     let word = WordOnService { stands: Some(stands), ended: Some((work, dumped())) };
     let words = std::collections::BTreeMap::from([(service.id.clone(), word)]);
     let srv_1 = ServerId::parse("srv_1").unwrap();
-    assert_eq!(block_on(world.marketplace().heard(&team(), &srv_1, words)), Ok(1));
+    let heard = block_on(world.marketplace().heard(&team(), &srv_1, words)).unwrap();
+    assert_eq!((heard.its_own, heard.changed), (1, true));
     assert_eq!(block_on(world.services.find(&team(), &service.name)), Ok(None));
     let left = block_on(world.services.backups_of_deleted(&team(), &service.template)).unwrap();
     assert_eq!(left.iter().map(|record| &record.id).collect::<Vec<_>>(), [&bak_1]);

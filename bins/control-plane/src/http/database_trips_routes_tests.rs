@@ -207,7 +207,7 @@ async fn a_routing_table_reads_where_names_are_published_once_however_many_proje
 }
 
 /// All that a team's tables are made of, in the tables of the database that hold it.
-const READ: [&str; 19] = [
+const READ: [&str; 23] = [
     "projects",
     "takedowns",
     "spreads",
@@ -227,6 +227,10 @@ const READ: [&str; 19] = [
     "network_projects",
     "bypass_tokens",
     "members",
+    "marketplace_services",
+    "marketplace_links",
+    "marketplace_gone",
+    "marketplace_backup_config",
 ];
 
 #[tokio::test]

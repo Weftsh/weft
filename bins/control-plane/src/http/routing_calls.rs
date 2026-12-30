@@ -26,7 +26,7 @@ impl Places<'_> {
     /// to, until each spread is gone, and both ends of its move, until that is over. Each router reads a spread's start
     /// or a move's switch at a moment of its own, and until then takes the calls of the copy it has not read of for a
     /// stranger's, so they are named from the start and from the booking on (`specs/tla/SpreadCallers.tla`).
-    fn of(&self, project: &ProjectId, environment: EnvTarget) -> (Option<String>, Vec<String>) {
+    pub(super) fn of(&self, project: &ProjectId, environment: EnvTarget) -> (Option<String>, Vec<String>) {
         let home = self.placements.iter().find(|p| &p.project == project && p.environment == environment);
         let home = home.map(|p| &p.server);
         let spreads = self
@@ -88,7 +88,7 @@ pub(super) fn calls(
 /// itself with: a call from another of the team's servers reaches those alone. Two that say one address (each in a
 /// private network of its own, say) are both here, as each proves who calls by its own key, the server that is there
 /// first, which is the one a router finds by the address; and neither where that one has no key to be found.
-fn reached(servers: &[ServerRecord], running: &BTreeSet<&str>, now: Timestamp) -> Vec<CallServer> {
+pub(super) fn reached(servers: &[ServerRecord], running: &BTreeSet<&str>, now: Timestamp) -> Vec<CallServer> {
     let mut found: Vec<(bool, CallServer)> = servers
         .iter()
         .filter(|server| running.contains(server.id.as_str()))

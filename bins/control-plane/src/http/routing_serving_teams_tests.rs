@@ -9,11 +9,18 @@ use axum::Router;
 use axum::http::Method;
 use serde_json::{Value, json};
 use weft_adapter_postgres::RoutingServing;
-use weft_domain::{
-    Awake, ProjectId, ProjectSlug, Removed, RevisionId, ServerApp, ServerApps, ServerTls, SpreadEvent,
-    production_host, project_scope,
+use weft_domain::marketplace::{
+    MarketplaceBackupConfig, MarketplaceName, MarketplaceService, NewWork, ServiceChange,
 };
-use weft_ports::{AppStateStore, DeploymentStore, PublishedName, PublishedNameStore, SpreadStore};
+use weft_domain::{
+    AgentReport, Awake, BackupId, BucketPlace, EnvTarget, ProjectId, ProjectSlug, Removed, RevisionId,
+    ServerApp, ServerApps, ServerTls, ServiceWorkId, SpreadEvent, production_host, project_scope,
+};
+use weft_ports::{
+    AppStateStore, Deletes, DeploymentStore, MarketplaceStore, NewLink, PublishedName, PublishedNameStore,
+    ServerStore, SpreadStore,
+};
+use weft_testkit::marketplace_store::service;
 
 use super::app_states::since;
 use super::routing_places_teams_tests::{Placed, plane};
@@ -25,12 +32,19 @@ use crate::state::{AppState, InMemory, Stores};
 
 const AT: &str = "95.217.0.1";
 
+/// What no table may hold: a service's password, and the key of the bucket its backups go to.
+const PASSWORD: &str = "pw-of-a-service";
+const ACCESS_KEY: &str = "AKIAEXAMPLE";
+const BUCKET_SECRET: &str = "secret-of-a-bucket";
+
 /// A team as `Placed::of` makes it, whose apps serve all there is to serve:
 /// - `shop`, whose production is on `home` and `more`, and both said that its live build runs there, has three branches:
 ///   `fix` was built twice, `idea` once, and `gone` was built twice and removed;
 /// - `blog` was rolled back to the build before its newest;
 /// - `docs` serves a promoted preview;
 /// - `wiki`, which is taken down, has a production and a preview;
+/// - `db` runs on `home`, linked to `shop` in both environments, to `inner` and to `wiki`, with a backup in hand; `cache` is
+///   on `more`, linked to the production of `blog`; `old`, which ran on `home`, was deleted;
 /// - the names of `shop`, and what a pass left of the private `inner` and of `wiki`, are published.
 pub(super) struct Served<'a, S: Stores> {
     placed: Placed<'a, S>,
@@ -66,11 +80,17 @@ impl<'a, S: Stores> Served<'a, S> {
         let live =
             BTreeMap::from([("shop", shop), ("fix", fix), ("idea", idea), ("blog", blog), ("docs", docs)]);
         let served = Self { placed, live, past };
-        for server in ["home", "more"] {
-            served.says_its_shop_runs(server).await;
-        }
-        served.publishes().await;
+        served.has_the_rest().await;
         served
+    }
+
+    /// What no build decides.
+    async fn has_the_rest(&self) {
+        for server in ["home", "more"] {
+            self.says_its_shop_runs(server).await;
+        }
+        self.has_services().await;
+        self.publishes().await;
     }
 
     async fn says_its_shop_runs(&self, server: &str) {
@@ -86,6 +106,64 @@ impl<'a, S: Stores> Served<'a, S> {
         let (team, tls) = (&self.placed.team, ServerTls::default());
         let said = ServerApps { server: team.server(server), at: NOW, apps: vec![app], tls };
         team.state.app_states.record(&team.id, said).await.unwrap();
+    }
+
+    async fn has_services(&self) {
+        let Team { state, id: team, login, .. } = &self.placed.team;
+        for (last, server) in [(1, "home"), (2, "more")] {
+            let report = AgentReport {
+                address: Some([203, 0, 113, last].into()),
+                router_key: Some(format!("ed25519:{}", format!("{last:02x}").repeat(32))),
+                takes_spreads: true,
+                runs_services: true,
+                ..AgentReport::new("0.3.0", Some(8_192))
+            };
+            let server = self.placed.team.server(server);
+            assert!(state.servers.seen(&server, team, &report, NOW).await.unwrap());
+        }
+        let services = &*state.marketplace;
+        let named = |name: &str| MarketplaceName::parse(name).unwrap();
+        for (name, server) in [("db", "home"), ("cache", "more"), ("old", "home")] {
+            let made = MarketplaceService {
+                server: Some(self.placed.team.server(server)),
+                memory_mb: Some(256),
+                sealed_password: PASSWORD.into(),
+                ..service(team.as_str(), name, &format!("svc_{login}_{name}"))
+            };
+            services.create(made).await.unwrap();
+        }
+        let both = BTreeSet::from(EnvTarget::ALL);
+        let production = BTreeSet::from([EnvTarget::Production]);
+        for (name, project, targets) in [
+            ("db", "shop", &both),
+            ("db", "inner", &both),
+            ("db", "wiki", &both),
+            ("cache", "blog", &production),
+        ] {
+            let (project, targets) = (self.id(project).await, targets.clone());
+            let link = NewLink { project, targets, variables: Vec::new() };
+            services.link(team, &named(name), link).await.unwrap().unwrap();
+        }
+        services.delete(team, &named("old"), Deletes::Any).await.unwrap().unwrap();
+
+        let db = services.find(team, &named("db")).await.unwrap().unwrap();
+        let (home, started) = (self.placed.team.server("home"), ServiceChange::Started { port: 20_001 });
+        services.change(team, &db.id, &home, started).await.unwrap().unwrap();
+        let place = BucketPlace::parse("https://s3.example.com", "auto", "backups", None).unwrap();
+        let config = MarketplaceBackupConfig {
+            service: db.id.clone(),
+            team: team.clone(),
+            place: place.clone(),
+            access_key: ACCESS_KEY.to_owned(),
+            sealed_secret: BUCKET_SECRET.into(),
+            schedule: None,
+            connected_at: NOW,
+        };
+        services.set_backup_config(config).await.unwrap();
+        let backup = db.new_backup(BackupId::parse(&format!("bak_{login}")).unwrap(), place, NOW);
+        let (id, work) =
+            (ServiceWorkId::parse(&format!("wrk_{login}")).unwrap(), NewWork::Backup(backup.into()));
+        services.begin(team, &named("db"), id, work, NOW).await.unwrap().unwrap();
     }
 
     /// Records the names of `shop`, `inner` and `wiki` as published.
@@ -183,6 +261,42 @@ async fn each_of_two_teams_serves_its_own_builds_alone() {
     for (server, table) in octocat.tables().await {
         assert!(!table.contains("published"), "{server}: no publisher is configured: {table}");
     }
+}
+
+/// A table is read by every server of the team, and by whoever has one of them.
+#[tokio::test]
+async fn each_server_is_told_of_the_services_it_has_to_do_with_and_no_table_holds_a_secret() {
+    let plane = plane(state());
+    let octocat = Served::of(&plane, "octocat").await;
+    let (shop, inner) = (octocat.id("shop").await, octocat.id("inner").await);
+    let mut named = BTreeMap::new();
+    for (server, table) in octocat.tables().await {
+        let bytes = |secret: &str| format!("{:?}", secret.as_bytes()).replace(' ', "");
+        for secret in [PASSWORD, ACCESS_KEY, BUCKET_SECRET] {
+            assert!(!table.contains(secret) && !table.contains(&bytes(secret)), "{server}: {table}");
+        }
+        for word in ["POSTGRES", "password", "secret", "s3.example.com"] {
+            assert!(!table.contains(word), "{word} in {server}: {table}");
+        }
+        let table: Value = serde_json::from_str(&table).unwrap();
+        let Some(services) = table.get("services") else { continue };
+        let ids = services["services"].as_array().into_iter().flatten();
+        let ids: Vec<_> = ids.map(|one| one["id"].as_str().unwrap().replace("svc_octocat_", "")).collect();
+        named.insert(server, (ids, services.clone()));
+    }
+    let ids: BTreeMap<_, _> =
+        named.iter().map(|(server, (ids, _))| (server.as_str(), ids.join(" "))).collect();
+    // `shop` spreads to `more`, and `blog` moved to `home`.
+    assert_eq!(ids, BTreeMap::from([("home", "cache db".to_owned()), ("more", "cache db".to_owned())]));
+    let links = |project: &ProjectId| {
+        ["production", "preview"].map(|of| json!({"project": project.as_str(), "environment": of}))
+    };
+    let mut linked = [links(&shop), links(&inner)].concat();
+    let mut said = named["home"].1["services"][1]["links"].as_array().unwrap().clone();
+    let by = |link: &Value| link.to_string();
+    linked.sort_by_key(by);
+    said.sort_by_key(by);
+    assert_eq!(said, linked, "not `wiki`, which is taken down");
 }
 
 /// The last spread of a team may be over between two reads of the stores in memory. The table made of them holds the
