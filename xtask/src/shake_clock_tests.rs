@@ -57,7 +57,7 @@ fn a_test_that_holds_code_to_a_limit_is_red_and_one_that_holds_its_clock_is_not(
         &[
             "4 tests, each alone with the clock 3600 seconds later from one look at it on",
             // Look 1 sets the deadline.
-            "weft-toy has_a_limit failed all 4 times that the clock was later from look 2, 3, 4, 5 on, and neither time \
+            "weft-toy has_a_limit failed all 4 times that the clock was later from look 2 to 5 on, and neither time \
              that it was not. The first time it said:\n",
             "it gave up",
             "`#[tokio::test(start_paused = true)]`, `ManualClock`",
@@ -81,11 +81,10 @@ fn a_test_that_did_not_come_to_its_end_in_time_is_named_and_not_red() {
     for limit in [Duration::ZERO, Duration::from_secs(1)] {
         let (said, passed) = within(whole(), &programs, &[], LATER, limit).unwrap();
         assert!(passed, "{said}");
-        let looks = listed(&LOOKS.collect::<Vec<_>>());
         let seconds = limit.as_secs();
         let untried = format!(
-            "\nnone failed for it\n\nnot tried, or stopped before their end, as the {seconds} seconds were over, at \
-             look {looks}: weft-toy endless"
+            "\nnone failed for it\n\nnot tried, or stopped before their end, as the {seconds} seconds were over:\n  look 2 \
+             to 14: weft-toy endless"
         );
         assert!(said.ends_with(&untried), "{said}");
     }
@@ -129,9 +128,31 @@ fn a_test_that_failed_once_as_the_time_ran_out_is_named_and_not_red() {
     let came = vec![(("weft-toy", "b"), 3, How::Once), (("weft-toy", "a"), 3, How::Once)];
     let (said, passed) = judge("2 tests", Duration::from_secs(30), came);
     assert!(passed, "{said}");
-    let once = "failed once, and the time was over before it was known whether they always do, as the 30 seconds were \
-                over, at look 3: weft-toy a, weft-toy b";
+    let once = "failed once, and it is not known whether they always do, as the 30 seconds were over:\n  look 3: \
+                weft-toy a, weft-toy b";
     assert_eq!(said, format!("2 tests\nnone failed for it\n\n{once}"));
+}
+
+#[test]
+fn a_quick_test_has_all_its_looks_before_a_slow_one_has_its_second() {
+    let (start, second) = (Instant::now(), Duration::from_secs(1));
+    let mut turns = vec![Turns::default(); 2];
+    assert_eq!(next(&mut turns, start), Some((0, 2)));
+    assert_eq!(next(&mut turns, start), Some((1, 2)));
+    // The first goes on, the other takes no time.
+    for look in LOOKS.skip(1) {
+        turns[1].running.clear();
+        assert_eq!(next(&mut turns, start + second), Some((1, look)));
+    }
+    assert_eq!(next(&mut turns, start + second), Some((0, 3)));
+    turns[0].begun = LOOKS.count();
+    assert_eq!(next(&mut turns, start + second), None);
+}
+
+#[test]
+fn looks_are_told_by_where_they_begin_and_end() {
+    assert_eq!(listed(&[4]), "4");
+    assert_eq!(listed(&[3, 5, 6, 7, 9, 10]), "3, 5 to 7, 9 to 10");
 }
 
 #[test]

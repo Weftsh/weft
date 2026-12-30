@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use super::in_scripts::One;
@@ -98,18 +98,21 @@ fn within(
         }
         Ok(one)
     };
-    // Look by look, so that a slow test does not take the others' turns.
-    let turns: Vec<(usize, (&Program, &str))> =
-        LOOKS.flat_map(|look| tests.iter().map(move |test| (look, *test))).collect();
-    let next = AtomicUsize::new(0);
+    let turns = Mutex::new(vec![Turns::default(); tests.len()]);
     let some = || {
         let mut came = Vec::new();
-        while let Some((look, test)) = turns.get(next.fetch_add(1, Ordering::Relaxed)) {
+        loop {
+            let began = Instant::now();
+            let next = next(&mut turns.lock().unwrap_or_else(PoisonError::into_inner), began);
+            let Some((which, look)) = next else { return Ok(came) };
+            let test = *tests.get(which).ok_or("a turn of no test")?;
             let over = started.elapsed() >= limit;
-            let how = if over { How::Untried } else { tried(&|at| run(*test, at), *look)? };
-            came.push(((test.0.package.as_str(), test.1), *look, how));
+            let how = if over { How::Untried } else { tried(&|at| run(test, at), look)? };
+            came.push(((test.0.package.as_str(), test.1), look, how));
+            if let Some(turns) = turns.lock().unwrap_or_else(PoisonError::into_inner).get_mut(which) {
+                turns.ended(began);
+            }
         }
-        Ok(came)
     };
     let threads = std::thread::available_parallelism()?.get();
     let came = std::thread::scope(|scope| {
@@ -120,6 +123,39 @@ fn within(
     });
     let came = came.map_err(|why| format!("the tests did not run with the clock later: {why}"))?;
     Ok(judge(&what, limit, came.into_iter().flatten().collect()))
+}
+
+/// What one test had of its turns, one for each of `LOOKS`.
+#[derive(Debug, Default, Clone)]
+struct Turns {
+    begun: usize,
+    /// How long those that ended took, together.
+    took: Duration,
+    /// When each that has not ended began.
+    running: Vec<Instant>,
+}
+
+impl Turns {
+    fn ended(&mut self, began: Instant) {
+        if let Some(at) = self.running.iter().position(|one| *one == began) {
+            self.running.swap_remove(at);
+        }
+        self.took += began.elapsed();
+    }
+
+    fn taken(&self, now: Instant) -> Duration {
+        self.took + self.running.iter().map(|began| now.saturating_duration_since(*began)).sum::<Duration>()
+    }
+}
+
+/// Which test has the turn that begins `now`, and at which look: the one that took the least time so far, so that a slow
+/// one leaves the quick ones all of theirs.
+fn next(turns: &mut [Turns], now: Instant) -> Option<(usize, usize)> {
+    let left = turns.iter_mut().enumerate().filter(|(_, turns)| turns.begun < LOOKS.count());
+    let (which, turns) = left.min_by_key(|(_, turns)| (turns.taken(now), turns.begun))?;
+    turns.running.push(now);
+    turns.begun += 1;
+    Some((which, LOOKS.start() + turns.begun - 1))
 }
 
 /// The library of this `source`, made in `dir`.
@@ -190,14 +226,15 @@ fn judge(what: &str, limit: Duration, mut came: Vec<(Name, usize, How)>) -> (Str
         let again = red.keys().map(|(_, name)| format!("\n  cargo xtask shake --test {}", function(name)));
         said += &format!("\n\n{ADVICE}\n\nTo run them so again:{}", again.collect::<String>());
     }
-    let limit = limit.as_secs_f32();
     for (tests, why) in [
-        (once, "failed once, and the time was over before it was known whether they always do"),
+        (once, "failed once, and it is not known whether they always do"),
         (untried, "not tried, or stopped before their end"),
     ] {
+        if !tests.is_empty() {
+            said += &format!("\n\n{why}, as the {} seconds were over:", limit.as_secs_f32());
+        }
         for (looks, tests) in alike(tests) {
-            said +=
-                &format!("\n\n{why}, as the {limit} seconds were over, at look {}: {tests}", listed(&looks));
+            said += &format!("\n  look {}: {tests}", listed(&looks));
         }
     }
     (said, red.is_empty())
@@ -213,8 +250,14 @@ fn alike(tests: BTreeMap<Name, Vec<usize>>) -> BTreeMap<Vec<usize>, String> {
     alike
 }
 
+/// `3, 5 to 14`: they are in order.
 fn listed(looks: &[usize]) -> String {
-    looks.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")
+    let runs = looks.chunk_by(|one, next| one + 1 == *next).filter_map(|run| run.first().zip(run.last()));
+    let said = runs.map(|(first, last)| match last - first {
+        0 => first.to_string(),
+        _ => format!("{first} to {last}"),
+    });
+    said.collect::<Vec<_>>().join(", ")
 }
 
 #[cfg(test)]
