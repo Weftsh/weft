@@ -12,7 +12,7 @@ fn what_an_agent_from_before_over_memory_was_counted_kept_is_read_with_nothing_c
     let written = r#"{"listening":{"prj_1.rev_1.web":["prj_1/rev_1",4001]},"sent":{"prj_1.rev_1.web":12},"replicas":{},
         "memory":{"prj_1.rev_1.web":[2,3]}}"#;
     std::fs::write(data.path().join("apps.json"), written).unwrap();
-    let read = load(data.path());
+    let read = load(data.path()).unwrap();
     assert_eq!(read.listening.get("prj_1.rev_1.web"), Some(&("prj_1/rev_1".to_owned(), 4001)));
     assert_eq!(read.sent.get("prj_1.rev_1.web"), Some(&12));
     assert_eq!(read.memory.get("prj_1.rev_1.web"), Some(&(2, 3)));
@@ -40,7 +40,7 @@ fn threads_remembering_at_once_each_keep_a_whole_file_and_the_newest_lands_last(
                             };
                             let saved = keeper.save(data.path(), snapshot);
                             // A file another thread left torn reads as nothing.
-                            let kept = load(data.path()).sent.get("web").copied();
+                            let kept = load(data.path()).unwrap().sent.get("web").copied();
                             saved
                                 .err()
                                 .or_else(|| kept.is_none().then(|| "apps.json read as nothing".to_owned()))
@@ -53,5 +53,9 @@ fn threads_remembering_at_once_each_keep_a_whole_file_and_the_newest_lands_last(
     });
     assert_eq!(failures, Vec::<String>::new(), "every save kept a whole file");
     let last = taken.load(Ordering::SeqCst);
-    assert_eq!(load(data.path()).sent.get("web"), Some(&last), "the newest snapshot is the one kept");
+    assert_eq!(
+        load(data.path()).unwrap().sent.get("web"),
+        Some(&last),
+        "the newest snapshot is the one kept"
+    );
 }

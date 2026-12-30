@@ -96,7 +96,7 @@ use weft_adapter_system::SystemClock;
 use weft_contracts::{ApiError, RoutingTable};
 use weft_ports::{CommandRunner, ImageBuilder, Runtime, Source};
 
-use crate::apps::Apps;
+use crate::apps::{Apps, left::Left};
 pub use crate::beside::Beside;
 use crate::client::Client;
 pub use crate::config::Config;
@@ -207,7 +207,8 @@ impl std::fmt::Debug for Agent {
 }
 
 impl Agent {
-    pub fn new(
+    fn taking_over(
+        left: Left,
         config: Config,
         source: Box<dyn Source + Send + Sync>,
         runner: Box<dyn CommandRunner + Send + Sync>,
@@ -233,12 +234,8 @@ impl Agent {
         client.plain_processes(!runtime.takes_calls());
         let runtime: Arc<dyn Runtime + Send + Sync> = Arc::from(runtime);
         client.runs_services(services::CanRun::new(&runtime));
-        let apps = Arc::new(Apps::new(
-            config.data_dir.clone(),
-            Box::new(runtime),
-            config.start_timeout,
-            Box::new(SystemClock),
-        ));
+        let apps =
+            Arc::new(Apps::taking_over(left, Box::new(runtime), config.start_timeout, Box::new(SystemClock)));
         let crons = Arc::new(Crons::new(config.data_dir.clone(), &config.router));
         let deliverer = Arc::new(deliveries::Deliverer::new(config.data_dir.clone(), &config.router));
         let (working, shipping) = (Mutex::default(), Mutex::default());

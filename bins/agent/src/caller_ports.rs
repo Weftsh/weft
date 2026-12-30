@@ -59,18 +59,18 @@ pub(crate) struct Callers {
 
 impl Callers {
     /// The ports the agent before this one gave, which the router still listens on for the apps it left running.
-    pub(crate) fn load(data_dir: &Path) -> Self {
-        let listed: CallerPorts = read(&data_dir.join(CALLERS_FILE)).unwrap_or_default();
+    pub(crate) fn load(data_dir: &Path) -> std::io::Result<Self> {
+        let listed: CallerPorts = super::left::parsed(&data_dir.join(CALLERS_FILE))?;
         let calls = listed.ports.into_iter().map(|given| (given.revision, given.port)).collect();
         let given = Given { calls, services: listed.services, commands: BTreeMap::new() };
-        Self {
+        Ok(Self {
             data_dir: data_dir.to_path_buf(),
             given: Mutex::new(given),
             named: Mutex::default(),
             router_wait: ROUTER_WAIT,
             #[cfg(test)]
             router: None,
-        }
+        })
     }
 
     /// Waits `within` for `router`, which answers from inside that wait, so that no test depends on how soon a thread of

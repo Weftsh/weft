@@ -149,6 +149,7 @@ pub(super) async fn start(world: &Weft, kit: Kit) -> Started {
     }
     let clock = Arc::new(ManualClock::at(0));
     let agent = Agent::new(config, kit.source, Box::new(super::smoke::Chrome), runtime)
+        .unwrap()
         .with_clock(Arc::clone(&clock));
     let agent = super::equipped::equipped(world, agent, data.path());
     data.wait_for(agent.threads_beside());
