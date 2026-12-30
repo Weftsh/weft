@@ -12,6 +12,7 @@ use std::time::Duration;
 use weft_contracts::FolderArchive;
 use weft_domain::{RepoRef, RepoToken, RootDirectory};
 use weft_ports::{Fetched, Source, SourceError, Unread};
+use weft_reach::Trust;
 
 use crate::archive_open::Archive;
 use crate::client::Client;
@@ -54,7 +55,7 @@ impl Source for FolderSource<'_> {
         let fetched = if self.archive.url.starts_with('/') {
             self.client.folder(&self.archive.url, self.archive.bytes)
         } else {
-            from_bucket(&self.archive.url, self.archive.bytes)
+            from_bucket(self.client.bucket_trust(), &self.archive.url, self.archive.bytes)
         };
         let unpacked = fetched.and_then(|archive| keep(&archive, self.archive, &kept)).and_then(|()| {
             let files = unpack(&kept, into)?;
@@ -88,13 +89,9 @@ fn keep(archive: &[u8], packed: &FolderArchive, path: &Path) -> Result<(), Strin
     std::fs::write(path, archive).map_err(|e| format!("could not keep the folder's archive: {e}"))
 }
 
-/// The archive from the team's bucket, by its signed URL alone, at most `bytes`.
-fn from_bucket(url: &str, bytes: u64) -> Result<Vec<u8>, String> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .timeout_global(Some(FETCH_WITHIN))
-        .build()
-        .into();
+/// The archive from the team's bucket, by its signed URL alone, at most `bytes`, its certificate taken as `trust` does.
+pub(crate) fn from_bucket(trust: &Trust, url: &str, bytes: u64) -> Result<Vec<u8>, String> {
+    let agent = trust.agent(|config| config.http_status_as_error(false).timeout_global(Some(FETCH_WITHIN)));
     // Never the URL in a log line: its query is the signature.
     let unreachable = |error: ureq::Error| match error {
         ureq::Error::BadUri(_) => {

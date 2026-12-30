@@ -24,3 +24,19 @@ export const handsOnTo = (port, heard, here = HERE_TO_IT) => (asked, answer) => 
   answer.on("close", () => to.destroy());
   asked.pipe(to);
 };
+/** Hands every call on to the control plane at `port`, whose answers then say `there` where they said `here`: what it is on the network of whoever asks. */
+export function saysThere(own, port, here, there) {
+  http.createServer((asked, answer) => {
+    const { "accept-encoding": _, ...headers } = asked.headers;
+    const to = http.request({ host: "127.0.0.1", port, path: asked.url, method: asked.method, headers }, async (got) => {
+      const bytes = Buffer.concat(await got.toArray());
+      const said = /json/.test(got.headers["content-type"] ?? "") ? Buffer.from(bytes.toString().replaceAll(here, there)) : bytes;
+      const { "content-length": __, "transfer-encoding": ___, ...rest } = got.headers;
+      answer.writeHead(got.statusCode, rest).end(said);
+    });
+    to.on("error", () => answer.destroy());
+    answer.on("close", () => to.destroy());
+    asked.pipe(to);
+  }).listen(own, "127.0.0.1").unref();
+  return `http://127.0.0.1:${own}`;
+}

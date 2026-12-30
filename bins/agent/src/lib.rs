@@ -240,7 +240,7 @@ impl Agent {
         let crons = Arc::new(Crons::new(config.data_dir.clone(), &config.router));
         let deliverer = Arc::new(deliveries::Deliverer::new(config.data_dir.clone(), &config.router));
         let (working, shipping) = (Mutex::default(), Mutex::default());
-        let (buckets, keeping) = (Arc::new(shelf::s3) as shelf::Opener, keeping::Keeping::default());
+        let buckets = shelf::over_s3(client.bucket_trust().clone());
         let floor =
             Arc::new(disk_floor::FloorWatch::of_this_server(config.data_dir.clone(), config.disk_floor));
         Self {
@@ -256,7 +256,7 @@ impl Agent {
             owed: Mutex::default(),
             shipping,
             buckets,
-            keeping,
+            keeping: keeping::Keeping::default(),
             beside: Beside::default(),
             releases,
             sending: sending::Sending::default(),

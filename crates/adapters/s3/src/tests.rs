@@ -135,7 +135,7 @@ fn says_a_wrong_secret_or_a_missing_bucket_is_not_a_missing_permission() {
     });
 }
 
-fn location_of(store: &S3Store) -> S3Location {
+pub(crate) fn location_of(store: &S3Store) -> S3Location {
     let url = store.bucket.base_url();
     let endpoint = format!("{}://{}", url.scheme(), url.host_str().unwrap())
         + &url.port().map(|p| format!(":{p}")).unwrap_or_default();

@@ -8,11 +8,12 @@
 // Covers: web/sdk/src/storage-types crates/adapters/s3 bins/agent/src/{bucket_watch,build_cache,shipping}
 // Covers: crates/ports/src/{build_cache,bucket_passes} tools/e2e/s3.mjs
 // Covers: crates/application/src/bucket_clearing bins/control-plane/src/gone_builds crates/adapters/postgres/src/bucket_passes
-// Covers: crates/application/src/only_builds bins/control-plane/src/kept_builds
+// Covers: crates/application/src/only_builds bins/control-plane/src/kept_builds bins/agent/src/{folder,shelf} crates/reach
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
-import { address, area, ask, built, check, deploy, done, E, equal, includes, lacks, put, quietly, repo, run, SCRATCH, sha256, step, until, weft, write } from "../lib.mjs";
+import { address, area, ask, built, check, deploy, deployFolder, done, E, equal, includes, lacks, put, quietly, repo, run, SCRATCH, sha256, step, until, weft, write } from "../lib.mjs";
+import { behindItsOwnCertificate, handsOnTo, saysThere } from "../own-certificate.mjs";
 import { database, ownControl } from "../own-control.mjs";
 import { installKey, newcomer, server } from "../team.mjs";
 
@@ -203,6 +204,40 @@ await step("a folder deployed by a team with a bucket goes through the bucket, a
   await until("the folder's page", async () => (await d.visit(sleeve)).text.includes("album from a folder"), { timeout: 60_000 });
   await until("its upload to be gone from the bucket", async () => (await keys("weft/uploads/")).length === 0, { timeout: 60_000 });
 });
+await step("a server behind a proxy with its own certificate uses the team's bucket once SSL_CERT_FILE names that authority, and without that line says why it cannot", async () => {
+  const [through, hand] = [[], handsOnTo(5056, () => {}, "127.0.0.1")];
+  const proxied = await behindItsOwnCertificate(4800, (asked, answer) => (through.push(`${asked.method} ${asked.url.split("?")[0]}`), hand(asked, answer)), "127.0.0.1");
+  // That proxy is on the server's network alone: the control plane reaches the bucket itself, and trusts public authorities only.
+  const plane = saysThere(4801, 4700, S3, proxied);
+  const restarted = async (env) => { d.env = env; await d.stop(["running"]); await d.starts(); };
+  const folder = `${SCRATCH}/poster-folder`;
+  const page = (words) => put(folder, { "index.html": `<h1>${words}</h1>` });
+  const newest = async () => (await zoe.weft("--json deployments list poster", { code: 0 })).json()[0];
+  await zoe.weft("projects create poster --repo acme/poster", { code: 0 });
+  const poster = await address("poster", { token: zoe.token });
+  try {
+    await restarted({ WEFT_CONTROL_PLANE: plane, SSL_CERT_FILE: `${E}/ca/ca.pem` });
+    page("a poster through the proxy");
+    await deployFolder("poster", folder, { token: zoe.token, status: "ready" });
+    await until("the folder's page", async () => (await d.visit(poster)).text.includes("a poster through the proxy"), { timeout: 60_000 });
+    for (const call of [/^GET .*\/weft\/uploads\//, /^PUT .*\/weft\/images\//]) await until(`${call} to go through the proxy`, async () => through.some((one) => call.test(one)), { timeout: 60_000 });
+    const warned = d.said().split("\n").filter((line) => line.includes("calls to the team's bucket go by the authority that SSL_CERT_FILE names"));
+    equal(warned.length, 1, "how often its log warns of it");
+    lacks(d.said(), "X-Amz-Signature", "the agent's log");
+    await restarted({ WEFT_CONTROL_PLANE: plane, SSL_CERT_FILE: "" });
+    const before = through.length;
+    page("a poster nobody sees");
+    await deployFolder("poster", folder, { token: zoe.token });
+    const { status, error } = await newest();
+    equal(status, "failed", "the deployment");
+    includes(error, "could not reach the team's bucket: io: invalid peer certificate: UnknownIssuer", "why");
+    equal(through.length, before, "what the bucket was asked since");
+    includes((await d.visit(poster)).text, "a poster through the proxy", "the page, all the same");
+  } finally {
+    await restarted({});
+  }
+  await zoe.weft("projects delete poster", { code: 0 });
+}, { timeout: 300_000 });
 await step("a project deleted takes the folders sent for it out of the bucket, and leaves everybody else's things there", async () => {
   await zoe.weft("projects create liner --repo acme/liner", { code: 0 });
   await quietly(() => run("tar", ["--sort=name", "--mtime=@1700000000", "-czf", `${SCRATCH}/liner.tar.gz`, "-C", `${SCRATCH}/album-folder`, "."]));

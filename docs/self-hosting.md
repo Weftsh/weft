@@ -139,10 +139,12 @@ installing Weft on the server again keeps it. An agent that cannot read the file
 The agent's own calls to the control plane go by it too, where Mozilla's authorities refuse the certificate. Whoever
 runs that proxy can then read what the control plane sends the server, its apps' variables and its bucket's key among
 it, and change what the server runs (decision 2001): name only an authority you trust with that. The agent's log says
-once after each start that its calls go by it. Calls to your bucket do not go by the file: the proxy must leave the
-bucket's certificate as it is. Your own builds are checked as they install, and update themselves, only when built (the
-control plane too) with `WEFT_RELEASE_PUBLIC_KEY` (the raw Ed25519 public key, hex) and their `SHA256SUMS` signed with
-its private half
+once after each start that its calls go by it. The agent's calls to your bucket go by the file in the same way, and its
+log says so once as well: whoever runs the proxy can then read your builds, caches, uploaded folders and services'
+backups on their way (decision 2226). The control plane's own calls to your bucket do not go by any file: a proxy in
+front of the control plane must leave the bucket's certificate as it is. Your own builds are checked as they install, and
+update themselves, only when built (the control plane too) with `WEFT_RELEASE_PUBLIC_KEY` (the raw Ed25519 public key,
+hex) and their `SHA256SUMS` signed with its private half
 (`openssl pkeyutl -sign -rawin -inkey key.pem -in SHA256SUMS -out SHA256SUMS.sig`).
 
 ## GitHub sign-in, the GitHub App and webhooks

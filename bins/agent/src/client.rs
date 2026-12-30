@@ -41,6 +41,8 @@ pub(crate) struct Client {
     /// Whether the team's bucket answers this server, which every call says (decision 0169).
     bucket: std::sync::Arc<crate::bucket_watch::BucketWatch>,
     reach: roots::Reach,
+    /// Whom the calls to the team's bucket take its certificate from (`shelf::trust`).
+    bucket_trust: weft_reach::Trust,
 }
 
 /// What a job's report says besides its outcome.
@@ -86,7 +88,6 @@ impl Client {
         let (base, server) = (base.to_owned(), server.to_owned());
         let (folder, data_dir) = (crate::missing::folder_id(data_dir), data_dir.to_owned());
         let router_key = crate::this_server::router_key(&data_dir);
-        let started_ms = now_ms();
         Self {
             base,
             key,
@@ -96,7 +97,7 @@ impl Client {
             cpus,
             address,
             data_dir,
-            started_ms,
+            started_ms: now_ms(),
             folder,
             updates_itself: false,
             plain_processes: false,
@@ -104,6 +105,7 @@ impl Client {
             router_key,
             bucket: std::sync::Arc::default(),
             reach,
+            bucket_trust: weft_reach::Trust::default(),
         }
     }
 
