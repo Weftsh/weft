@@ -47,6 +47,8 @@ pub enum ServiceNews<'a> {
     Listens,
     /// Its process ended, or could not be started, with why.
     Ended(&'a str),
+    /// The floor of its server's disk stopped it: no end of its own.
+    Stopped,
 }
 
 /// What keeps a service from being started, for as long as the agent hands it in. One that runs is left to run.
@@ -54,6 +56,8 @@ pub enum ServiceNews<'a> {
 pub enum ServiceBar<'a> {
     /// Its server has no room now, with why. That passes, so nothing is given up for it.
     NoRoom(&'a str),
+    /// The floor of its server's disk stopped it, with why. That passes too, and it is said at once.
+    Filled(&'a str),
     /// The control plane told its server that it cannot be started, with why.
     CannotStart(&'a str),
 }
@@ -159,7 +163,7 @@ impl ServiceUpkeep {
         now: Timestamp,
     ) -> ServiceNext {
         self.hear(news, now);
-        let no_room = matches!(bar, Some(ServiceBar::NoRoom(_)));
+        let no_room = matches!(bar, Some(ServiceBar::NoRoom(_) | ServiceBar::Filled(_)));
         if self.no_room && !no_room {
             // There is room again. What went by without it does not count against the service.
             self.tried_since = Some(now);
@@ -212,6 +216,10 @@ impl ServiceUpkeep {
                 self.recent.push(now);
                 self.often |= self.recent.len() >= OFTEN;
                 self.not_before = Some(now.plus(service_restart_delay(self.ends)));
+            }
+            ServiceNews::Stopped => {
+                self.fall_silent(Process::Gone, now);
+                self.listened_since = None;
             }
         }
     }
@@ -290,6 +298,7 @@ impl ServiceUpkeep {
             return explained(ServiceStatus::Provisioning, self.standing(bar));
         }
         let stopped = cannot_start
+            || matches!(bar, Some(ServiceBar::Filled(_)))
             || self.often
             || self.said == Some(ServiceStatus::Stopped)
             || now.since(self.silent_since) >= SILENT_FOR;
@@ -300,7 +309,9 @@ impl ServiceUpkeep {
     fn standing(&self, bar: Option<ServiceBar<'_>>) -> String {
         let stands = match (bar, &self.image) {
             _ if self.runs() => "it runs, but does not listen".to_owned(),
-            (Some(ServiceBar::NoRoom(why) | ServiceBar::CannotStart(why)), _) => why.to_owned(),
+            (Some(ServiceBar::NoRoom(why) | ServiceBar::Filled(why) | ServiceBar::CannotStart(why)), _) => {
+                why.to_owned()
+            }
             (None, Image::Fetching) => "fetching its image".to_owned(),
             (None, Image::Failed(why)) => format!("its image could not be fetched: {why}"),
             (None, Image::Settled) => "starting".to_owned(),

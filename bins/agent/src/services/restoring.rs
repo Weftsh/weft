@@ -14,10 +14,11 @@ use std::time::{Duration, Instant};
 use weft_adapter_crypto::sha256_of;
 use weft_contracts::AgentService;
 use weft_domain::marketplace::NOTHING_TO_RESTORE;
-use weft_folders::{Folder, Kind, Next};
+use weft_folders::Folder;
 
 use super::Again;
 use super::backing_up;
+use super::filling::all_in;
 use super::folders::ServiceFolder;
 use super::restarting::{quoted, said_with};
 use super::running::Running;
@@ -80,18 +81,9 @@ fn not_it(found: &str) -> String {
 /// Whether the dump and, beside the data that is there, as much again fit above the disk's floor, and why not.
 fn has_room(dump: u64, folder: &ServiceFolder, floor: &FloorWatch) -> Result<(), String> {
     let Some(room) = floor.room() else { return Ok(()) };
-    let mut data = 0_u64;
-    Folder::open(&folder.data())
-        .and_then(|own| {
-            own.walk(|entry| {
-                if entry.kind() == Kind::File {
-                    // One that is gone by now takes no room.
-                    data = data.saturating_add(entry.meta().map_or(0, |meta| meta.size));
-                }
-                Ok(Next::In)
-            })
-        })
-        .map_err(|e| format!("cannot tell how large the service's data is: {e}"))?;
+    let data = all_in(&folder.data())
+        .map_err(|e| format!("cannot tell how large the service's data is: {e}"))?
+        .bytes;
     let needs = dump.saturating_add(data);
     if needs <= room {
         return Ok(());

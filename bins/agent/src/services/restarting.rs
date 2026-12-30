@@ -98,11 +98,13 @@ impl Running {
         news: ServiceNews<'_>,
         now: Instant,
     ) -> ServiceTodo {
+        let filled = self.filled.clone().filter(|_| self.unsettled.is_none());
         let no_room = self.unsettled.clone().or_else(|| self.floor.refusal());
-        let bar = match (&service.cannot_start, &no_room) {
-            (Some(why), _) => Some(ServiceBar::CannotStart(why.as_str())),
-            (None, Some(why)) => Some(ServiceBar::NoRoom(why)),
-            (None, None) => None,
+        let bar = match (&service.cannot_start, &filled, &no_room) {
+            (Some(why), ..) => Some(ServiceBar::CannotStart(why.as_str())),
+            (None, Some(why), _) => Some(ServiceBar::Filled(why)),
+            (None, None, Some(why)) => Some(ServiceBar::NoRoom(why)),
+            (None, None, None) => None,
         };
         let at = self.upkeep.at(now);
         let next = self.upkeep.rule.next(news, bar, at);

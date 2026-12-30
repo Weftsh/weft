@@ -2,9 +2,10 @@
 //! the routing table says that it changed (`told`), and says how each service stands until that is heard (`saying`).
 //! Whoever runs a service (`running`, a thread for each) waits for neither call, and starts it again as one rule says
 //! (`restarting`). Beside that it backs the service up, or restores it, when it is asked to (`work`), and once it is not to
-//! run any more it stops it, and removes a deleted one (`stopping`).
+//! run any more it stops it, and removes a deleted one (`stopping`). One that fills the disk is stopped too (`filling`).
 
 mod backing_up;
+mod filling;
 mod folders;
 #[cfg(test)]
 mod gates;
@@ -35,6 +36,8 @@ pub(crate) struct Services {
     pub(crate) saying: saying::Saying,
     threads: running::Threads,
     put_away: stopping::PutAway,
+    /// Each service's turn, which a start takes and what the disk floor does to it.
+    turns: crate::apps::Turns,
 }
 
 /// Whether this server can run services, asked of its runtime each time: an update of the runtime service changes it.

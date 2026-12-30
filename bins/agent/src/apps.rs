@@ -78,6 +78,7 @@ pub(crate) use spreads::{is_spread, spread_here};
 mod starting;
 #[path = "turns.rs"]
 mod turns;
+pub(crate) use turns::Turns;
 #[path = "upstreams.rs"]
 mod upstreams;
 #[path = "whole_log.rs"]

@@ -51,6 +51,7 @@ snapshot and log of the server is, as Kubernetes' kubelet keeps one for a node (
   nor the next agent after a restart, nor its restart after a crash starts it again; a freeze of it does nothing and a
   wake of it fails. Its router answers its visitors 503: "This app was stopped: it was filling its server's disk." The
   agent writes into the project's logs what it stopped and why.
+- **A marketplace service is stopped only where no app grew, and starts again by itself** (decision 2078).
 - **It says so everywhere a deployment's state is shown.** Its server reports it as `stopped`, which the control plane
   shows as `failed` with why (`deployments.list` in the API, the MCP tools, `weft deployments list`, the dashboard).
   A stopped production fails its uptime checks, which mail the team that production is down (0100).

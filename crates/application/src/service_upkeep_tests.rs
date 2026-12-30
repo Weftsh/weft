@@ -1,6 +1,6 @@
 use weft_domain::marketplace::TRANSITIONS;
 
-use super::ServiceBar::{CannotStart, NoRoom};
+use super::ServiceBar::{CannotStart, Filled, NoRoom};
 use super::ServiceKnown::{GivenUp, Listened, NeverListened};
 use super::ServiceNews::{Ended, Fetched, Fetching, Listens, NotFetched, Nothing, Runs};
 use super::ServiceStatus::{Failed, Provisioning, Running, Stopped};
@@ -9,6 +9,7 @@ use super::*;
 
 const MINUTE: u64 = 60;
 const FULL: Option<ServiceBar<'static>> = Some(NoRoom("the disk is 97% full"));
+const FILLED: Option<ServiceBar<'static>> = Some(Filled("it was filling the disk"));
 const LOCKED: Option<ServiceBar<'static>> = Some(CannotStart("its password no longer opens"));
 
 /// One service, and a clock that only the test moves.
@@ -288,32 +289,51 @@ fn an_agent_that_starts_goes_on_from_what_the_one_before_knew_with_new_waits_and
     );
 }
 
+#[test]
+fn one_the_disk_floor_stopped_says_so_at_once_and_starts_with_no_end_counted() {
+    let mut service = Service::new(NeverListened);
+    service.hears(0, Listens);
+    let stopped = service.after(1, ServiceNews::Stopped, FILLED);
+    assert_eq!(stopped.todo, Leave);
+    assert_eq!(stopped.say.unwrap().why.unwrap(), "it was filling the disk");
+    assert_eq!(status(&service.after(60 * MINUTE, ServiceNews::Stopped, FILLED)), Some(Stopped));
+    assert_eq!(service.hears(1, Nothing).todo, Start, "with no wait, as it never ended by itself");
+    assert_eq!(service.ends(), 1);
+
+    let mut never = Service::new(NeverListened);
+    never.hears(0, Runs);
+    says(&never.after(60 * MINUTE, ServiceNews::Stopped, FILLED), Provisioning, "filling the disk");
+    assert_eq!(never.hears(1, Nothing).todo, Start, "it is not given up for it");
+}
+
 /// Everything that can happen, in every order, `steps` deep. A step is a second, or ten minutes in which only time went by.
 fn every_order(before: &Service, said: Option<ServiceStatus>, runs: bool, steps: u32) {
     let news = [Nothing, Fetching, Fetched, NotFetched("no"), Runs, Listens, Ended("exit 1")];
     let looks = news.map(|news| (1, news)).into_iter().chain([(10 * MINUTE, Nothing)]);
-    for (seconds, news) in looks {
-        for bar in [None, FULL, LOCKED] {
-            let mut service = before.clone();
-            let next = service.after(seconds, news, bar);
-            let told = format!("{news:?} and {bar:?} after {before:?}: {next:?}");
-            let runs = matches!(news, Runs | Listens) || (runs && !matches!(news, Ended(_)));
-            let now = status(&next).or(said);
-            if let (Some(from), Some(to)) = (said, now) {
-                let step = TRANSITIONS.iter().any(|(a, _, b)| (*a, *b) == (from, to));
-                assert!(from == to || step, "{from} to {to}: {told}");
-            }
-            match service.upkeep.known() {
-                GivenUp(_) => assert_eq!((next.todo, now), (GiveUp, Some(Failed)), "{told}"),
-                _ => assert!(next.todo != GiveUp && now != Some(Failed), "{told}"),
-            }
-            if *before.upkeep.known() != NeverListened {
-                assert_eq!(service.upkeep.known(), before.upkeep.known(), "{told}");
-            }
-            assert!(next.todo != Start || (!runs && bar.is_none()), "{told}");
-            if steps > 1 {
-                every_order(&service, now, runs, steps - 1);
-            }
+    let looks = looks.flat_map(|(seconds, news)| [None, FULL, LOCKED].map(|bar| (seconds, news, bar)));
+    // Only with why the floor stopped it, or what goes before that, is it told that it did.
+    let stopped = [FILLED, LOCKED].map(|bar| (1, ServiceNews::Stopped, bar));
+    for (seconds, news, bar) in looks.chain(stopped) {
+        let mut service = before.clone();
+        let next = service.after(seconds, news, bar);
+        let told = format!("{news:?} and {bar:?} after {before:?}: {next:?}");
+        let runs =
+            matches!(news, Runs | Listens) || (runs && !matches!(news, Ended(_) | ServiceNews::Stopped));
+        let now = status(&next).or(said);
+        if let (Some(from), Some(to)) = (said, now) {
+            let step = TRANSITIONS.iter().any(|(a, _, b)| (*a, *b) == (from, to));
+            assert!(from == to || step, "{from} to {to}: {told}");
+        }
+        match service.upkeep.known() {
+            GivenUp(_) => assert_eq!((next.todo, now), (GiveUp, Some(Failed)), "{told}"),
+            _ => assert!(next.todo != GiveUp && now != Some(Failed), "{told}"),
+        }
+        if *before.upkeep.known() != NeverListened {
+            assert_eq!(service.upkeep.known(), before.upkeep.known(), "{told}");
+        }
+        assert!(next.todo != Start || (!runs && bar.is_none()), "{told}");
+        if steps > 1 {
+            every_order(&service, now, runs, steps - 1);
         }
     }
 }

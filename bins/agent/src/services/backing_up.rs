@@ -6,9 +6,10 @@
 
 use std::fs::{DirBuilder, File};
 use std::io::ErrorKind;
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
+use rustix::fs::OFlags;
 use weft_adapter_crypto::{sha256_hex, sha256_of};
 
 use super::folders::ServiceFolder;
@@ -18,8 +19,6 @@ use super::work::Doing;
 
 /// The most S3 takes as one object, as `weft-adapter-s3` sends each.
 const LARGEST: u64 = 5 << 30;
-/// Where a dump is on its way to the bucket or from it, beside the folder the container finds it in and out of its reach.
-const SENDING: &str = "sending";
 
 /// Where one work's dump is. It goes with this, however the work ended.
 pub(super) struct Dump {
@@ -31,7 +30,7 @@ impl Dump {
     pub(super) fn of(folder: &ServiceFolder, work: &str) -> Self {
         // An id is whatever the control plane says: its digest names a file, and nothing else.
         let name = sha256_hex(work.as_bytes());
-        Self { written: folder.dumps().join(&name), sending: folder.path().join(SENDING).join(name) }
+        Self { written: folder.dumps().join(&name), sending: folder.sending().join(name) }
     }
 
     /// Where the command writes it, on the server.
@@ -92,18 +91,31 @@ impl Drop for Dump {
 }
 
 /// Removes every dump of the service from the disk: from where it is written first, as one goes from there to where it is
-/// sent.
+/// sent. One that is still being sent takes no room any more either.
 pub(super) fn remove_dumps(folder: &ServiceFolder) -> Result<(), String> {
+    let sent = being_sent(folder);
     let written = match std::fs::read_dir(folder.dumps()) {
         Err(error) if error.kind() == ErrorKind::NotFound => None,
         found => Some(found.map_err(|e| format!("cannot look for dumps: {e}"))?),
     };
     let written = written.into_iter().flatten().map(|entry| entry.map(|entry| entry.path()));
-    let sending = std::iter::once(Ok(folder.path().join(SENDING)));
+    let sending = std::iter::once(Ok(folder.sending()));
     written
         .chain(sending)
         .try_for_each(|path| weft_folders::remove(&path?))
+        // Emptied once it is gone, or what is sent next could be the empty file.
+        .and_then(|()| sent.iter().try_for_each(|dump| dump.set_len(0)))
         .map_err(|e| format!("cannot remove a dump: {e}"))
+}
+
+/// The dumps on their way, open: whoever sends one holds its room until it is through, also once its name is gone.
+fn being_sent(folder: &ServiceFolder) -> Vec<File> {
+    let paths = std::fs::read_dir(folder.sending()).into_iter().flatten().flatten().map(|entry| entry.path());
+    // What the container left in a dump's place may be a link, which leads to a file that is not its own, or a pipe,
+    // whose opening waits.
+    let flags = (OFlags::NOFOLLOW | OFlags::NONBLOCK).bits().cast_signed();
+    let open = |path: PathBuf| File::options().write(true).custom_flags(flags).open(path).ok();
+    paths.filter_map(open).filter(|dump| dump.metadata().is_ok_and(|is| is.is_file())).collect()
 }
 
 /// Why the dump at `path` cannot go to the bucket, once it is too large for that.

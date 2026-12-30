@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use weft_contracts::AgentService;
@@ -48,6 +48,11 @@ struct Failed {
 pub(crate) struct ServiceImage {
     folder: ServiceFolder,
     failed: BTreeMap<String, Failed>,
+}
+
+/// When the filesystem that is there was whole.
+pub(super) fn fetched_at(folder: &ServiceFolder) -> Option<SystemTime> {
+    std::fs::metadata(folder.path().join(KEPT)).and_then(|kept| kept.modified()).ok()
 }
 
 impl ServiceImage {
