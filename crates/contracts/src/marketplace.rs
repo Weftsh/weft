@@ -29,7 +29,11 @@ pub struct MarketplaceServiceView {
     pub name: String,
     pub template: String,
     pub status: String,
+    /// The server it runs on.
     pub server: Option<String>,
+    /// When that server last called, while it is offline: `status` is what it last was, and nothing is known since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_silent_since: Option<u64>,
     pub port: Option<u16>,
     pub projects: Vec<String>,
     pub has_backup_config: bool,
@@ -42,6 +46,9 @@ pub struct MarketplaceServiceView {
 pub struct ProvisionMarketplaceService {
     pub template: String,
     pub name: String,
+    /// The id of the team's server to put it on; absent means the one with the most free memory that can run it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
 }
 
 /// How to link a service to a project: the body of `marketplace.link`.

@@ -2729,8 +2729,18 @@
             "type": "array"
           },
           "server": {
+            "description": "The server it runs on.",
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "server_silent_since": {
+            "description": "When that server last called, while it is offline: `status` is what it last was, and nothing is known since.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
               "null"
             ]
           },
@@ -8126,6 +8136,10 @@
                 "properties": {
                   "name": {
                     "description": "Lowercase letters, digits and hyphens, up to 30",
+                    "type": "string"
+                  },
+                  "server": {
+                    "description": "The id of the server to put it on; left out, the one with the most free memory that can run it",
                     "type": "string"
                   },
                   "template": {

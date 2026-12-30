@@ -143,3 +143,15 @@ Owed by the change that runs services, and to be reviewed with it, before any st
   and SHA-256, or the catalog does not say how it is done. It would hold the service until its end, six hours on, and nobody
   would know the reason. The server may run it by then: it stops what it is asked for no more before it begins the next.
 - **A backup said to be done without a size and a SHA-256 has failed**: there is no complete one without them.
+
+## Changed 30 December 2026: which server a service goes to
+
+- **The one that is named, or the one with the most free memory** of those that are active, online and run services; of two
+  alike the lowest id, as for an app. Free is what apps, booked moves, spreads and other services leave. A server's labels
+  say which apps it takes and nothing of services, so they are not looked at.
+- **A refusal says what stops each server and what to do**, and writes nothing. A server that was removed is told of only to
+  whoever names it. Another team's is answered as one there is not.
+- What is read only chooses: the store judges the server again as it writes (`specs/tla/Placement.tla`). One that changed in
+  between is looked at again, three times at most.
+- **A service's status stays what its server last said.** While that server is offline, the API gives the time of its last
+  call (`server_silent_since`) beside it, and the CLI says that nothing is known since.

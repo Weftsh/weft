@@ -19,6 +19,8 @@ use super::{ConfigureBackup, Marketplace, MarketplaceError, TeamMarketplace, pas
 mod backups;
 #[path = "marketplace_deleting_tests.rs"]
 mod deleting;
+#[path = "marketplace_placing_tests.rs"]
+mod placing;
 #[path = "marketplace_schedule_tests.rs"]
 mod schedule;
 #[path = "marketplace_wiring_tests.rs"]
@@ -33,6 +35,7 @@ pub(super) struct World {
     activity: MemoryActivity,
     projects: MemoryProjects,
     env: MemoryEnv,
+    servers: MemoryServers,
     sealer: TestSealer,
     clock: ManualClock,
     ids: SequentialIds,
@@ -53,6 +56,7 @@ impl World {
             activity,
             projects,
             env,
+            servers,
             sealer: TestSealer::default(),
             clock: ManualClock::at(1_000),
             ids: SequentialIds::default(),
@@ -61,11 +65,14 @@ impl World {
         }
     }
 
-    pub(super) fn marketplace(&self) -> TeamMarketplace<'_, MemoryMarketplace, MemoryProjects, MemoryEnv> {
+    pub(super) fn marketplace(
+        &self,
+    ) -> TeamMarketplace<'_, MemoryMarketplace, MemoryProjects, MemoryEnv, MemoryServers> {
         Marketplace {
             services: &self.services,
             projects: &self.projects,
             env: &self.env,
+            servers: &self.servers,
             sealer: &self.sealer,
             clock: &self.clock,
             ids: &self.ids,
@@ -143,7 +150,7 @@ fn a_services_password_is_a_token_and_no_id() {
     let world = World::new();
     let neon = catalog_entry(&TemplateId::parse("neon").unwrap()).unwrap();
     let name = MarketplaceName::parse("shop-db").unwrap();
-    let begun = world.marketplace().begun(&team(), neon, name, None).unwrap();
+    let begun = world.marketplace().begun(&team(), neon, name).unwrap();
     let password = world.sealer.open(&begun.sealed_password, &password_context(&begun.id)).unwrap();
     assert_eq!(password, "wbt_test_token_000000", "the first of the platform's tokens");
 }

@@ -15,8 +15,8 @@ use weft_contracts::{
     MarketplaceCatalogItem, MarketplaceLetGo, MarketplaceRewired, MarketplaceServiceDeleted,
     MarketplaceServiceView, ProvisionMarketplaceService, RestoreMarketplaceService, UnlinkMarketplaceService,
 };
-use weft_domain::TeamId;
 use weft_domain::marketplace::{BackupRecord, BackupState};
+use weft_domain::{TeamId, Timestamp};
 use weft_ports::Clock;
 
 use super::Team;
@@ -60,6 +60,7 @@ pub(crate) fn view(shown: &ShownService) -> MarketplaceServiceView {
         template: shown.service.template.to_string(),
         status: shown.service.status.as_str().to_owned(),
         server: shown.service.server.as_ref().map(ToString::to_string),
+        server_silent_since: shown.server_silent_since.map(Timestamp::as_millis),
         port: shown.service.port,
         projects: shown.projects.iter().map(ToString::to_string).collect(),
         has_backup_config: shown.has_backup_config,
@@ -95,11 +96,14 @@ async fn list<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
 ) -> Result<Json<Vec<MarketplaceServiceView>>, Failure> {
-    let read = S::marketplace_list(&state, &team, state.clock.now()).await;
-    let MarketplaceList { services, projects, backed } = read.map_err(MarketplaceError::Unavailable)?;
+    let now = state.clock.now();
+    let read = S::marketplace_list(&state, &team, now).await;
+    let MarketplaceList { services, projects, backed, called } =
+        read.map_err(MarketplaceError::Unavailable)?;
     let shown = services.into_iter().map(|service| {
         let has_backup_config = backed.contains(&service.id);
-        view(&ShownService::of(service, &projects, has_backup_config))
+        let server_called = service.server.as_ref().and_then(|on| called.get(on)).copied();
+        view(&ShownService::of(service, &projects, has_backup_config, server_called, now))
     });
     Ok(Json(shown.collect()))
 }
@@ -118,8 +122,9 @@ async fn provision<S: Stores>(
     body: Result<Json<ProvisionMarketplaceService>, JsonRejection>,
 ) -> Result<(StatusCode, Json<MarketplaceServiceView>), Failure> {
     let Json(input) = body?;
-    let shown =
-        state.marketplace().provision(&team, &input.template, &input.name, Default::default(), None).await?;
+    let ProvisionMarketplaceService { template, name, server } = input;
+    let market = state.marketplace();
+    let shown = market.provision(&team, &template, &name, Default::default(), server.as_deref()).await?;
     Ok((StatusCode::CREATED, Json(view(&shown))))
 }
 

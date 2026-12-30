@@ -186,6 +186,13 @@ pub enum Connection {
     Offline,
 }
 
+impl Connection {
+    /// That of a server whose agent last called at `last_seen`.
+    pub fn by(last_seen: Timestamp, now: Timestamp) -> Self {
+        if now.since(last_seen) < OFFLINE_AFTER { Self::Online } else { Self::Offline }
+    }
+}
+
 impl ServerRecord {
     /// `id`, one of `team`'s servers, as its agent's first call at `at` leaves it: active, taking every kind of app,
     /// with what `report` says, its bucket answering it, and nothing told of it yet.
@@ -227,7 +234,7 @@ impl ServerRecord {
     }
 
     pub fn connection(&self, now: Timestamp) -> Connection {
-        if now.since(self.last_seen) < OFFLINE_AFTER { Connection::Online } else { Connection::Offline }
+        Connection::by(self.last_seen, now)
     }
 
     /// What its team is to be told of it now (decision 0074), if what it was last told is no longer so. A retired
