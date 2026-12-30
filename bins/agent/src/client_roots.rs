@@ -70,7 +70,7 @@ impl Reach {
         if let Some(agent) = &*named {
             return Ok(agent.clone());
         }
-        let tls = weft_adapter_toolchains::trusts_only(roots).map_err(|e| e.to_string())?;
+        let tls = weft_reach::trusts_only(roots).map_err(|e| e.to_string())?;
         Ok(named.insert(agent(self.limit, tls)).clone())
     }
 }

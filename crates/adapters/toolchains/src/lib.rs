@@ -21,7 +21,6 @@ use weft_domain::{ManagerTool, ProgramVersion, SiteProgram, Toolchain, Toolchain
 use weft_ports::{Provided, ToolchainError, Toolchains};
 
 use crate::fetch::Fetcher;
-pub use crate::fetch::trusts_only;
 use crate::kept::Kept;
 use crate::programs::Releases;
 pub use crate::programs::{GITHUB, GITHUB_API};

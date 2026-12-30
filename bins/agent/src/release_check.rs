@@ -72,7 +72,7 @@ fn fetch(url: &str, roots: Option<&Path>) -> Result<Vec<u8>, String> {
         if let (Err(error), Some(roots)) = (&answer, roots)
             && not_trusted(error)
         {
-            let tls = weft_adapter_toolchains::trusts_only(roots)
+            let tls = weft_reach::trusts_only(roots)
                 .map_err(|e| format!("cannot fetch {url}: {error}, and {e}"))?;
             let by_them = client(Some(tls)).get(url).call();
             if let Err(by_it) = &by_them

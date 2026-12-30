@@ -2,10 +2,8 @@
 //! address (a mirror, or a stand-in in tests).
 
 use std::path::Path;
-use std::sync::Arc;
 use std::time::Duration;
 
-use ureq::tls::{Certificate, PemItem, RootCerts, TlsConfig};
 use weft_ports::{ToolchainError, read_at_most};
 
 /// The most one download may be: Bun's archive, the largest, is about 40 MB.
@@ -32,7 +30,8 @@ impl Fetcher {
             .timeout_global(Some(LIMIT))
             .user_agent("weft-agent");
         if let Some(roots) = roots {
-            config = config.tls_config(trusts_only(roots)?);
+            let tls = weft_reach::trusts_only(roots).map_err(|e| ToolchainError::Io(e.to_string()))?;
+            config = config.tls_config(tls);
         }
         Ok(Self { http: config.build().into() })
     }
@@ -76,28 +75,6 @@ pub(crate) fn host(url: &str) -> String {
     let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
     let host = rest.split(['/', '?', '#']).next().unwrap_or(rest);
     host.rsplit_once('@').map_or(host, |(_, host)| host).to_owned()
-}
-
-/// Trusts the root certificates in the PEM file `roots`, as `SSL_CERT_FILE` names one, and no others.
-pub fn trusts_only(roots: &Path) -> Result<TlsConfig, ToolchainError> {
-    Ok(TlsConfig::builder().root_certs(RootCerts::Specific(Arc::new(certificates(roots)?))).build())
-}
-
-fn certificates(path: &Path) -> Result<Vec<Certificate<'static>>, ToolchainError> {
-    let refused = |why: String| {
-        ToolchainError::Io(format!("could not read the root certificates in {}: {why}", path.display()))
-    };
-    let pem = std::fs::read(path).map_err(|e| refused(e.to_string()))?;
-    let mut found = Vec::new();
-    for item in ureq::tls::parse_pem(&pem) {
-        if let PemItem::Certificate(certificate) = item.map_err(|e| refused(e.to_string()))? {
-            found.push(certificate);
-        }
-    }
-    if found.is_empty() {
-        return Err(refused("it holds no certificate".to_owned()));
-    }
-    Ok(found)
 }
 
 #[cfg(test)]

@@ -44,6 +44,7 @@ weft-domain.workspace = true
 weft-folders.workspace = true
 weft-os.workspace = true
 weft-ports.workspace = true
+weft-reach.workspace = true
 
 [dev-dependencies]
 rcgen.workspace = true
