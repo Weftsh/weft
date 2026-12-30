@@ -2,7 +2,9 @@
 //! beside a server of `Bun.serve`'s (decision 0136).
 
 use std::io::Read;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use weft_testkit::time_that_ran::Limit;
 
 use super::running_tests::{Host, answer, engines, head, leave};
 
@@ -63,9 +65,9 @@ fn an_answer_whose_bun_ends_half_way_is_cut_off_and_one_left_goes_on() {
         let upload = head("POST", "/api/ends", "ends", "Content-Length: 1000\r\n") + "abc";
         let ended = answer(host.send(&upload));
         assert!(ended.starts_with("HTTP/1.1 502") && ended.contains("logs say why"), "{bun}: {ended}");
-        let since = Instant::now();
+        let limit = Limit::of(Duration::from_secs(10));
         let half = answer(waiting);
-        assert!(since.elapsed() < Duration::from_secs(10), "{bun}: its visitor went on waiting");
+        assert!(!limit.is_over(), "{bun}: its visitor went on waiting");
         assert!(!half.ends_with("0\r\n\r\n"), "{bun}, nothing says it is whole: {half}");
         assert!(host.said().contains("function api/streams on Bun"), "{bun}: {}", host.said());
         host.until("another Bun answers", |host| host.get("streams", "/?told").contains("told ."));

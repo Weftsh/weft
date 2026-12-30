@@ -1,9 +1,9 @@
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc::{Receiver, channel};
-use std::time::Instant;
 
 use weft_adapter_fakes::MemoryRuntime;
+use weft_testkit::time_that_ran::Limit;
 
 use super::*;
 
@@ -31,8 +31,8 @@ fn service(answer: impl Fn(TcpStream) + Send + 'static) -> (u16, Receiver<String
 
 /// Writes `piece` again and again, `pause` apart, until nobody reads it or the test is long over.
 fn on_and_on(mut stream: &TcpStream, piece: &[u8], pause: Duration) {
-    let started = Instant::now();
-    while started.elapsed() < FAR_LONGER && stream.write_all(piece).is_ok() {
+    let limit = Limit::of(FAR_LONGER);
+    while !limit.is_over() && stream.write_all(piece).is_ok() {
         std::thread::sleep(pause);
     }
 }
@@ -50,9 +50,9 @@ fn http(path: &str) -> ServiceCheck {
 /// What a look at a service that answers with `answer` says, and that it said so in time.
 fn asked(answer: impl Fn(TcpStream) + Send + 'static) -> Result<(), &'static str> {
     let (port, _seen) = service(answer);
-    let started = Instant::now();
+    let limit = Limit::of(IN_TIME);
     let said = look(&runtime(&[]), ID, &http("/health"), port);
-    assert!(started.elapsed() < IN_TIME, "{said:?} after {:?}", started.elapsed());
+    assert!(!limit.is_over(), "{said:?} after {:?}", limit.ran());
     said
 }
 
@@ -178,5 +178,5 @@ fn one_whose_body_never_ends_is_told_by_its_status_and_hung_up_on() {
         let _ = hung_up.send(());
     });
     assert_eq!(said, Ok(()));
-    over.recv_timeout(IN_TIME).expect("it went on reading what the service sent");
+    Limit::of(IN_TIME).recv(&over).expect("it went on reading what the service sent");
 }

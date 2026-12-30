@@ -6,6 +6,7 @@ use std::os::unix::net::UnixDatagram;
 use std::path::PathBuf;
 
 use weft_contracts::LINES_SOCKET;
+use weft_testkit::time_that_ran::Limit;
 
 use super::*;
 use crate::router_lines::take_in;
@@ -157,7 +158,7 @@ fn however_much_the_router_says_the_agents_own_lines_go_out() {
     // The agent's batches go as soon as each is full, the router's one in each five seconds.
     let (mut agents, mut of_the_router) = (0, 0);
     while agents < MOST_LINES * 2 {
-        match batches.recv_timeout(SOON).expect("the agent's own lines did not go out") {
+        match Limit::of(SOON).recv(&batches).expect("the agent's own lines did not go out") {
             (true, _) => of_the_router += 1,
             (false, lines) => agents += lines,
         }

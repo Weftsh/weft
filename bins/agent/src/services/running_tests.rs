@@ -9,6 +9,7 @@ use weft_adapter_fakes::{MemoryRuntime, ScriptedRunner};
 use weft_contracts::{ServiceState, StartStep};
 use weft_ports::{ImageBuild, ImageBuildError, Runtime};
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 use weft_testkit::traced::traced;
 
 use super::*;
@@ -279,8 +280,8 @@ fn holds_up_nothing(name: &str, more: &Value, spoil: impl FnOnce(&Server, Arc<At
     let ran = std::thread::scope(|scope| {
         scope.spawn(|| agent.run_until(stop));
         let soon = |seen: &dyn Fn() -> bool| {
-            let asked = Instant::now();
-            while !seen() && asked.elapsed() < Duration::from_secs(20) {
+            let limit = Limit::of(Duration::from_secs(20));
+            while !seen() && !limit.is_over() {
                 std::thread::sleep(Duration::from_millis(5));
             }
             seen()
@@ -358,9 +359,9 @@ fn a_service_has_one_thread_until_it_is_no_longer_named_and_another_after_a_pani
     tell(&agent, &json!([told(DB, &json!({}))]));
     let on = Arc::new(());
     let until = |seen: &dyn Fn() -> bool| {
-        let asked = Instant::now();
+        let limit = Limit::of(Duration::from_secs(20));
         while !seen() {
-            assert!(asked.elapsed() < Duration::from_secs(20));
+            assert!(!limit.is_over());
             agent.run_services(&on);
             assert!(Arc::weak_count(&on) <= 1, "two threads for one service");
             std::thread::sleep(Duration::from_millis(5));

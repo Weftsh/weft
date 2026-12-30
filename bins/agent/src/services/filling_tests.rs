@@ -195,6 +195,7 @@ fn a_start_under_way_as_the_floor_writes_the_stop_down_starts_nothing() {
         None
     });
     db.running.floor = Arc::clone(&db.agent.floor);
+    // ast-grep-ignore: test-limit-counts-a-halt (no wait: the time the agent is told it is)
     let later = Instant::now() + Duration::from_secs(5);
     assert!(db.running.step(|| later) && db.folder().filled().is_some());
     assert_eq!(db.server.made(), 1);
