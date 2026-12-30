@@ -25,7 +25,7 @@ export function keyStanding(key: AppKey, now = Date.now()): string {
   }
 }
 
-/** What a rotation did, in the lines `weft` says it in: the old key refused, and production deployed again to give its
+/** What a rotation did, a line for each: the old key refused, and production deployed again to give its
  * app the new one, or why not. */
 export function afterRotation(rotated: AppKeyRotated): string {
   const name = rotated.key.project;
@@ -38,10 +38,11 @@ export function afterRotation(rotated: AppKeyRotated): string {
       ? undefined
       : `Until production is deployed again, ${name}'s app's key is refused.`;
   return [
-    `Rotated ${name}'s production key: the old key is refused from now on. Jobs already queued are still delivered.`,
+    `Rotated ${name}'s production key: the old key is refused from now on.`,
     again,
     ...kept,
     until,
+    "Jobs already queued are still delivered.",
   ]
     .filter((line) => line !== undefined)
     .join("\n");
