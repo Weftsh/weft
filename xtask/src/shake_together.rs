@@ -171,7 +171,7 @@ impl<'a> Tried<'a> {
 }
 
 /// One run of `tests` in one process of their program, as nextest starts it, with a folder of its own for its files.
-fn start(
+pub(super) fn start(
     root: &Path,
     program: &Program,
     tests: &[&str],
@@ -217,7 +217,7 @@ fn failures(said: &str) -> Vec<&str> {
 }
 
 /// What a program says that a failed test printed.
-fn words<'a>(said: &'a str, name: &str) -> &'a str {
+pub(super) fn words<'a>(said: &'a str, name: &str) -> &'a str {
     let Some((_, after)) = said.split_once(&format!("\n---- {name} stdout ----\n")) else {
         return "nothing: it failed without a word";
     };
@@ -227,4 +227,4 @@ fn words<'a>(said: &'a str, name: &str) -> &'a str {
 
 #[cfg(test)]
 #[path = "shake_together_tests.rs"]
-mod tests;
+pub(super) mod tests;
