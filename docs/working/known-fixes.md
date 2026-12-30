@@ -853,3 +853,6 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
 - `Memory cgroup out of memory: Killed process (ip)` while a loop changes a server's neighbours (`ip neigh`): one
   long-lived `ip -batch -` that a loop feeds never gives its memory back, some 700 MB a second. Write the lines to a file
   and loop `ip -batch <file>; sleep 0.05`.
+- A Playwright script that puts `main`'s dashboard in the place of the branch's with `page.route` shows the branch's own
+  page after signing in: a page reached by a redirect is not intercepted, only the address that was asked for first.
+  `page.goto` the page again once signed in, and look for something only `main` has before the picture is taken.
