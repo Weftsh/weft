@@ -1,6 +1,6 @@
 //! `cargo xtask shake`: the Rust tests, the scenarios of `weft-features` and the tests of scripts under `tools/` a change
 //! adds or edits, each run ten times while loops want every processor. Before that, a program's Rust tests together in one
-//! process (`shake_together.rs`), and each alone with a clock that is suddenly later (`shake_clock.rs`).
+//! process (`shake_together.rs`), each with a clock that jumps (`shake_clock.rs`) and its threads held up (`shake_held_up.rs`).
 //!
 //! A test that waits for a time and not for what it needs passes on a quiet machine, for its author and in CI, and stops
 //! somebody else's change on a busy one. The causes differ, so no lint sees them; what they share is that this shows them.
@@ -37,6 +37,8 @@ const USAGE: &str = "`shake` takes `--base <commit>` (default origin/main), `--t
 mod clock;
 #[path = "shake_edited.rs"]
 mod edited;
+#[path = "shake_held_up.rs"]
+mod held_up;
 #[path = "shake_dashboard.rs"]
 mod in_a_browser;
 #[path = "shake_containers.rs"]
@@ -71,8 +73,16 @@ struct Batch {
     /// The programs whose tests run before the loops as well: together in one process, and with the clock later.
     programs: Vec<Program>,
     env: Vec<(&'static str, String)>,
+    /// The variable cargo reads a runner from, and what starts each test, where that is not `held`'s.
+    runner: Option<(String, String)>,
     /// What runs these as root and takes away what they leave, for the tests that make containers.
     held: Option<in_containers::Held>,
+}
+
+impl Batch {
+    const fn of_tests(selected: Vec<String>, listed: BTreeSet<Test>, programs: Vec<Program>) -> Self {
+        Self { of: Of::Tests, selected, listed, programs, env: Vec::new(), runner: None, held: None }
+    }
 }
 
 /// What runs, and what is said of the tests that do not.
@@ -172,6 +182,7 @@ fn shaken(root: &Path, program: &Path, asked: Asked) -> Result {
         if batch.held.is_none() {
             all.extend(clock::all(root, &batch.programs, &batch.env)?);
         }
+        all.extend(held_up::all(root, batch)?);
     }
     let count = LOOPS_A_PROCESSOR * std::thread::available_parallelism()?.get();
     let kinds = u32::try_from(batches.len())? + u32::from(!scripts.is_empty());
@@ -188,7 +199,7 @@ fn shaken(root: &Path, program: &Path, asked: Asked) -> Result {
     for (batch, left) in batches.iter_mut().zip((1..=kinds).rev()) {
         tell(batch.of.count(batch.listed.len()));
         let ceiling = CEILING.saturating_sub(started.elapsed()) / left;
-        all.push(shake(root, batch, limit, ceiling)?.judge(&batch.listed));
+        all.push(shake(root, batch, RUNS, limit, ceiling)?.judge(&batch.listed));
     }
     if !scripts.is_empty() {
         tell(format!("{} of scripts, side by side", Of::Scripts.count(scripts.len())));
@@ -204,8 +215,8 @@ fn shaken(root: &Path, program: &Path, asked: Asked) -> Result {
     if all.iter().all(|(_, passed)| *passed) {
         Ok(())
     } else {
-        Err("the tests do not hold in one process, with the clock later or on a busy machine, or did not run: see \
-             above"
+        Err("the tests do not hold in one process, with the clock later, with a thread held up or on a busy machine, or \
+             did not run: see above"
             .into())
     }
 }
@@ -245,7 +256,7 @@ fn tests(root: &Path, chosen: &[Test], one: Option<&str>) -> Result<Option<Batch
     match one {
         Some(name) if listed.is_empty() => Err(format!("nextest lists no test named {name}").into()),
         _ if listed.is_empty() => Ok(None),
-        _ => Ok(Some(Batch { of: Of::Tests, selected, listed, programs, env: Vec::new(), held: None })),
+        _ => Ok(Some(Batch::of_tests(selected, listed, programs))),
     }
 }
 
@@ -338,17 +349,18 @@ fn folder() -> std::io::Result<TempFolder> {
     TempFolder::made("shake")
 }
 
-/// Runs a batch until each of it had its runs or its time is over, and ends whatever it left running.
-fn shake(root: &Path, batch: &mut Batch, limit: Duration, ceiling: Duration) -> Result<Ended> {
+/// Runs a batch until each of it had its `runs` or its time is over, and ends whatever it left running.
+fn shake(root: &Path, batch: &mut Batch, runs: usize, limit: Duration, ceiling: Duration) -> Result<Ended> {
     let dir = folder()?;
     let (json, log) = (dir.join("json"), dir.join("log"));
-    let runs = RUNS.to_string();
+    let runs = runs.to_string();
     let mut args = vec!["nextest", "run", "--locked", "--no-fail-fast", "--stress-count", &runs];
     args.extend(["--message-format", "libtest-json", "--failure-output", "never", "--status-level", "all"]);
     args.extend(["--final-status-level", "none", "--color", "never", "--no-input-handler"]);
     args.extend(batch.selected.iter().map(String::as_str));
+    let runner = batch.held.as_ref().map(|held| &held.runner).or(batch.runner.as_ref());
     let env = batch.env.iter().map(|(name, value)| (*name, value.as_str()));
-    let env = env.chain(batch.held.iter().map(|held| (held.runner.0.as_str(), held.runner.1.as_str())));
+    let env = env.chain(runner.map(|(name, value)| (name.as_str(), value.as_str())));
     let env: Vec<(&str, &str)> = env.chain([("NEXTEST_EXPERIMENTAL_LIBTEST_JSON", "1")]).collect();
     let mut nextest = command(root, &cargo(), &args, &env)?
         .env(leftovers::MARK, &*dir)

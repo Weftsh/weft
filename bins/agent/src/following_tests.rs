@@ -12,7 +12,7 @@ use weft_ports::Runtime;
 use weft_testkit::{TempDir, traced};
 
 use super::{FOLLOWED_EVERY, Known, LOOKED_AT_EVERY, OTHERS_FIRST, Reader};
-use crate::claimed::beside_a_job::{SOON, build, routed, routing, running, soon};
+use crate::claimed::beside_a_job::{SOON, build, routed, routing, running, soon, stays};
 use crate::claimed::tests::{agent_waiting, answering_tagged};
 use crate::held::every;
 use crate::{Agent, Turn};
@@ -354,6 +354,31 @@ fn a_table_that_moves_on_and_on_keeps_no_claim_from_being_made() {
     let claim = format!("claim {}", tag(&routing("rev_2", None).to_string()));
     assert_eq!(calls, ["read", "read", "read", &claim], "gone over twice, and claimed with the second one");
     assert_eq!(running(&*server.runtime), ["rev_2"]);
+}
+
+/// `TableTagMC.must-fail-looks.cfg`: the claim loop looks while the loop beside all else has the new table on disk and
+/// has not noted its `ETag` yet, held there by the edge's addresses, a pipe it reads in between.
+#[test]
+fn a_table_that_is_being_written_is_gone_over_before_the_claim() {
+    let server = Server::new("agent-follows-written", routing("rev_1", None), Plane::default());
+    server.agent.sync().unwrap();
+    let addresses = server.data.path().join("edge/addresses");
+    std::fs::remove_file(&addresses).unwrap();
+    assert!(std::process::Command::new("mkfifo").arg(&addresses).status().unwrap().success());
+    let held = std::fs::File::options().read(true).write(true).open(&addresses).unwrap();
+    server.plane.routes(routing("rev_2", None));
+    std::thread::scope(|scope| {
+        scope.spawn(|| server.read_beside());
+        soon("the new table was never written", || routed(&server.agent, "rev_2"));
+        let looks = scope.spawn(|| server.agent.go_over_what_moved().unwrap());
+        stays(|| !looks.is_finished());
+        // Gone first: a reader that has not come to it yet finds no pipe that nobody writes to.
+        std::fs::remove_file(&addresses).unwrap();
+        drop(held);
+    });
+    assert_eq!(running(&*server.runtime), ["rev_2"], "it was not gone over");
+    let carries = server.agent.table.gone_over();
+    assert_eq!(carries, Some(tag(&routing("rev_2", None).to_string())), "claims with the table before");
 }
 
 /// The router holds a leaving app's visitors until it has stopped here, which waits for the claim loop.

@@ -85,7 +85,7 @@ fn shaken(root: &Path, program: &Path, own: &[Test], mode: Mode, last: &mut Vec<
         LIMIT.as_secs()
     );
     let loops = Loops::start(count, program, &[shake_loops::COMMAND])?;
-    let ended = super::shake(root, &mut batch, LIMIT, CEILING)?;
+    let ended = super::shake(root, &mut batch, RUNS, LIMIT, CEILING)?;
     drop(loops);
     let (said, passed) = ended.judge(&batch.listed);
     println!("\n{said}");
