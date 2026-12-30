@@ -92,6 +92,7 @@ mod sealed_services;
 pub mod sealed_values;
 pub mod sealer;
 pub mod server_store;
+pub mod server_store_services;
 pub mod share_link_store;
 pub mod signatures;
 pub mod spread_store;

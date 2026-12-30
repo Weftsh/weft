@@ -75,6 +75,7 @@ weft_testkit::marketplace_store_contract!(async fresh(), run);
 weft_testkit::marketplace_links_contract!(async linked(), run);
 weft_testkit::marketplace_room_contract!(async fresh_twice(), run);
 weft_testkit::marketplace_gone_contract!(async fresh_twice(), run);
+weft_testkit::server_services_contract!(async fresh_twice(), run);
 weft_testkit::marketplace_work_contract!(async fresh(), run);
 weft_testkit::marketplace_schedule_contract!(async fresh_twice(), run);
 weft_testkit::cloud_store_contract!(async fresh(), run);
