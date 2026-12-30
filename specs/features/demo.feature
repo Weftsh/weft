@@ -15,6 +15,13 @@ Feature: A demo team anyone may look at
     When I run `weft projects list`
     Then it does not print "shop"
 
+  Scenario: The demo's failed build says why it failed
+    Given the control plane is running with its demo on
+    When a browser in the demo looks for a project whose newest build failed
+    Then the demo's project "blog" has the failed build
+    When a browser in the demo reads that build's log
+    Then the log ends in "the environment variable POSTS_API_URL is not set"
+
   Scenario: A control plane that did not turn it on has no demo
     Given the control plane is running with GitHub sign-in
     When a browser in the demo asks who it is
