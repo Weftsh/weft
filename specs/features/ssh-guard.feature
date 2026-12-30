@@ -15,6 +15,14 @@ Feature: Root turns the block on SSH guessing on or off
     And that server's firewall shuts nobody out of SSH
     And `weft-ssh-guard status` there says "off: root chose that"
 
+  Scenario: The server's sshd writes host names, and the log says whose wrong passwords are not counted
+    Given a connected server whose runtime service is running
+    And its sshd is set to "UseDNS yes", "UsePAM yes" and "KbdInteractiveAuthentication yes"
+    When root there runs `weft-ssh-guard on`
+    Then it answers "The block on SSH guessing is on"
+    And its runtime service's log says "wrong passwords through keyboard-interactive are not counted on this server"
+    And its runtime service's log says "`UseDNS no` in sshd's settings makes them count"
+
   Scenario: The runtime service does not run, and the command does not say that it is on
     Given a connected server whose runtime service is stopped
     When root there runs `weft-ssh-guard on`
