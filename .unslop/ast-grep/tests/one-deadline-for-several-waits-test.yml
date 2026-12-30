@@ -30,6 +30,7 @@ valid:
   - 'fn f() { let limit = Limit::of(WITHIN); for app in apps { if limit.is_over() { break; } ask(app); } }'
   # `all_come`'s limit begins anew by itself, with each that comes.
   - 'async fn f() { let mut each = EachComes::within(WITHIN); for round in ROUNDS { loop { let over = each.is_over(); each.sees(&still(round).await); assert(!over); } } }'
+  - 'async fn f() { let mut each = super::comes_to::EachComes::within(WITHIN); for round in ROUNDS { loop { let over = each.is_over(); each.sees(&still(round).await); assert(!over); } } }'
 invalid:
   # `pool.rs` as it was (#1998).
   - |
@@ -149,3 +150,5 @@ invalid:
   # The deadline is bound beside something else, as `crossing.rs` binds one (#2014).
   - 'async fn f() { let (data, deadline) = (data_of(FIRST), Instant::now() + WITHIN); for id in SERVERS { loop { if there(&data, id).await { break; } assert(Instant::now() < deadline, "{id}"); sleep(LOOK).await; } } }'
   - 'fn f() { let (data, mut deadline) = (data_of(FIRST), Instant::now() + WITHIN); for id in SERVERS { wait(&data, id); assert(Instant::now() < deadline, "{id}"); } }'
+  # Bound beside the limit of `all_come`, which begins anew: the deadline does not (#2398).
+  - 'fn f() { let (deadline, each) = (Instant::now() + WITHIN, EachComes::within(WITHIN)); for id in SERVERS { wait(id); assert(Instant::now() < deadline, "{id}"); } }'

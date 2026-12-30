@@ -23,7 +23,8 @@ utils:
       field: pattern
       any: [{ pattern: $DEADLINE }, { has: { stopBy: end, pattern: $DEADLINE } }]
     # The limit of `all_come`, which begins anew by itself each time one more has come.
-    not: { has: { field: value, regex: '\bEachComes::' } }
+    # Only where it is the whole value: a deadline beside it begins anew with nothing.
+    not: { has: { field: value, kind: call_expression, has: { field: function, regex: '(^|::)EachComes::within$' } } }
   for-under-one-deadline:
     kind: for_expression
     not:
