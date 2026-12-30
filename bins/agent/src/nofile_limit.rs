@@ -7,6 +7,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use weft_adapter_buildah::OPEN_FILES;
+use weft_domain::ServerReach;
 
 /// Drop-in name under each unit's `.d` folder: after any older Weft drop-ins, before admin overrides.
 const DROPIN: &str = "99-weft-nofile.conf";
@@ -29,8 +30,9 @@ fn say(limit: u64) {
     } else {
         tracing::warn!(
             limit,
-            "the hard limit caps the open-file limit (install Weft again, or wait for the runtime service to write \
-             LimitNOFILE)"
+            to_do = ServerReach::newest_agent_either_way("<server>"),
+            "the hard limit caps the open-file limit until the runtime service writes LimitNOFILE, or the server has the \
+             newest agent"
         );
     }
 }

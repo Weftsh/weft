@@ -14,7 +14,7 @@ pub(crate) const ROLLOUT: Operation = Operation {
     title: "Show the agent rollout",
     effect: Effect::READS,
     summary: "Show the agent release servers are moving to: its stage, each server that took it and how it went, \
-              and the servers that must be installed again to move",
+              and the servers that cannot update themselves",
     inputs: &[],
 };
 

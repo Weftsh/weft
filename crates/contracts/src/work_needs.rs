@@ -1,7 +1,7 @@
 //! What a build asks that its agent may be too old to know. An agent reads past a field it has never heard of, so one
 //! handed such a build makes another app of the repository than the project asked for, and reports it built.
 
-use weft_domain::ProjectBuild;
+use weft_domain::{ProjectBuild, ServerReach};
 
 use crate::{AgentHello, Work};
 
@@ -17,27 +17,42 @@ struct Need {
 const DOCKERFILE_PATH: Need = Need { what: "the project's Dockerfile path", since: [0, 1, 2] };
 const WORKER_ONLY: Need = Need { what: "a project that is a worker alone", since: [0, 1, 9] };
 
+/// Why a server's agent is not handed some work. Its words need how the server is reached, as they end with what gets a
+/// newer agent onto it, and that is not one command for every server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TooNew {
+    server: String,
+    why: String,
+}
+
+impl TooNew {
+    pub fn why(&self, reach: ServerReach) -> String {
+        format!("{}: {}. Then deploy again", self.why, reach.newest_agent(&self.server))
+    }
+}
+
 impl Work {
     /// Why the agent that called with `hello` is not handed this: it is of a release before something this asks, and
     /// would build without it and say nothing. An agent that says no release, or one nobody published (a source build's
     /// `0.0.x`), is taken to know everything.
-    pub fn too_new_for(&self, hello: &AgentHello) -> Option<String> {
+    pub fn too_new_for(&self, hello: &AgentHello) -> Option<TooNew> {
+        let too_new = |why| TooNew { server: hello.server.to_string(), why };
         if self.is_taken_alone() && !hello.takes_folders {
-            return Some(format!(
+            return Some(too_new(format!(
                 "{}'s agent is of a release that cannot take the build of a deployment made from a folder from the \
-                 team's bucket: install Weft on that server again",
+                 team's bucket",
                 hello.server
-            ));
+            )));
         }
         let version = hello.version.as_deref()?;
         let agent = release(version)?;
         let need =
             self.needs().into_iter().filter(|need| agent < need.since).max_by_key(|need| need.since)?;
         let [major, minor, patch] = need.since;
-        Some(format!(
-            "{}'s agent is {version}, and {} needs {major}.{minor}.{patch}: install Weft on that server again, then deploy",
+        Some(too_new(format!(
+            "{}'s agent is {version}, and {} needs {major}.{minor}.{patch}",
             hello.server, need.what
-        ))
+        )))
     }
 
     /// Whether this is a deployment with no commit, made from a folder, to be had again (decision 0096): its build is
@@ -123,7 +138,8 @@ mod tests {
 
     fn refused(version: Option<&str>, asks: &Value) -> Option<String> {
         let hello = json!({"server": "srv_1", "version": version});
-        work(asks).too_new_for(&serde_json::from_value(hello).unwrap())
+        let too_new = work(asks).too_new_for(&serde_json::from_value(hello).unwrap());
+        too_new.map(|too_new| too_new.why(ServerReach::OverSsh))
     }
 
     #[test]
@@ -159,6 +175,19 @@ mod tests {
         }
         let hello = json!({"server": "srv_1", "version": "0.1.12", "takes_folders": true});
         assert_eq!(work(&folder).too_new_for(&serde_json::from_value(hello).unwrap()), None);
+    }
+
+    /// `weft servers install` refuses a server with no connection, so nobody is sent to it for one.
+    #[test]
+    fn says_what_gets_a_newer_agent_there_by_how_the_server_is_reached() {
+        for asks in [json!({"worker_only": true}), json!({"again": true})] {
+            let hello = serde_json::from_value(json!({"server": "srv_1", "version": "0.1.1"})).unwrap();
+            let too_new = work(&asks).too_new_for(&hello).unwrap();
+            for reach in [ServerReach::OverSsh, ServerReach::Unconnected] {
+                let (why, advice) = (too_new.why(reach), reach.newest_agent("srv_1"));
+                assert!(why.ends_with(&format!(": {advice}. Then deploy again")), "{why}");
+            }
+        }
     }
 
     #[test]

@@ -8,6 +8,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use weft_contracts::{Update, WentBack};
+use weft_domain::ServerReach;
 
 use crate::kept_file::read_if_there;
 use crate::release_check;
@@ -16,6 +17,11 @@ pub(crate) const CURRENT: &str = "current";
 pub(crate) const PREVIOUS: &str = "previous";
 pub(crate) const TRIAL: &str = "trial";
 pub(crate) const WENT_BACK: &str = "went-back";
+
+/// What puts another release here where this agent cannot: it does not know how Weft reaches its server.
+fn newest() -> String {
+    format!("{}.", ServerReach::newest_agent_either_way("<server>"))
+}
 
 /// Weft's release key, compiled in by the release workflow: the raw Ed25519 public key, in hexadecimal.
 const RELEASE_KEY: Option<&str> = option_env!("WEFT_RELEASE_PUBLIC_KEY");
@@ -69,12 +75,12 @@ impl Releases {
     /// Why it cannot, for the agent's first line.
     pub fn why_not(&self) -> Option<String> {
         if self.key.is_none() {
-            Some(
-                "it was built without Weft's release key: install it again to move it to a new release"
-                    .to_owned(),
-            )
+            Some(format!(
+                "it was built without Weft's release key, so it cannot move to a new one. {}",
+                newest()
+            ))
         } else if !self.runs_from_here {
-            Some(format!("it was not started from {}: install it again to update itself", self.dir.display()))
+            Some(format!("it was not started from {}. {}", self.dir.display(), newest()))
         } else {
             None
         }
@@ -138,8 +144,9 @@ impl Releases {
             }
             Update::GoBack => self.go_back(None).map(|()| Moved::WentBack),
             Update::Unknown => Err(format!(
-                "the control plane told this agent, Weft {}, to do something it does not know: install it again",
-                weft_contracts::VERSION
+                "the control plane told this agent, Weft {}, to do something it does not know. {}",
+                weft_contracts::VERSION,
+                newest()
             )),
         }
     }

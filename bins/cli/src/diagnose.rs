@@ -2,7 +2,7 @@
 //! itself, to save and send to support.
 
 use weft_contracts::{AgentHealth, ServerDiagnosis, SshGuardView, TlsHostStatus};
-use weft_domain::Timestamp;
+use weft_domain::{ServerReach, Timestamp};
 
 use crate::agents::ago;
 
@@ -10,7 +10,7 @@ pub(crate) fn text(d: &ServerDiagnosis) -> String {
     let s = &d.server;
     let mut lines = vec![format!("{}: {}", s.id, s.status)];
     lines.push(match &d.agent {
-        Some(agent) => agent_line(agent),
+        Some(agent) => agent_line(agent, &s.id, ServerReach::of(s.host.is_some())),
         None => "Its agent has never called.".to_owned(),
     });
     if d.agent.as_ref().is_some_and(|agent| agent.plain_processes) {
@@ -84,18 +84,19 @@ pub(crate) fn text(d: &ServerDiagnosis) -> String {
     lines.join("\n")
 }
 
-fn agent_line(agent: &AgentHealth) -> String {
-    let release = match (agent.version == agent.release, agent.updates_itself) {
-        (true, _) => String::new(),
-        (false, true) => format!(" (the release is {}, which it can take itself)", agent.release),
+fn agent_line(agent: &AgentHealth, server: &str, reach: ServerReach) -> String {
+    let (release, advice) = match (agent.version == agent.release, agent.updates_itself) {
+        (true, _) => (String::new(), String::new()),
+        (false, true) => {
+            (format!(" (the release is {}, which it can take itself)", agent.release), String::new())
+        }
         (false, false) => {
-            format!(
-                " (the release is {}; it cannot take it itself, so install Weft on it again)",
-                agent.release
-            )
+            let release = format!(" (the release is {}, which it cannot take itself)", agent.release);
+            (release, format!(" To move it: {}.", reach.newest_agent(server)))
         }
     };
-    format!("Its agent runs {}{release}, and last called {}.", agent.version, ago(agent.quiet_seconds))
+    let called = ago(agent.quiet_seconds);
+    format!("Its agent runs {}{release}, and last called {called}.{advice}", agent.version)
 }
 
 /// Only what Weft knows: another guard may run where its own is off, and the count is as old as the last report
@@ -150,7 +151,36 @@ fn spoken(parts: &[String]) -> String {
 mod tests {
     use weft_contracts::{SshGuardView, TlsHostStatus};
 
-    use super::{guessing, said_order, spoken, tls_lines};
+    use super::{guessing, said_order, spoken, text, tls_lines};
+
+    /// A server Weft made is reached over no SSH: `weft servers install` refuses it, so it is not named.
+    #[test]
+    fn says_what_gets_the_newest_agent_onto_a_server_by_how_it_is_reached() {
+        let said = |host: Option<&str>| {
+            let mut server = serde_json::json!({
+                "id": "srv_1", "agent_version": "0.1.8", "status": "online", "first_seen": 0, "last_seen": 0,
+            });
+            if let Some(host) = host {
+                server["host"] = host.into();
+            }
+            let bundle = serde_json::json!({
+                "made_at": 0, "control_plane": "0.1.9", "server": server, "storage": {},
+                "agent": {"version": "0.1.8", "release": "0.1.9", "updates_itself": false, "last_called": 0,
+                          "quiet_seconds": 5},
+            });
+            let said = text(&serde_json::from_value(bundle).unwrap());
+            said.lines().find(|line| line.starts_with("Its agent runs")).unwrap().to_owned()
+        };
+        let made = said(None);
+        assert!(made.contains("`weft servers create <provider>`"), "{made}");
+        assert!(made.contains("`weft servers drain srv_1` and `weft servers destroy srv_1`"), "{made}");
+        assert!(!made.contains("install"), "{made}");
+        let ssh = said(Some("203.0.113.10"));
+        let (key, install) =
+            (ssh.find("`weft servers rotate-key srv_1`"), ssh.find("`weft servers install srv_1`"));
+        assert!(key.is_some() && key < install, "an install needs a key Weft may have given up: {ssh}");
+        assert!(!ssh.contains("destroy"), "{ssh}");
+    }
 
     #[test]
     fn says_how_many_addresses_are_blocked_as_a_person_counts() {

@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::slice::from_ref;
 
 use weft_domain::marketplace::{MarketplaceName, MarketplaceService, ServiceTemplate};
-use weft_domain::{Connection, ServerId, ServerRecord, Standing, TeamId, Timestamp};
+use weft_domain::{Connection, ServerId, ServerReach, ServerRecord, Standing, TeamId, Timestamp};
 use weft_ports::{
     Clock, EnvStore, Ids, MarketplaceStore, MarketplaceStoreError, MoveStore, ProjectStore, Sealer,
     ServerStore, SpreadStore, StorageStore, Tokens,
@@ -18,15 +18,6 @@ use crate::placing::{Placing, WhereTo};
 
 /// How often the servers are looked at while each one chosen changes before the service is written there.
 const LOOKS: usize = 3;
-
-/// How Weft reaches a server to put a newer agent on it. Only `connect` makes a connection, so a server without one is
-/// one Weft made in a cloud account (decision 0021).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Reached {
-    OverSsh,
-    /// Not at all: it installed Weft as it first booted.
-    MadeInACloud,
-}
 
 /// Why a server of the team's cannot run a new service.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, thiserror::Error)]
@@ -41,7 +32,7 @@ pub enum CannotRun {
     PlainProcesses,
     #[error("says it runs no services, as an agent of an older release does (its agent is {agent})")]
     // `reached` first: sorted by it, the servers one advice is for stand together.
-    OlderAgent { reached: Reached, agent: String },
+    OlderAgent { reached: ServerReach, agent: String },
     #[error("has {free_mb} MB free of the {needs_mb} MB the service needs")]
     NoRoom { free_mb: u64, needs_mb: u64 },
 }
@@ -58,16 +49,13 @@ impl CannotRun {
             Self::PlainProcesses => {
                 "`journalctl -u weft-agent` there says why its agent runs no containers".to_owned()
             }
-            // Weft gives its key up once an agent has called in (decision 0251), and installs nothing without one.
-            Self::OlderAgent { reached: Reached::OverSsh, .. } => format!(
-                "`weft servers rotate-key {on}` makes an SSH key to add there if Weft holds none, then `weft servers \
-                 install {on}` puts the newest agent there, and if it still runs no services, `journalctl -u \
-                 weft-agent` there says why"
+            Self::OlderAgent { reached: ServerReach::OverSsh, .. } => format!(
+                "{}, and if it still runs no services, `journalctl -u weft-agent` there says why",
+                ServerReach::OverSsh.newest_agent(on)
             ),
-            Self::OlderAgent { reached: Reached::MadeInACloud, .. } => format!(
-                "`weft servers create <provider>` makes a new server with the newest agent, then `weft servers drain \
-                 {on}` and `weft servers destroy {on}` remove the old one"
-            ),
+            Self::OlderAgent { reached: ServerReach::Unconnected, .. } => {
+                ServerReach::Unconnected.newest_agent(on)
+            }
             Self::NoRoom { .. } => {
                 "remove an app from it or give one less memory, or delete a service on it (`weft marketplace \
                  delete <name>`)"
@@ -120,8 +108,7 @@ fn free_on(
         return Err(if server.plain_processes {
             CannotRun::PlainProcesses
         } else {
-            let reached =
-                if over_ssh.contains(&server.id) { Reached::OverSsh } else { Reached::MadeInACloud };
+            let reached = ServerReach::of(over_ssh.contains(&server.id));
             CannotRun::OlderAgent { reached, agent: server.agent_version.clone() }
         });
     }

@@ -130,7 +130,7 @@ it, and goes back to it by itself when the new one will not start three times or
 server that goes back halts the rollout for its team, servers of several teams for everyone, and `weft agents halt`
 does the same at once: every server that took it goes back. A halted release [can be started
 again](#a-release-of-weft-breaks-it).
-`weft agents rollout` says where it stands, which servers cannot update themselves and must be installed again, and
+`weft agents rollout` says where it stands, which servers cannot update themselves and what moves each kind of server, and
 which serve by a router that did not move to its agent's release (both are the operator's, with `WEFT_TOKEN`; decisions
 0069 and 0115). A server behind a proxy that shows a certificate of its own for the releases' address takes releases
 once `SSL_CERT_FILE` in `/etc/weft/agent.env` names a file, readable by the `weft` user and root's alone to write, with
@@ -658,7 +658,7 @@ its own and the wildcard is asked for again an hour later ([the guide](guide.md#
 | A preview bypass token | `weft bypass list <project>`, then `weft bypass revoke <project> <id>` |
 | A share link | `weft share-links list <project>` shows each link, who made it and until when, and the project's logs name the link each visitor came in by; `weft share-links revoke <project> <id>` (or Revoke beside it on the project's Access tab) stops that one within seconds, in browsers that already opened it too. `weft access deny <project> share-links` stops every link at once, those made before links had ids too (decision 0186) |
 | Weft's SSH key for a server | Weft gives it up by itself once the server's agent has called in after the install, unless the server was connected or installed with `--keep-key`, or connected before Weft did so (decision 0251); `weft servers list` says where it holds one. `weft servers rotate-key <id>` puts a new key on and takes the old one off; `weft servers revoke-key <id>` takes it off and forgets it. The agent carries on over its own connection |
-| A server's own key (`/var/lib/weft/server-key` on the server) | Alone it opens nothing: every call with it must be signed by the key pair its agent made (`call-key`, beside it), and the control plane logs each call that is not. If both files were taken, install the server again: its agent makes a new key pair, which the new install's first call binds, and the old pair opens nothing from then on. `weft servers remove <id>` stops both at once (decisions 0180, 0181) |
+| A server's own key (`/var/lib/weft/server-key` on the server) | Alone it opens nothing: every call with it must be signed by the key pair its agent made (`call-key`, beside it), and the control plane logs each call that is not. If both files were taken, install the server again (one Weft made in a cloud account is replaced by a new one): its agent makes a new key pair, which the new install's first call binds, and the old pair opens nothing from then on. `weft servers remove <id>` stops both at once (decisions 0180, 0181) |
 | A whole server was broken into, or was never yours to keep | `weft servers remove <id>` stops its key and hands it nothing more. What it was handed before still works, so replace each: the bucket's key, which the removal names, as below; the value of each variable of the apps it ran, at its source and with `weft env set`; and those apps' own keys with `weft app-key rotate <project>` |
 | A cloud account's token | Make a new token at the provider, in the same account and, on Hetzner, the same project, `weft clouds connect` again with it (how the account is scaled is kept), then delete the old one there. A token that does not see the servers Weft made is refused |
 | The bucket's key | Make a new key at the provider, `weft storage connect` again with it, then delete the old one there |
@@ -674,4 +674,5 @@ A build log that says `node: error while loading shared libraries: libatomic.so.
 comes from a server installed before Weft put `libatomic1` on every server: builds see the server's own libraries,
 and Node 25 and later from nodejs.org link `libatomic.so.1`, which a stock Ubuntu or Debian server lacks. Install the
 server again (`weft servers install <id>`, or its install script), which installs `libatomic1` with the rest and
-leaves its apps serving, or run `apt-get install -y libatomic1` on it; then deploy again.
+leaves its apps serving, or run `apt-get install -y libatomic1` on it; one Weft made in a cloud account is
+replaced by a new one. Then deploy again.

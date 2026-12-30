@@ -1,5 +1,6 @@
 //! What a server with an old agent is refused with, by how Weft reaches it: over SSH, or not at all where Weft made it in
-//! a cloud account (decision 0021), which has no connection to rotate a key of or to install over.
+//! a cloud account (decision 0021) or a person started its agent by hand: neither has a connection to rotate a key of or to
+//! install over.
 
 use weft_domain::{ServerConnection, SshTarget};
 
@@ -34,7 +35,8 @@ fn is_old(id: &str, version: &str) -> String {
 fn made_advice(on: &str) -> String {
     format!(
         "`weft servers create <provider>` makes a new server with the newest agent, then `weft servers drain {on}` and \
-         `weft servers destroy {on}` remove the old one"
+         `weft servers destroy {on}` remove the old one; if you started its agent by hand, start the newest agent there \
+         instead"
     )
 }
 
