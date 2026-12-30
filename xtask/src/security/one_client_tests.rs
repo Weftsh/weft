@@ -28,8 +28,8 @@ fn refuses_every_way_to_a_client() {
         "let http = ureq::Agent::new_with_config(config);",
         "let http = ureq::Agent::new_with_defaults();",
         "let http = ureq::Agent::with_parts(config, connector, resolver);",
-        "let http = ureq::config::Config::builder().build().new_agent();",
-        "let http = ureq::config::Config::default().new_agent();",
+        "let http = ureq::config::Config::new_agent(&Default::default());",
+        "let http = ureq::Agent::from(config);",
         "let http: ureq::Agent = ureq::config::Config::default().into();",
         "let said = request.with_default_agent().run();",
         // On its way to somewhere else, over several lines, and as Rust lets it be written besides.
@@ -38,12 +38,27 @@ fn refuses_every_way_to_a_client() {
         "let http = ::ureq::Agent\n    // Ours.\n    ::new_with_defaults();",
         "let config = <ureq::config::Config as Default>::default();",
         "let http = <::ureq::Agent>::new_with_defaults();",
+        "let http = <ureq::Agent as From<ureq::config::Config>>::from(config);",
+        "let make = ureq::config::Config::new_agent;",
         "let had = Had { config, ..ureq::config::Config::default() };",
         "macro_rules! http { () => { ureq::Agent::new_with_defaults() }; }",
         "let said = RequestExt::with_default_agent(request).run();",
     ];
     for way in of_ureq.iter().map(String::as_str).chain(others) {
         assert_eq!(asked(way).len(), 1, "{way}: {:?}", asked(way));
+    }
+    // A client's own settings, in a file that never says whose they are.
+    let of_a_client = asked("let http = self.http.config().new_agent();");
+    assert!(
+        matches!(of_a_client.as_slice(), [one] if one.starts_with(&format!("{FILE}:1: `.new_agent()`"))),
+        "{of_a_client:?}"
+    );
+    // The settings are made here, and then a client of them.
+    for twice in [
+        "let http = ureq::config::Config::builder().build().new_agent();",
+        "let http = ureq::config::Config::default().new_agent();",
+    ] {
+        assert_eq!(asked(twice).len(), 2, "{twice}: {:?}", asked(twice));
     }
 }
 
@@ -54,6 +69,7 @@ fn refuses_a_client_by_whatever_name_it_is_brought_in() {
         "use ureq::{Agent, config::Config};\nlet http: Agent = Config::default().into();",
         "use ureq::{\n    Body,\n    config::{self, ConfigBuilder},\n};\nlet config = config::Config::builder();",
         "use ureq::Agent as Http;\nlet http = Http::new_with_defaults();",
+        "use ureq::Agent;\nlet http = Agent::from(config);",
         "use {std::fmt, ::ureq::{Agent as Http, Body,}};\nlet http = Http::new_with_defaults();",
         "use ureq as http;\nlet said = http::get(url).call();",
         "extern crate ureq as http;\nlet said = http::get(url).call();",
@@ -87,6 +103,8 @@ fn passes_what_is_not_ureqs_and_what_makes_no_client() {
         "http: ureq::Agent,",
         "fn lent() -> impl Fn() + use<'static> { ours::get }\n",
         "fn with_default_agent(self) {}",
+        "fn new_agent() {}\nlet new_agent = found;\nlet named = new_agent.name;\nlet had = Had { new_agent };",
+        "use weft_domain::Agent;\nlet agent = Agent::from(row);\nlet other = weft_domain::Agent::from(row);",
     ] {
         let harmless = format!("use ureq::Body;\n{harmless}");
         assert_eq!(asked(&harmless), [""; 0], "{harmless}");
@@ -96,18 +114,53 @@ fn passes_what_is_not_ureqs_and_what_makes_no_client() {
 #[test]
 fn passes_a_client_of_the_tests() {
     assert_eq!(asked(&format!("#[cfg(test)]\nmod tests {{\n    {}\n}}\n", MADE.trim_end())), [""; 0]);
-    // A module that has no `tests` in its name, which the file above it says only tests build.
-    let stand_in = |by: &str, says: &str| {
-        let files = [(by, says), (FILE, "pub mod api;"), ("crates/adapters/hooks/src/stand_in.rs", MADE)];
-        judge(&files.map(|(file, text)| (file.to_owned(), text.to_owned())), &[]).len()
-    };
-    assert_eq!(stand_in("crates/adapters/hooks/src/main.rs", "#[cfg(test)]\nmod stand_in;"), 0);
-    assert_eq!(
-        stand_in("crates/adapters/hooks/src/main.rs", "#[cfg(test)]\n#[path = \"stand_in.rs\"]\nmod other;"),
-        0
-    );
-    assert_eq!(stand_in("crates/adapters/hooks/src/main.rs", "#[cfg(test)]\nmod tests;\nmod stand_in;"), 1);
-    assert_eq!(stand_in("crates/adapters/other/src/lib.rs", "#[cfg(test)]\nmod stand_in;"), 1);
+    // A module that has no `tests` in its name, which a file that names it says only tests build.
+    for (by, says) in [
+        ("src/lib.rs", "#[cfg(test)]\nmod client;"),
+        ("src/main.rs", "#[cfg(test)]\npub(crate) mod client;"),
+        ("src/mod.rs", "#[cfg(test)]\nmod client;"),
+        ("src.rs", "#[cfg(test)]\nmod client;"),
+        ("src/main.rs", "#[cfg(test)]\n#[path = \"client.rs\"]\nmod other;"),
+        ("src/server.rs", "#[cfg(test)]\n#[path = \"client.rs\"]\nmod other;"),
+        ("src/server.rs", "#[path = \"client.rs\"]\n#[cfg(test)]\nmod other;"),
+    ] {
+        assert_eq!(beside_a_client(&[(by, says)]), [""; 0], "{by}: {says}");
+    }
+}
+
+#[test]
+fn refuses_a_client_in_a_module_that_only_looks_like_one_of_the_tests() {
+    const HERE: &str = "#[cfg(test)]\n#[path = \"client.rs\"]\nmod client;";
+    for files in [
+        // To Rust these are `src/server/client.rs`, `client.rs` above, and `src/tests/client.rs`.
+        &[("src/lib.rs", "pub mod client;\nmod server;"), ("src/server.rs", "#[cfg(test)]\nmod client;")][..],
+        &[("src.rs", HERE)],
+        &[("src/lib.rs", "#[cfg(test)]\nmod tests {\n    mod client;\n}\npub mod client;")],
+        &[("src/lib.rs", "#[cfg(test)]\nmod tests {\n    #[path = \"client.rs\"]\n    mod other;\n}")],
+        // Another file, under this one's name.
+        &[("src/lib.rs", "#[cfg(test)]\n#[path = \"stand_in.rs\"]\nmod client;")],
+        &[("src/lib.rs", "#[path = \"stand_in.rs\"]\n#[cfg(test)]\nmod client;")],
+        // One of the two programs that name it ships it.
+        &[("src/lib.rs", "pub mod client;"), ("src/main.rs", "#[cfg(test)]\nmod client;")],
+        &[("src/lib.rs", "#[cfg(test)]\nmod tests;\nmod client;")],
+        &[("other/lib.rs", "#[cfg(test)]\nmod client;")],
+    ] {
+        let found = beside_a_client(files);
+        assert!(
+            matches!(found.as_slice(), [one] if one.starts_with("crates/adapters/hooks/src/client.rs:2: ")),
+            "{files:?}: {found:?}"
+        );
+    }
+}
+
+/// What is found in `src/client.rs`, which makes a client, and in `files`, each by its path in the same crate.
+fn beside_a_client(files: &[(&str, &str)]) -> Vec<String> {
+    let all = files.iter().chain(&[("src/client.rs", MADE)]);
+    judge(
+        &all.map(|(file, text)| (format!("crates/adapters/hooks/{file}"), (*text).to_owned()))
+            .collect::<Vec<_>>(),
+        &[],
+    )
 }
 
 #[test]
@@ -132,6 +185,7 @@ fn is_asked_the_hard_cases() {
         MADE,
         "use ureq::Agent as Http;\nfn new() -> Http {\n    Http::new_with_defaults()\n}",
         "fn new() {\n    request.with_default_agent();\n}",
+        "fn new() {\n    self.http.config().new_agent();\n}",
     ] {
         at_the_edges(bad, Strings::Skipped, |text| !asked(text).is_empty());
     }

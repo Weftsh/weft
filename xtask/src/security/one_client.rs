@@ -4,13 +4,14 @@
 //! each way `ureq` has to a client is refused in what ships of them, but for the files listed here, each with its reason.
 //!
 //! Each file is read alone, with the names it brings in itself. Not seen: a name of `ureq`'s that another file brings in
-//! (`use super::Agent;`), `ureq` under another name in a `Cargo.toml`, and a `Config` whose type alone says it is
-//! `ureq`'s (`let config: Config = Default::default();`).
+//! (`use super::Agent;`), `ureq` under another name in a `Cargo.toml`, and what a type alone says is `ureq`'s: a `Config`
+//! (`let config: Config = Default::default();`), and a client made of one (`let http: Agent = config.into();`).
 
 use std::path::Path;
 
 use super::{Code, only_tests, without_tests};
 use crate::scan::{blank_literals, strip_comments_preserving_newlines};
+use crate::unnamed_files::{Module, modules};
 
 /// Why files may make a client of their own, and which.
 type Listed<'a> = (&'a str, &'a [&'a str]);
@@ -68,10 +69,11 @@ const LISTED: &[Listed] = &[
 /// The functions of `ureq` itself that make a client, or make one for the one call.
 const FUNCTIONS: [&str; 11] =
     ["agent", "run", "get", "post", "put", "delete", "head", "options", "connect", "patch", "trace"];
-const OF_AGENT: [&str; 4] = ["config_builder", "new_with_config", "new_with_defaults", "with_parts"];
+const OF_AGENT: [&str; 5] = ["config_builder", "from", "new_with_config", "new_with_defaults", "with_parts"];
 const OF_CONFIG: [&str; 2] = ["builder", "default"];
-/// Called on a request, which `ureq` then sends with a client of its own.
-const ON_A_REQUEST: &str = "with_default_agent";
+/// Called on what a file may have without a word of `ureq`: on a request, which `ureq` then sends with a client of its
+/// own, and on a client's settings, which make another client that goes by no authorities but `ureq`'s.
+const ON_A_VALUE: [&str; 2] = ["with_default_agent", "new_agent"];
 
 pub(super) fn shape(root: &Path, code: &[Code]) -> Vec<String> {
     let ours = code.iter().map(|(file, _)| file).filter(|file| {
@@ -110,25 +112,38 @@ fn judge(files: &[Code], listed: &[Listed]) -> Vec<String> {
     found
 }
 
-/// Whether `file` is a module that only tests build: the file that names it, beside it or above it, says so.
+/// Whether `file` is a module that only tests build: a file that names it says so, and none names it for what ships.
 fn tests_alone(file: &str, files: &[Code]) -> bool {
     let (dir, name) = file.rsplit_once('/').unwrap_or(("", file));
-    let (by_name, by_path) =
-        (format!("mod {};", name.trim_end_matches(".rs")), format!("#[path = \"{name}\"]"));
-    let names =
-        |other: &str| other.rsplit_once('/').is_some_and(|(of, _)| of == dir) || other == format!("{dir}.rs");
-    files.iter().filter(|(other, _)| names(other)).any(|(_, text)| {
-        (text.contains(&by_name) || text.contains(&by_path)) && {
-            let tests = only_tests(text);
-            tests.contains(&by_name) || tests.contains(&by_path)
+    let above = format!("{dir}.rs");
+    let mut said = Vec::new();
+    for (other, text) in files {
+        let beside = other.rsplit_once('/').filter(|(of, _)| *of == dir).map(|(_, other)| other);
+        if beside.is_none() && *other != above {
+            continue;
         }
-    })
+        // Rust looks for `mod x;` beside these alone. Any other file has its modules in the folder of its own name.
+        let by_name = beside.is_none_or(|other| ["lib.rs", "main.rs", "mod.rs"].contains(&other));
+        let names = |module: &Module| match &module.path {
+            _ if module.inline => false,
+            Some(path) => beside.is_some() && path == name,
+            None => by_name && name.strip_suffix(".rs") == Some(module.name.as_str()),
+        };
+        let mut named = modules(text).into_iter().filter(names).peekable();
+        if named.peek().is_some() {
+            let tests = only_tests(text);
+            said.extend(
+                named.map(|module| tests.lines().nth(module.line).is_some_and(|line| !line.is_empty())),
+            );
+        }
+    }
+    !said.is_empty() && said.into_iter().all(|tests| tests)
 }
 
 /// Each place where what ships of `text` makes a client with `ureq`: its line, and the way it does.
 fn clients(text: &str) -> Vec<(usize, String)> {
     // Most files name neither, and reading comments out of every one is most of what this check would take.
-    if !text.contains("ureq") && !text.contains(ON_A_REQUEST) {
+    if !text.contains("ureq") && !ON_A_VALUE.iter().any(|function| text.contains(function)) {
         return Vec::new();
     }
     let code = without_tests(&blank_literals(&strip_comments_preserving_newlines(text)));
@@ -160,8 +175,11 @@ fn clients(text: &str) -> Vec<(usize, String)> {
         unknown = rest;
     }
     for path in paths {
-        if path.words.last() == Some(&ON_A_REQUEST) {
-            found.push((path.line, format!(".{ON_A_REQUEST}()")));
+        if let Some(function) = path.words.last().filter(|last| ON_A_VALUE.contains(last))
+            // Alone it is a name of the file's own.
+            && (path.words.len() > 1 || (path.of_a_value && path.called))
+        {
+            found.push((path.line, format!(".{function}()")));
         } else if !path.of_a_value
             && let Some(of) = whole(&path.words, &names)
             && makes(&of)
@@ -269,7 +287,14 @@ impl<'a> Tokens<'a> {
                 words.push(self.at(end + 1));
                 end += 2;
             } else if quoted && self.at(end) == "as" {
-                while !matches!(self.at(end), ">" | "") {
+                // `as From<Config>>` has a `>` of its own before the one that ends it.
+                let mut open = 0;
+                while !matches!((self.at(end), open), (">", 0) | ("", _)) {
+                    match self.at(end) {
+                        "<" => open += 1,
+                        ">" => open -= 1,
+                        _ => {}
+                    }
                     end += 1;
                 }
             } else if quoted && self.at(end) == ">" && self.at(end + 1) == "::" {
