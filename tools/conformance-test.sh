@@ -13,9 +13,10 @@
 # handed to the agent as a repository of its own holding that folder at its place and nothing else, so a build reads
 # what a deploy of that folder reads. This tree, built as a release, runs as a server runs it: a control plane with its
 # data in memory, an agent and a router. Each entry becomes a project whose root directory is its folder, deployed with
-# no edits as production. It deploys when its build is ready within $CONFORMANCE_MINUTES minutes (10) and the router
-# then answers its address with the app's own answer: any status under 500 that is not the router's "No app is
-# deployed". Each project freezes a minute after it is last asked, so the corpus never holds the server's memory at once.
+# no edits as production. It deploys when its build is ready and live within $CONFORMANCE_MINUTES minutes (10) and the
+# router then answers its address with the app's own answer: any status under 500. While the router says "No app is
+# deployed", it is asked again, for a minute (tools/lib/ask-deployed.sh). Each project freezes a minute after it is last
+# asked, so the corpus never holds the server's memory at once.
 #
 # Each entry's outcome goes to target/conformance/results.tsv: the entry, deployed or not, the status the router gave,
 # why not (the reason its deployment failed, or else the build's last line), and why its first deploy failed when it
@@ -113,6 +114,8 @@ stop() { # <pid>...: asked to stop, then waited for (a zombie counts as gone), a
 . "$ROOT/tools/lib/prebuilt-bins.sh"
 # shellcheck source=tools/lib/e2e-stop.sh
 . "$ROOT/tools/lib/e2e-stop.sh"
+# shellcheck source=tools/lib/ask-deployed.sh
+. "$ROOT/tools/lib/ask-deployed.sh"
 B=$(weft_release_bins weft-control-plane weft-agent weft-router weft)
 
 # The run's own folder, short enough for the agent's sockets, which apps in containers (another user) can reach.
@@ -217,8 +220,8 @@ done < "$R/mine.tsv"
 holds "And the corpus: every folder holding a vercel.json in the repositories it names, at the commits they pin"
 
 # Each entry: a project at its folder, deployed as production, then asked for its root through the router.
-status_of() { # <project>: the newest deployment's id and status
-  weft --json deployments list "$1" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(*((d[0]["id"], d[0]["status"]) if d else ("-", "none")))'
+status_of() { # <project>: the newest deployment's id and status, `going_live` while it is ready and production is still to move to it
+  weft --json deployments list "$1" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(*((d[0]["id"], "going_live" if d[0].get("going_live") else d[0]["status"]) if d else ("-", "none")))'
 }
 last_line() { # <project> <deployment>: why its deployment failed, or else the build's last line, on one line and short
   # The build's last thousand lines are kept whole in the log folder (the run's artifact), as <project>.build.log.
@@ -325,14 +328,13 @@ deploy_entry() { # <project>: deployed, and its outcome in outcome, code, why, s
   done
   case "$status" in
     ready)
-      code=$(curl -s --noproxy '*' --max-time 30 -o "$R/answer" -w '%{http_code}' \
-        -H "Host: $(weft --json projects get "$1" | python3 "$ROOT/tools/lib/host_from_json.py")" \
-        "http://127.0.0.1:$ROUTER/" || echo 000)
-      if [ "$code" -ge 200 ] && [ "$code" -lt 500 ] && ! grep -q "^No app is deployed at" "$R/answer"; then
+      host=$(weft --json projects get "$1" | python3 "$ROOT/tools/lib/host_from_json.py")
+      if code=$(weft_ask_deployed "http://127.0.0.1:$ROUTER" "$host" "$R/answer"); then
         outcome=deployed
       else
         why="ready, and the router answered $code"
       fi ;;
+    going_live) why="ready, and still to go live after $MINUTES minutes" ;;
     failed) why=$(last_line "$1" "$id") ;;
     skipped) why="its own vercel.json turned the deploy away" ;;
     *) why="not built within $MINUTES minutes" ;;
