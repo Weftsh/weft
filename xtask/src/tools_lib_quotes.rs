@@ -389,3 +389,7 @@ impl<'a> Reader<'a> {
 #[cfg(test)]
 #[path = "tools_lib_quotes_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tools_lib_quotes_bash_tests.rs"]
+mod bash_tests;

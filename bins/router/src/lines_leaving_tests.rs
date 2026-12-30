@@ -109,8 +109,9 @@ fn what_was_dropped_is_told_of_once_a_minute_and_that_is_not_handed_over() {
         tokio::time::pause();
         let began = tokio::time::Instant::now();
         let lines = lines.clone();
-        let _ran =
-            tokio::time::timeout(TOLD_EVERY * 3 + Duration::from_secs(1), lines.tell_of_dropped()).await;
+        let three_times = TOLD_EVERY * 3 + Duration::from_secs(1);
+        // ast-grep-ignore: test-limit-counts-a-halt -- on the clock paused above, which no halt moves.
+        let _ran = tokio::time::timeout(three_times, lines.tell_of_dropped()).await;
         began.elapsed()
     };
     let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();

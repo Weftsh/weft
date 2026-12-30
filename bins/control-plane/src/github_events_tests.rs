@@ -17,6 +17,7 @@ use crate::http::tests::state;
 async fn asked_within(time: Duration, app: FakeGitHubApp) -> usize {
     let app = Arc::new(app);
     let state = state().with_github_app(Arc::clone(&app), MemoryInstallations::default());
+    // ast-grep-ignore: test-limit-counts-a-halt (it is to run out, on its callers' paused clock)
     let ended = tokio::time::timeout(time, run(state)).await;
     assert!(ended.is_err(), "the loop ended by itself, which stops the control plane");
     app.times_asked_for_events()

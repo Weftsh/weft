@@ -18,6 +18,7 @@ use tokio::net::{TcpSocket, TcpStream};
 use tower::ServiceExt;
 use weft_adapter_fakes::TestCa;
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
 use crate::{Certificates, Forwarder, RouterState, router};
 
@@ -220,9 +221,8 @@ async fn never_passes_on_a_connection_passed_to_it() {
     let port = https(&dir, &authority, on).await;
     let header =
         super::proxy_v2::header("198.51.100.7:50000".parse().unwrap(), "203.0.113.10:443".parse().unwrap());
-    let answer = tokio::time::timeout(Duration::from_secs(10), async {
-        get(from([127, 0, 0, 1], port).await, &authority, &header).await
-    });
+    let limit = Limit::of(Duration::from_secs(10));
+    let answer = limit.wait_for(async { get(from([127, 0, 0, 1], port).await, &authority, &header).await });
     let answer = answer.await.expect("the connection went round and round");
     assert_eq!(answer.as_deref(), Ok("srv_1 | / | 198.51.100.7"));
 }
@@ -271,10 +271,12 @@ async fn closes_a_connection_that_says_nothing_once_its_moment_has_passed() {
     let (stream, peer) = listener.accept().await.unwrap();
     let within = Duration::from_millis(300);
     let started = std::time::Instant::now();
-    let opened =
-        tokio::time::timeout(Duration::from_secs(5), super::open_within(&state, stream, peer, within))
-            .await
-            .expect("the router gave the connection up");
+    let opened = Limit::of(Duration::from_secs(5))
+        .wait_for(super::open_within(&state, stream, peer, within))
+        .await
+        .expect("the router gave the connection up");
     assert!(opened.is_none());
-    assert!(started.elapsed() >= within, "{:?}", started.elapsed());
+    // ast-grep-ignore: test-limit-counts-a-halt -- the router gives it `within` by the real clock.
+    let given = started.elapsed() >= within;
+    assert!(given, "{:?}", started.elapsed());
 }

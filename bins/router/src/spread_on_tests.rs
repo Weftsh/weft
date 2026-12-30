@@ -17,6 +17,7 @@ use tower::ServiceExt;
 use weft_adapter_fakes::TestCa;
 use weft_ports::Http01;
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
 use crate::crossing::tests::{HERE, THERE, key};
 use crate::names::{CHALLENGE_SENT_ON, HOP_PROTO, HOP_VISITOR};
@@ -137,7 +138,7 @@ async fn visit(state: &Arc<RouterState>, from: SocketAddr, headers: &[(&str, &st
     let mut request = request.body(Body::empty()).unwrap();
     request.extensions_mut().insert(ConnectInfo(from));
     let answered = router(Arc::clone(state)).oneshot(request);
-    let response = tokio::time::timeout(Duration::from_secs(10), answered).await.expect("answered").unwrap();
+    let response = Limit::of(Duration::from_secs(10)).wait_for(answered).await.expect("answered").unwrap();
     let status = response.status();
     let body = response.into_body().collect().await.unwrap().to_bytes();
     (status, String::from_utf8_lossy(&body).into_owned())

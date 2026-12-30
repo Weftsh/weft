@@ -5,7 +5,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::time::timeout;
 use weft_adapter_fakes::{FakeBuckets, FakeCloud, ManualClock};
 use weft_adapter_postgres::{PgStores, Shares};
 use weft_adapter_system::RandomIds;
@@ -15,6 +14,7 @@ use weft_domain::{
     ScalingMode, ServerId, Standing, TeamId, Timestamp,
 };
 use weft_ports::{CloudStore, ComputeProvider as _, OpenError, Reserved, Sealer, ServerStore as _};
+use weft_testkit::time_that_ran::Limit;
 
 use super::relay::{Relay, new_database, run};
 use super::sweep_places::stale_uploads;
@@ -123,7 +123,8 @@ impl Far {
                 tokio::time::sleep(AWAY).await;
             }
         };
-        timeout(Duration::from_secs(15), all)
+        Limit::of(Duration::from_secs(15))
+            .wait_for(all)
             .await
             .expect("a cloud waits for a place, or a place for a cloud");
     }
@@ -165,7 +166,10 @@ async fn no_connection_is_out_while_every_cloud_is_asked_and_none_has_answered()
     let far = Far::of("silent", false, 0).await;
     let pass = far.passes();
     far.waited_on_by(TEAMS).await;
-    timeout(Duration::from_secs(15), far.relay.all_given_back(0)).await.expect("a look keeps its connection");
+    Limit::of(Duration::from_secs(15))
+        .wait_for(far.relay.all_given_back(0))
+        .await
+        .expect("a look keeps its connection");
     assert!(!pass.is_finished());
     pass.abort();
 }
@@ -178,7 +182,7 @@ async fn a_destroy_that_no_cloud_answers_keeps_its_teams_lock_and_none_of_the_lo
     let pass = far.passes();
     let locks = usize::try_from(Shares::of(10).unwrap().locks()).unwrap();
     far.waited_on_by(locks).await;
-    let swept = timeout(Duration::from_secs(15), sweep(&far.state)).await;
+    let swept = Limit::of(Duration::from_secs(15)).wait_for(sweep(&far.state)).await;
     assert_eq!(swept.expect("a look keeps a place"), 2 * TEAMS);
     let places = &far.state.database.loop_places;
     while places.free() < places.most() {
@@ -232,7 +236,7 @@ async fn a_look_that_fails_or_panics_gives_its_place_back_and_the_others_go_on()
             tokio::time::sleep(AWAY).await;
         }
     };
-    timeout(Duration::from_secs(15), all_back).await.expect("a place is not given back");
+    Limit::of(Duration::from_secs(15)).wait_for(all_back).await.expect("a place is not given back");
 }
 
 /// `specs/tla/Autoscaler.tla`: a server is made only after a reservation under its account's limit, a compare-and-set in

@@ -2,7 +2,7 @@
 //! `specs/tla/HeldClaim.tla` where something changes after the look, and to `specs/tla/Deploys.tla` where a build's
 //! own server is gone.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::Router;
 use axum::http::{Method, StatusCode, header};
@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use weft_application::ServerKeys;
 use weft_domain::{CustomDomain, Project, RevisionId, RevisionStatus, ServerId, TeamId};
 use weft_ports::DomainStore as _;
+use weft_testkit::time_that_ran::Limit;
 
 use super::super::session_tests::send;
 use super::deliveries::{GATE, OPEN, looking};
@@ -109,20 +110,20 @@ async fn a_change_after_a_claim_looked_and_before_it_waits_wakes_it() {
             state.changes.announce(Some(&team("octocat"))).await;
             run(&database, OPEN).await;
         };
-        let began = Instant::now();
+        let limit = Limit::of(Duration::from_secs(10));
         let ((status, answer), ()) = tokio::join!(agent.asks(Some((20, &etag))), changes);
         assert_eq!(status, StatusCode::OK, "{change}: {answer}");
         let told = if change == "a deploy" { answer["job"].is_object() } else { answer["changed"] == true };
         assert!(told, "{change}: {answer}");
-        assert!(began.elapsed() < Duration::from_secs(10), "{change}: only as its hold ran out");
+        assert!(!limit.is_over(), "{change}: only as its hold ran out");
     }
 }
 
 /// The statements that `relay` passed on until one of them was a look, and that one.
 async fn until_a_look(relay: &Relay) -> Vec<String> {
-    let (mut ran, began) = (Vec::new(), Instant::now());
+    let (mut ran, limit) = (Vec::new(), Limit::of(Duration::from_secs(10)));
     while !ran.iter().any(|words: &String| LOOK.iter().all(|part| words.contains(part))) {
-        assert!(began.elapsed() < Duration::from_secs(10), "no look: {ran:?}");
+        assert!(!limit.is_over(), "no look: {ran:?}");
         tokio::time::sleep(Duration::from_millis(5)).await;
         ran.extend(relay.take().trips.into_iter().filter_map(|trip| match trip {
             Trip::Ran(words) => Some(words),

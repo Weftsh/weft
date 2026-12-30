@@ -5,6 +5,8 @@ mod affected;
 mod agent_reading;
 mod app_sdk;
 mod architecture;
+#[cfg(test)]
+mod asks_bash;
 mod astro_css;
 mod background;
 #[cfg(test)]

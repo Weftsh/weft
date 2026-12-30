@@ -7,6 +7,7 @@ use weft_application::bucket_clearing::MOST_DEPLOYMENTS;
 use weft_domain::{BucketPlace, ObjectKey, Removed, Revision, RevisionId, RevisionStatus, Timestamp};
 use weft_ports::{BucketPasses, DeploymentStore, ObjectStore, ProjectStore};
 use weft_testkit::deployment_store::revision;
+use weft_testkit::time_that_ran::Limit;
 use weft_testkit::traced::traced_through;
 
 use super::*;
@@ -129,7 +130,7 @@ async fn a_silent_bucket_holds_up_no_other_teams_and_is_tried_again() {
     holds(&ours, &["images/prj_g/rev_g.tar.gz"]).await;
     silent.never_answers_a_delete();
     let pass = look_within(&state, Duration::from_millis(200));
-    tokio::time::timeout(Duration::from_secs(10), pass).await.expect("the pass waits on the silent bucket");
+    Limit::of(Duration::from_secs(10)).wait_for(pass).await.expect("the pass waits on the silent bucket");
     assert_eq!((held(&silent).await.len(), held(&ours).await.len()), (1, 0));
     assert_eq!(waiting(&state, "prj_a").await, 300, "none is done with");
 }

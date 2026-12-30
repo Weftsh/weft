@@ -4,12 +4,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::time::timeout;
 use weft_adapter_fakes::{FakeBuckets, ManualClock, MemoryStore};
 use weft_adapter_postgres::Shares;
 use weft_domain::{BucketPlace, ObjectKey, ProjectId, Removed, Revision, RevisionStatus, Timestamp};
 use weft_ports::{BucketPasses as _, DeploymentStore as _, ObjectStore as _, ProjectStore as _};
-use weft_testkit::{deployment_store::revision, project_store::project};
+use weft_testkit::{deployment_store::revision, project_store::project, time_that_ran::Limit};
 
 use super::relay::{Relay, new_database};
 use super::sweep_places::stale_uploads;
@@ -110,7 +109,8 @@ async fn no_connection_is_out_while_every_bucket_is_asked_and_none_has_answered(
         }
         relay.all_given_back(0).await;
     };
-    timeout(Duration::from_secs(15), every_bucket)
+    Limit::of(Duration::from_secs(15))
+        .wait_for(every_bucket)
         .await
         .expect("a bucket waits for a place, or a place for a bucket");
     assert!(!looking.is_finished());

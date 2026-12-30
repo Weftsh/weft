@@ -366,7 +366,9 @@ async fn of_two_servers_that_saw_one_job_due_one_is_handed_it_and_the_other_hold
     let began = std::time::Instant::now();
     let (first, second) = tokio::join!(plane.claims("srv_1", Some(2)), second);
     assert_eq!([first, second].concat(), [(job.to_string(), 1)], "one delivery between them");
-    assert!(began.elapsed() >= Duration::from_secs(2), "the other was held");
+    // ast-grep-ignore: test-limit-counts-a-halt (a real time: how long it is held)
+    let two_seconds = began.elapsed() >= Duration::from_secs(2);
+    assert!(two_seconds, "the other was held");
 }
 
 #[tokio::test]

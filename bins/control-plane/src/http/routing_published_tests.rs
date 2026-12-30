@@ -10,6 +10,7 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use weft_adapter_fakes::{MemoryChangeFeed, MemoryDns};
 use weft_domain::{AccessPolicy, ProjectId, ServerId, TeamId};
+use weft_testkit::time_that_ran::Limit;
 
 use super::super::router;
 use super::super::tests::{AGENT_TOKEN, State, authed, call, state};
@@ -160,12 +161,13 @@ async fn a_pass_answers_the_teams_held_claims_on_every_control_plane_and_no_othe
         }
     }
     publish_once(&one, &MemoryDns::default(), false).await.unwrap();
-    let answered = tokio::time::timeout(Duration::from_secs(5), claims.join_all()).await;
+    let answered = Limit::of(Duration::from_secs(5)).wait_for(claims.join_all()).await;
     assert_eq!(
         answered.expect("answered by the pass, not as the hold runs out"),
         vec![json!({"changed": true}); 2]
     );
     for hold in theirs {
+        // ast-grep-ignore: test-limit-counts-a-halt (a real time, in which none may be woken)
         let again = tokio::time::timeout(Duration::from_millis(50), hold.again(None)).await;
         assert!(again.is_err(), "another team's claim was woken");
     }

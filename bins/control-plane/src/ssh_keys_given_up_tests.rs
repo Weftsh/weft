@@ -6,6 +6,7 @@ use weft_domain::{AgentReport, ConnectionKey, ServerConnection, SshTarget, TeamI
 use weft_ports::{
     ActivityStore, InstallKeyStore, KEY_EDIT_COMMAND, Ran, Remote, RemoteError, RemoteShell, SshKeys,
 };
+use weft_testkit::time_that_ran::Limit;
 
 use super::*;
 use crate::http::tests::state;
@@ -89,7 +90,7 @@ async fn servers_that_do_not_answer_hold_up_no_other_teams() {
         installed(&state, &servers, &format!("srv_a{n}"), &format!("203.0.113.{n}"), &acme).await;
     }
     installed(&state, &servers, "srv_b", "198.51.100.1", &globex).await;
-    let gave_up = tokio::time::timeout(Duration::from_secs(10), turn(&state, &running())).await;
+    let gave_up = Limit::of(Duration::from_secs(10)).wait_for(turn(&state, &running())).await;
     assert_eq!(gave_up.expect("the turn waits on a silent server"), EACH_TEAM + 2);
     assert!(servers.authorized("198.51.100.1", "root").is_empty());
     for n in 0..=EACH_TEAM {
@@ -304,7 +305,7 @@ async fn a_server_that_waits_for_a_place_as_the_control_plane_is_stopped_keeps_i
     let (asks, stopping) = tokio::sync::watch::channel(false);
     let giving = waiting(&state, Duration::ZERO, stopping).await;
     asks.send_replace(true);
-    let gave_up = tokio::time::timeout(Duration::from_secs(5), giving).await;
+    let gave_up = Limit::of(Duration::from_secs(5)).wait_for(giving).await;
     assert!(!gave_up.expect("it waits for a place still").unwrap());
     assert!(held(&state, "srv_1", &acme).await && servers.ran().is_empty());
 }

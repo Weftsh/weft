@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
+use weft_testkit::time_that_ran::Limit;
 use weft_testkit::{TempDir, copy_program, write_program};
 
 /// An agent that answers every hello, and everything else as done.
@@ -76,10 +77,9 @@ fn lines(child: &mut Child) -> mpsc::Receiver<String> {
 }
 
 fn wait_for(lines: &mpsc::Receiver<String>, words: &str) -> String {
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let limit = Limit::of(Duration::from_secs(60));
     loop {
-        let left = deadline.saturating_duration_since(Instant::now());
-        match lines.recv_timeout(left) {
+        match limit.recv(lines) {
             Ok(line) if line.contains(words) => return line,
             Ok(_) => {}
             Err(error) => panic!("the router never said {words:?}: {error}"),
@@ -217,12 +217,12 @@ fn moves_to_the_next_release_with_nobody_refused_and_stays_on_one_that_cannot_se
     wait_for(&said, "INFO weft router serves over HTTP ");
     let pid = handed_to(&wait_for(&said, "INFO weft router handed over"));
     stops.0.push(pid);
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let limit = Limit::of(Duration::from_secs(30));
     let status = loop {
         if let Some(status) = first.try_wait().unwrap() {
             break status;
         }
-        assert!(Instant::now() < deadline, "the old router did not go once it had handed over");
+        assert!(!limit.is_over(), "the old router did not go once it had handed over");
         std::thread::sleep(Duration::from_millis(50));
     };
     assert!(status.success(), "the old router went with {status}");
@@ -272,14 +272,10 @@ fn moves_as_soon_as_an_agent_restarting_beside_it_answers_again() {
     switch(&releases, "1.5.0");
     std::thread::sleep(Duration::from_secs(25));
     agent(&data);
-    let back = Instant::now();
+    let back = Limit::of(Duration::from_secs(10));
     let pid = handed_to(&wait_for(&said, "INFO weft router handed over"));
     stops.0.push(pid);
-    let waited = back.elapsed();
-    assert!(
-        waited < Duration::from_secs(10),
-        "the router handed over {waited:?} after the agent answered again"
-    );
+    assert!(!back.is_over(), "the router handed over {:?} after the agent answered again", back.ran());
     let (answered, failed) = load.end();
     assert!(failed.is_empty(), "{} of {} requests were not answered", failed.len(), answered + failed.len());
     assert_eq!(exe(pid), releases.join("1.5.0").join("weft-router").canonicalize().unwrap());

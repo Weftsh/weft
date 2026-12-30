@@ -300,7 +300,9 @@ async fn count(database: &str, size: usize, late: Duration, call: &str, (method,
     ask(&at_once).await;
     let began = Instant::now();
     let (answer, mut made) = ask(&body).await;
-    assert!(!held || began.elapsed() >= Duration::from_secs(1), "{call} was not held");
+    // ast-grep-ignore: test-limit-counts-a-halt (a real time: how long it is held)
+    let a_second = began.elapsed() >= Duration::from_secs(1);
+    assert!(!held || a_second, "{call} was not held");
     did_its_work(call, path, held, size, &answer);
     made.trips.retain(|trip| !matches!(trip, Trip::Prepared(_)));
     made

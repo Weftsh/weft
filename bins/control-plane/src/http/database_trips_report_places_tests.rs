@@ -13,10 +13,10 @@ use hyper::body::Frame;
 use serde_json::json;
 use tokio::sync::Notify;
 use tokio::task::JoinSet;
-use tokio::time::timeout;
 use tower::ServiceExt as _;
 use weft_adapter_postgres::Shares;
 use weft_contracts::AGENT_ROUTES;
+use weft_testkit::time_that_ran::Limit;
 
 use super::super::session_tests::send;
 use super::agents::{CLAIM, NOT_REPEATED, Route, SERVER, body};
@@ -71,7 +71,9 @@ async fn reports_of(
 }
 
 async fn all_taken(reports: JoinSet<(&'static str, StatusCode, String)>) {
-    for (path, status, answer) in timeout(SOON, reports.join_all()).await.expect("a call was not answered") {
+    for (path, status, answer) in
+        Limit::of(SOON).wait_for(reports.join_all()).await.expect("a call was not answered")
+    {
         assert_eq!(status, StatusCode::OK, "{path}: {answer}");
     }
 }
@@ -93,7 +95,7 @@ async fn a_page_is_answered_while_reports_have_all_of_the_share() {
     let app = router(state.clone());
     for path in ["/v1/servers", "/v1/projects"] {
         let page = async { send(&app, Method::GET, path, &[(header::COOKIE, &jar)], None).await };
-        assert_eq!(timeout(SOON, page).await.expect(path).status, StatusCode::OK, "{path}");
+        assert_eq!(Limit::of(SOON).wait_for(page).await.expect(path).status, StatusCode::OK, "{path}");
     }
     assert_eq!(rows(&database, &waiting).await, [[share.to_string()]], "they went on: nothing was shown");
     assert_eq!(state.database.claim_places.free.available_permits(), 0);
@@ -146,7 +148,7 @@ async fn a_server_whose_body_never_arrives_keeps_no_other_servers_call_waiting()
             .body(Body::new(NeverSent(Arc::clone(&asked))))
             .unwrap();
         let others = async {
-            timeout(SOON, asked.notified()).await.expect("its body is waited for");
+            Limit::of(SOON).wait_for(asked.notified()).await.expect("its body is waited for");
             all_answered(claims_of(&state, 1..2)).await;
             all_taken(reports_of(&state, 1).await).await;
         };

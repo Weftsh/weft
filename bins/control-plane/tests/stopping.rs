@@ -6,7 +6,9 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use weft_testkit::time_that_ran::Limit;
 
 const TOKEN: &str = "the-operator-token-of-this-test-and-no-other";
 
@@ -23,12 +25,12 @@ impl Drop for Running {
 impl Running {
     /// Waits up to 30 s for the process to leave.
     fn left(&mut self) -> ExitStatus {
-        let until = Instant::now() + Duration::from_secs(30);
+        let limit = Limit::of(Duration::from_secs(30));
         loop {
             if let Some(status) = self.0.try_wait().unwrap() {
                 return status;
             }
-            assert!(Instant::now() < until, "the control plane was still running 30 s after it was stopped");
+            assert!(!limit.is_over(), "the control plane was still running 30 s after it was stopped");
             std::thread::sleep(Duration::from_millis(20));
         }
     }
@@ -64,7 +66,7 @@ fn started() -> (Running, Receiver<String>, String) {
 /// What follows `start` on the first line that begins with it, within 30 s.
 fn said(lines: &Receiver<String>, start: &str) -> String {
     loop {
-        match lines.recv_timeout(Duration::from_secs(30)) {
+        match Limit::of(Duration::from_secs(30)).recv(lines) {
             Ok(line) => {
                 if let Some(rest) = line.strip_prefix(start) {
                     return rest.to_owned();
