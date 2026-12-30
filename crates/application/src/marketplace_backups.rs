@@ -48,7 +48,7 @@ impl fmt::Debug for WorkToRun {
 
 /// A service's bucket, and the key that opens it now, its secret sealed to `context`.
 pub(super) struct SealedBucket {
-    place: BucketPlace,
+    pub(super) place: BucketPlace,
     access_key: String,
     sealed_secret: Vec<u8>,
     context: String,
@@ -120,7 +120,7 @@ where
         Ok(backups)
     }
 
-    async fn begin(
+    pub(super) async fn begin(
         &self,
         team: &TeamId,
         name: &MarketplaceName,

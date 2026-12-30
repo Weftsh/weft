@@ -184,12 +184,27 @@ pub struct RestoreMarketplaceService {
     pub backup: String,
 }
 
+/// The backup made of a service before it is deleted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct MarketplaceLastBackup {
+    /// None in a dry run, which begins none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// The bucket it goes to, at `object` below the service's prefix.
+    pub bucket: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub object: Option<String>,
+}
+
 /// What `marketplace.delete` did, or in a dry run would do.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct MarketplaceServiceDeleted {
     pub service: String,
-    /// Whether there was one to delete.
+    /// Whether it is deleted, or in a dry run would be. Not while its last backup is under way, nor where there is none.
     pub deleted: bool,
+    /// The backup that is made first: the service is deleted once that is complete, and stays as it is if it fails.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_backup: Option<MarketplaceLastBackup>,
     /// What is lost with it, where `without_backup` was said and something is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loses: Option<String>,

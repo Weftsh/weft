@@ -10,12 +10,13 @@ use axum::{Extension, Json, Router};
 use serde::Serialize;
 use weft_adapter_postgres::MarketplaceList;
 use weft_application::marketplace::{
-    BackupBucket, CatalogItem, GivenBucket, MarketplaceError, Rewired, ShownService,
+    BackupBucket, CatalogItem, Deleted, GivenBucket, HowToDelete, LastBackup, MarketplaceError, Rewired,
+    ShownService,
 };
 use weft_contracts::{
     DeleteMarketplaceService, ErrorCode, LinkMarketplaceService, MarketplaceBackupConfigBody,
-    MarketplaceBackupView, MarketplaceCatalogItem, MarketplaceLetGo, MarketplaceRewired,
-    MarketplaceServiceDeleted, MarketplaceServiceView, ProvisionMarketplaceService,
+    MarketplaceBackupView, MarketplaceCatalogItem, MarketplaceLastBackup, MarketplaceLetGo,
+    MarketplaceRewired, MarketplaceServiceDeleted, MarketplaceServiceView, ProvisionMarketplaceService,
     RestoreMarketplaceService, UnlinkMarketplaceService,
 };
 use weft_domain::marketplace::{BackupRecord, BackupState};
@@ -25,7 +26,7 @@ use weft_ports::Clock;
 use super::Team;
 use super::env::{Again, redeploy};
 use super::failure::Failure;
-use crate::analytics::{DryRun, removal};
+use crate::analytics::{DryRun, OnlyBegan, removal};
 use crate::state::{AppState, Stores};
 
 /// The eleven operations' routes, merged into the API's under its token and idempotency checks.
@@ -147,28 +148,57 @@ async fn remove<S: Stores>(
     query: Result<Query<DeleteMarketplaceService>, QueryRejection>,
 ) -> Result<Response, Failure> {
     let Query(query) = query?;
-    let gone = state.marketplace().delete(&team, &service, query.without_backup, query.dry_run).await?;
+    let DeleteMarketplaceService { without_backup, dry_run, no_redeploy } = query;
+    let how = HowToDelete { without_backup, no_redeploy, dry_run };
+    let gone = state.marketplace().delete(&team, &service, how).await?;
     let there = gone.is_some();
-    let (projects, loses) = gone.map(|gone| (gone.projects, gone.loses)).unwrap_or_default();
+    let Deleted { projects, loses, first } = gone.unwrap_or_default();
+    let waits = first.is_some() && !dry_run;
     let mut answer = MarketplaceServiceDeleted {
         service,
-        deleted: there,
+        deleted: there && !waits,
+        last_backup: first.as_ref().map(last_backup),
         loses: loses.map(|lost| lost.to_string()),
         projects: Vec::new(),
-        dry_run: query.dry_run,
+        dry_run,
         redeploys: Vec::new(),
         kept: Vec::new(),
     };
     for (project, changed) in projects {
-        if !query.no_redeploy {
-            let again = redeploy(&state, &team, &project, &changed, query.dry_run).await;
+        if !no_redeploy {
+            let again = redeploy(&state, &team, &project, &changed, dry_run).await;
             answer.redeploys.extend(again.redeploys);
             answer.kept.extend(again.kept.into_iter().map(|why| format!("{}: {why}", project.name)));
         }
         let environments = changed.iter().map(ToString::to_string).collect();
         answer.projects.push(MarketplaceLetGo { project: project.name.to_string(), environments });
     }
-    Ok(if query.dry_run { answered(true, answer) } else { removal(there, answer) })
+    Ok(match first {
+        _ if dry_run => answered(true, answer),
+        None => removal(there, answer),
+        Some(LastBackup::Begun(_)) => {
+            (StatusCode::ACCEPTED, Extension(OnlyBegan(BEGAN_LAST)), Json(answer)).into_response()
+        }
+        // This request began nothing.
+        Some(_) => (StatusCode::ACCEPTED, Extension(OnlyBegan(AWAITS_LAST)), Json(answer)).into_response(),
+    })
+}
+
+/// What the activity log says of a delete that waits for a last backup. The dashboard's `activity-words.ts` reads them.
+const BEGAN_LAST: &str = "began its last backup, not deleted yet";
+const AWAITS_LAST: &str = "its last backup is under way, not deleted yet";
+
+fn last_backup(first: &LastBackup) -> MarketplaceLastBackup {
+    match first {
+        LastBackup::Would(place) => {
+            MarketplaceLastBackup { id: None, bucket: place.bucket.clone(), object: None }
+        }
+        LastBackup::Begun(record) | LastBackup::UnderWay(record) => MarketplaceLastBackup {
+            id: Some(record.id.to_string()),
+            bucket: record.place.bucket.clone(),
+            object: Some(record.object_key.clone()),
+        },
+    }
 }
 
 async fn link<S: Stores>(

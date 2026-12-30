@@ -7,7 +7,7 @@ use weft_domain::{EnvTarget, Project};
 use weft_ports::{EnvStore, MarketplaceStore, OpenError, Sealer, StoredEnv};
 use weft_testkit::block_on;
 
-use super::{Marketplace, World, team};
+use super::{AT_ONCE, Marketplace, WOULD, World, team};
 use crate::EnvVars;
 
 impl World {
@@ -132,10 +132,10 @@ fn an_unlink_and_a_delete_leave_a_value_set_by_hand_since() {
     assert_eq!(world.urls(), managed);
 
     block_on(m.link(&team(), "shop-db", "shop", Some("preview"), false)).unwrap();
-    let gone = block_on(m.delete(&team(), "shop-db", true, false)).unwrap().unwrap();
+    let gone = block_on(m.delete(&team(), "shop-db", AT_ONCE)).unwrap().unwrap();
     assert_eq!(gone.projects, [(world.shop(), BTreeSet::from([Preview]))]);
     assert_eq!(world.urls(), managed);
-    assert_eq!(block_on(m.delete(&team(), "shop-db", true, false)).unwrap(), None, "it is gone");
+    assert_eq!(block_on(m.delete(&team(), "shop-db", AT_ONCE)).unwrap(), None, "it is gone");
 }
 
 #[test]
@@ -153,10 +153,10 @@ fn a_dry_run_says_what_would_change_and_changes_nothing() {
     assert_eq!(again.changed, BTreeSet::new(), "linked already");
     let would = block_on(m.unlink(&team(), "shop-db", "shop", Some("preview"), true)).unwrap();
     assert_eq!((would.changed, would.service.projects.len()), (BTreeSet::from([Preview]), 1));
-    let would = block_on(m.delete(&team(), "shop-db", true, true)).unwrap().unwrap();
+    let would = block_on(m.delete(&team(), "shop-db", WOULD)).unwrap().unwrap();
     assert_eq!(would.projects, [(world.shop(), both)]);
     assert_eq!(world.urls().len(), 2);
-    assert_eq!(block_on(m.delete(&team(), "nobody", true, true)).unwrap(), None);
+    assert_eq!(block_on(m.delete(&team(), "nobody", WOULD)).unwrap(), None);
 }
 
 /// Under a secret key nobody holds any more, for one.
@@ -191,7 +191,7 @@ fn unlinks_and_deletes_a_service_whose_password_does_not_open() {
     };
     let unlinked = block_on(m.unlink(&team(), "shop-db", "shop", Some("preview"), false)).unwrap();
     assert_eq!(unlinked.changed, BTreeSet::from([Preview]));
-    let gone = block_on(m.delete(&team(), "shop-db", true, false)).unwrap().unwrap();
+    let gone = block_on(m.delete(&team(), "shop-db", AT_ONCE)).unwrap().unwrap();
     assert_eq!(gone.projects, [(world.shop(), BTreeSet::from([Production]))]);
     let left: Vec<StoredEnv> = block_on(world.env.list(&world.shop().id)).unwrap();
     assert_eq!(left, []);

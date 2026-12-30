@@ -91,7 +91,7 @@ pub(crate) const DELETE: Operation = Operation {
     mcp_tool: "delete_marketplace_service",
     title: "Delete a marketplace service",
     effect: Effect::OVERWRITES,
-    summary: "Delete a marketplace service, but not its backups, which another service of its template can be restored from",
+    summary: "Delete a marketplace service once one last backup of it is complete, and not at all if that fails; what apps write while it is made may not be in it. Its backups stay, and another service of its template can be restored from them",
     inputs: &[
         SERVICE,
         Input {

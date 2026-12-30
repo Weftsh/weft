@@ -65,17 +65,17 @@ async fn a_backup_in_hand() -> (State, Router, String) {
 }
 
 /// What the server with `key` is told is in hand on `service`.
-async fn in_hand(app: &Router, key: &str, service: &str) -> Option<Value> {
+pub(super) async fn in_hand(app: &Router, key: &str, service: &str) -> Option<Value> {
     let told = asked(app, key).await;
     let one = told["services"].as_array().unwrap().iter().find(|one| one["id"] == service).unwrap().clone();
     one.get("work").cloned()
 }
 
-fn said(service: &str, work: &Value, end: &Value) -> Value {
+pub(super) fn said(service: &str, work: &Value, end: &Value) -> Value {
     json!([{"id": service, "state": {"is": "running", "port": 20001}, "ended": {"id": work, "end": end}}])
 }
 
-fn backed_up() -> Value {
+pub(super) fn backed_up() -> Value {
     json!({"how": "backed_up", "bytes": 42, "sha256": SHA})
 }
 
