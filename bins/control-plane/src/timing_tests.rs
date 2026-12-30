@@ -26,7 +26,7 @@ async fn a_slow_call_and_a_quick_one_beside_it_each_count_their_own() {
         turn.wait().await;
     };
     let both = async { tokio::join!(counted(call([2.0, 3.0])), counted(call([0.001, 0.002]))) };
-    let (((), slow), ((), quick)) = both.with_subscriber(counts()).await;
+    let (((), slow), ((), quick)) = weft_testkit::heard_through(counts(), both).await;
     assert_eq!((slow.statements, slow.time), (2, Duration::from_secs(5)));
     assert_eq!((quick.statements, quick.time), (2, Duration::from_millis(3)));
 }
@@ -46,7 +46,7 @@ async fn what_a_call_leaves_running_is_neither_counted_nor_waited_for() {
             .with_current_subscriber(),
         );
     };
-    let ((), waited) = counted(call).with_subscriber(counts()).await;
+    let ((), waited) = weft_testkit::heard_through(counts(), counted(call)).await;
     assert_eq!((waited.statements, waited.time), (1, Duration::from_millis(1)));
     // It had not even begun when the call had its answer.
     go.send(()).unwrap();

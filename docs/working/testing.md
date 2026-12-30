@@ -50,6 +50,10 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
   clock 0.7 seconds later from one of its looks at it on (`xtask/src/shake_clock.rs`), for 30 seconds at most in all, on
   Linux. One that fails each time so, and never without, is red: hold its clock (below), or give the code a
   function that says whether to go on, as `made_while` in `crates/os/src/pasta.rs` has.
+- **It holds when another of its threads is held up**: `cargo xtask shake` then runs each once with the first `rename` and the
+  first `accept4` of every thread held up for 0.7 seconds by `strace` (`xtask/src/shake_held_up.rs`), for 60 seconds at most
+  in all, on Linux. Red: it counts on a thread to be done by some time. Wait for the thing itself (a channel, a join, a line),
+  let the stand-in answer inside the wait, or hold the clock; never a wider limit.
 - **Read its last lines**: a test that needs root or builds images is left out, and `none failed` is not about it. They name
   the ones you added or edited, and say how to run them.
 - **So does a test that makes a container**: `cargo xtask shake --containers` runs those of `weft-adapter-runc` you added or
@@ -72,8 +76,9 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
   - a measured time, only inside `assert!` and under the names `elapsed`, `took` and `waited`.
 
   A limit that has a name, or is given to the code under test, it cannot see: `cargo xtask shake` does, where it is 0.7
-  seconds or less and is reached at one of the first looks at the clock. It does not see a longer one, nor a test that counts
-  on a program or a thread of its own to be done by then.
+  seconds or less and is reached at one of the first looks at the clock. It does not see a longer one. A test
+  that counts on a thread of its own to be done by then it sees where that thread renames a file or takes a connection. One
+  that counts on a program so it does not see.
   In a script that asks `date` (not `SECONDS`, which nothing in `PATH` moves), a `date` and a `sleep` put first in its `PATH`
   (`tools/lib/try-release_test.sh`).
 - **A limit that only means "this never comes" counts the time that ran**: a machine can stand still for a minute while its
