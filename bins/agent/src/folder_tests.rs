@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use weft_application::{BuildRequest, BuildTools, run_build};
-use weft_testkit::TempDir;
+use weft_testkit::own_authority::OwnAuthority;
+use weft_testkit::{TempDir, traced};
 
 use super::*;
 
@@ -90,6 +91,60 @@ fn fetches_a_folder_from_the_bucket_by_its_url_alone_and_unpacks_it_in_place_of_
     assert!(head.starts_with("get /uploads/upl_1?x-amz-signature=abc "), "{head}");
     assert!(!head.contains("authorization"), "the agent's token never goes to the bucket: {head}");
     assert!(!dir.path().join(".checkout.upload.tar.gz").exists(), "the archive is not kept once unpacked");
+}
+
+/// #2226: such an agent came online, and then failed at the bucket.
+#[test]
+fn fetches_a_folder_from_a_bucket_behind_a_certificate_that_only_the_named_authority_holds() {
+    let dir = TempDir::new("folder-own-authority");
+    let archive = packed(&[("index.html", "hello")]);
+    let bucket = OwnAuthority::before(&serve_once(200, archive.clone()).0);
+    let described =
+        FolderArchive { url: format!("{}/upl_1?X-Amz-Signature=abc", bucket.url), ..described(&archive) };
+    let mut client = client("http://127.0.0.1:9", dir.path());
+    client.trusts_too(Some(bucket.file()));
+    let into = dir.path().join("checkout");
+    assert_eq!(fetch(&client, &described, None, &into).0, Ok(String::new()));
+    assert_eq!(read(into.join("index.html")), "hello");
+    assert_eq!(bucket.reached(), ["GET /upl_1?X-Amz-Signature=abc"]);
+}
+
+#[test]
+fn a_bucket_whose_certificate_nobody_named_holds_sees_no_request_and_its_signed_url_is_not_told() {
+    let dir = TempDir::new("folder-refused");
+    let (bucket, another) =
+        (OwnAuthority::start(|_| (200, "a folder")), OwnAuthority::start(|_| (200, "{}")));
+    let missing = dir.path().join("missing.pem");
+    let elsewhere = bucket.url.replace("127.0.0.1", "localhost");
+    for (url, file, says) in [
+        (&bucket.url, None, String::new()),
+        (&bucket.url, Some(another.file()), another.file().display().to_string()),
+        (&bucket.url, Some(missing.clone()), missing.display().to_string()),
+        (&elsewhere, Some(bucket.file()), "not valid for name".to_owned()),
+    ] {
+        let url = format!("{url}/upl_1?X-Amz-Signature=abc");
+        let described = FolderArchive { url, bytes: 10, sha256: "0".repeat(64) };
+        let mut client = client("http://127.0.0.1:9", dir.path());
+        client.trusts_too(file);
+        let ((fetched, said), events) =
+            traced(|| fetch(&client, &described, None, &dir.path().join("checkout")));
+        let Err(SourceError::Failed(why)) = fetched else { panic!("{fetched:?}") };
+        assert!(why.contains("UnknownIssuer") && why.contains(&says), "{why}");
+        let told = format!("{why} {said:?} {events:?}");
+        assert!(!told.contains("X-Amz-Signature") && !told.contains("upl_1"), "{told}");
+    }
+    assert_eq!(bucket.reached(), [""; 0]);
+}
+
+#[test]
+fn a_missing_file_of_authorities_stops_no_fetch_that_does_not_need_it() {
+    let dir = TempDir::new("folder-unneeded");
+    let archive = packed(&[("index.html", "home")]);
+    let (url, _) = serve_once(200, archive.clone());
+    let described = FolderArchive { url: format!("{url}/upl_1"), ..described(&archive) };
+    let mut client = client("http://127.0.0.1:9", dir.path());
+    client.trusts_too(Some(dir.path().join("missing.pem")));
+    assert_eq!(fetch(&client, &described, None, &dir.path().join("checkout")).0, Ok(String::new()));
 }
 
 #[test]

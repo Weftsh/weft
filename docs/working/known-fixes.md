@@ -654,7 +654,8 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
 - `invalid peer certificate: UnknownIssuer` from the CLI or the agent behind a local Caddy with `local_certs`, or a
   proxy that shows its own certificate: neither reads the system's store. The agent goes by `SSL_CERT_FILE` too (a PEM
   file with that authority; decision 2001), and where that does not hold the certificate either, its error says why each
-  refused and names the file. One from before, and the CLI, trust Mozilla's roots alone: give the test's Caddyfile one
+  refused and names the file. Its calls to the team's bucket do so since 30 December 2026 (`could not reach the team's
+  bucket: io: invalid peer certificate: UnknownIssuer` from an older one). One from before, and the CLI, trust Mozilla's roots alone: give the test's Caddyfile one
   more block, `http://127.0.0.1:<port>`, with the same lines as the site being tried, and point the CLI there with
   `WEFT_API_URL` and the agent with `WEFT_CONTROL_PLANE`. The CLI does not read the second: it would go to its default,
   `http://127.0.0.1:4700`, past Caddy, and seem to work.

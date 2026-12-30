@@ -5,7 +5,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use ureq::config::ConfigBuilder;
+use ureq::typestate::AgentScope;
 use weft_ports::{StoreError, StoreOperation};
+use weft_reach::Trust;
 
 use crate::unavailable;
 
@@ -32,6 +35,28 @@ pub(crate) const MOST_PAGES: usize = 100;
 /// How long a call that moves `bytes`, held in memory, may take from its start to the end of its answer.
 pub(crate) fn time_for(bytes: u64) -> Duration {
     ANSWERS_WITHIN.saturating_add(Duration::from_secs(bytes / SLOWEST)).min(LONGEST)
+}
+
+/// The settings of a store's client, which gives up on a bucket that has not started answering within `answers_within`.
+/// Whoever makes one says `LONGEST` there.
+pub(crate) fn configured(
+    config: ConfigBuilder<AgentScope>,
+    answers_within: Duration,
+) -> ConfigBuilder<AgentScope> {
+    config
+        .http_status_as_error(false)
+        .timeout_connect(Some(Duration::from_secs(10)))
+        .timeout_recv_response(Some(answers_within))
+        // The endpoint alone: a redirect is never followed (decision 0111).
+        .max_redirects(0)
+        // Each call on a connection of its own: a bucket may close one kept for the next just as that call is written
+        // on it (#2234).
+        .max_idle_connections(0)
+}
+
+/// A client with those settings that goes by `trust`.
+pub(crate) fn client(trust: &Trust, answers_within: Duration) -> ureq::Agent {
+    trust.agent(|config| configured(config.timeout_global(Some(LONGEST)), answers_within))
 }
 
 /// How long a whole listing has, however many pages it takes.

@@ -7,7 +7,7 @@
 //! did not seal (`sealed`), and the revision is built here; one deployed from a folder, which has no commit to be built
 //! from, fails instead (`take_alone`).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError};
 use std::task::{Context, Poll, Wake, Waker};
 
@@ -16,6 +16,7 @@ use weft_contracts::{AgentBucket, AgentLogLine, AssignedJob, Work};
 use weft_domain::kept::{KeptObject, Whose};
 use weft_domain::{DeploySpec, ObjectKey, ProjectId, RevisionId};
 use weft_ports::{ObjectStore, StoreError};
+use weft_reach::Trust;
 
 use crate::archive::{self, Built, Made};
 use crate::bucket_watch::Watched;
@@ -86,15 +87,34 @@ impl<T: ObjectStore> Shelf for T {
 /// Opens the team's bucket from what the control plane handed over.
 pub(crate) type Opener = Arc<dyn Fn(&AgentBucket) -> Result<Arc<dyn Shelf>, String> + Send + Sync>;
 
-/// The team's bucket over S3: what a server uses.
-pub(crate) fn s3(bucket: &AgentBucket) -> Result<Arc<dyn Shelf>, String> {
+/// Whom calls to the team's bucket take its certificate from (decision 2226): Mozilla's authorities, and where those
+/// refuse it, the ones in `roots`, which `SSL_CERT_FILE` names. It is the bucket's alone, so that its warning is logged
+/// whether or not the control plane's was.
+pub(crate) fn trust(roots: Option<PathBuf>) -> Trust {
+    let Some(roots) = roots else { return Trust::default() };
+    let file = roots.display().to_string();
+    Trust::telling(Some(roots), move || {
+        tracing::warn!(
+            %file,
+            "calls to the team's bucket go by the authority that SSL_CERT_FILE names, as Mozilla's refuse its \
+             certificate: whoever runs that authority can read these calls and change their answers"
+        );
+    })
+}
+
+/// Opens the team's bucket over S3, by `trust`: what a server uses.
+pub(crate) fn over_s3(trust: Trust) -> Opener {
+    Arc::new(move |bucket| s3(bucket, &trust))
+}
+
+fn s3(bucket: &AgentBucket, trust: &Trust) -> Result<Arc<dyn Shelf>, String> {
     let location = S3Location {
         endpoint: bucket.endpoint.clone(),
         region: bucket.region.clone(),
         bucket: bucket.bucket.clone(),
     };
     let store = S3Store::new(&location, &bucket.access_key_id, &bucket.secret_access_key, &bucket.prefix);
-    store.map(|store| Arc::new(store) as Arc<dyn Shelf>).map_err(|e| e.to_string())
+    store.map(|store| Arc::new(store.trusting(trust)) as Arc<dyn Shelf>).map_err(|e| e.to_string())
 }
 
 /// The build of a revision, as the team's bucket keeps it; none where either id is not one.
@@ -306,3 +326,7 @@ fn block_on<F: std::future::Future>(future: F) -> F::Output {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "shelf_trust_tests.rs"]
+mod trust_tests;

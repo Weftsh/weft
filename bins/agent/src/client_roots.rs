@@ -26,9 +26,16 @@ pub(super) struct Reach {
 }
 
 impl Client {
-    /// Has every call take a certificate from the authorities in `roots` too, where Mozilla's refuse it.
+    /// Has every call take a certificate from the authorities in `roots` too, where Mozilla's refuse it, and those to the
+    /// team's bucket as well.
     pub(crate) fn trusts_too(&mut self, roots: Option<PathBuf>) {
+        self.bucket_trust = crate::shelf::trust(roots.clone());
         self.reach.roots = roots;
+    }
+
+    /// Whom calls to the team's bucket take its certificate from.
+    pub(crate) fn bucket_trust(&self) -> &weft_reach::Trust {
+        &self.bucket_trust
     }
 }
 

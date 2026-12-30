@@ -23,6 +23,7 @@ ureq.workspace = true
 url.workspace = true
 weft-domain.workspace = true
 weft-ports.workspace = true
+weft-reach.workspace = true
 
 [dev-dependencies]
 axum.workspace = true

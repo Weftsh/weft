@@ -53,8 +53,9 @@ pub struct Config {
     /// says their digests (`WEFT_GITHUB_API`): GitHub's unless told.
     pub github_releases: String,
     pub github_api: String,
-    /// The root certificates builds' downloads trust in place of Mozilla's (`SSL_CERT_FILE`), and a new release's and
-    /// the calls to the control plane (decision 2001) besides them, behind a proxy that holds its own.
+    /// The root certificates builds' downloads trust in place of Mozilla's (`SSL_CERT_FILE`), and a new release's, the
+    /// calls to the control plane and those to the team's bucket (decision 2001) besides them, behind a proxy that holds
+    /// its own.
     pub cert_file: Option<PathBuf>,
     /// The runtime service beside the agent (`WEFT_RUNTIME_SOCKET`, decision 0132), which runs its apps as root so
     /// they can be snapshotted; none where the agent's own runtime runs them all.

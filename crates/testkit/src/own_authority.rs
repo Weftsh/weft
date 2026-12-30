@@ -27,6 +27,33 @@ pub struct OwnAuthority {
 impl OwnAuthority {
     /// Answers each call with the status and the JSON that `answer` gives for its method and path (`GET /user`).
     pub fn start(answer: impl Fn(&str) -> (u16, &'static str) + Send + Sync + 'static) -> Self {
+        Self::answering(move |head, _| {
+            let (status, body) = answer(&call_of(head));
+            let length = body.len();
+            format!(
+                "HTTP/1.1 {status} Said\r\ncontent-type: application/json\r\ncontent-length: {length}\r\nconnection: close\r\n\r\n{body}"
+            )
+            .into_bytes()
+        })
+    }
+
+    /// Hands each call on to `behind` (`http://127.0.0.1:<port>`) as it came, and its answer back: what such a proxy does.
+    pub fn before(behind: &str) -> Self {
+        let behind = behind.trim_start_matches("http://").to_owned();
+        Self::answering(move |head, body| {
+            let mut to = TcpStream::connect(&behind).expect("what is behind the proxy");
+            let kept = head.lines().filter(|line| !line.to_ascii_lowercase().starts_with("connection:"));
+            let head = kept.map(|line| format!("{line}\r\n")).collect::<String>();
+            to.write_all(format!("{head}connection: close\r\n\r\n").as_bytes()).expect("the call's head");
+            to.write_all(body).expect("the call's body");
+            let mut answer = Vec::new();
+            to.read_to_end(&mut answer).expect("its answer");
+            answer
+        })
+    }
+
+    /// Answers each call with the bytes that `answer` gives for its head and its body.
+    fn answering(answer: impl Fn(&str, &[u8]) -> Vec<u8> + Send + Sync + 'static) -> Self {
         let dir = TempDir::new("own-authority");
         let config = Arc::new(certified_by_its_own(&dir.path().join("authority.pem")));
         let (reached, answer) = (Arc::new(Mutex::new(Vec::new())), Arc::new(answer));
@@ -71,31 +98,34 @@ fn certified_by_its_own(file: &Path) -> ServerConfig {
         .expect("a certificate and its key")
 }
 
+/// The method and path of the call with this head.
+fn call_of(head: &str) -> String {
+    head.lines().next().unwrap_or_default().split(' ').take(2).collect::<Vec<_>>().join(" ")
+}
+
 /// Answers one call, and closes the connection.
 fn serve(
     stream: TcpStream,
     config: Arc<ServerConfig>,
     reached: &Mutex<Vec<String>>,
-    answer: &dyn Fn(&str) -> (u16, &'static str),
+    answer: &dyn Fn(&str, &[u8]) -> Vec<u8>,
 ) {
     let tls = ServerConnection::new(config).expect("a TLS server");
     let mut stream = BufReader::new(StreamOwned::new(tls, stream));
     let head = read_head(&mut stream);
     // A client that does not trust the certificate leaves before it asks anything.
-    let Some(first) = head.lines().next() else { return };
-    let call = first.split(' ').take(2).collect::<Vec<_>>().join(" ");
+    if head.is_empty() {
+        return;
+    }
     let lower = head.to_ascii_lowercase();
     let length = lower.lines().find_map(|line| line.strip_prefix("content-length:")?.trim().parse().ok());
-    let _ = std::io::copy(&mut (&mut stream).take(length.unwrap_or(0)), &mut std::io::sink());
-    let (status, body) = answer(&call);
-    reached.lock().unwrap_or_else(PoisonError::into_inner).push(call);
+    let mut body = Vec::new();
+    let _ = (&mut stream).take(length.unwrap_or(0)).read_to_end(&mut body);
+    let answer = answer(&head, &body);
+    reached.lock().unwrap_or_else(PoisonError::into_inner).push(call_of(&head));
     let stream = stream.get_mut();
     // A client that hung up has nothing more to learn.
-    let _ = write!(
-        stream,
-        "HTTP/1.1 {status} Said\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-        body.len()
-    );
+    let _ = stream.write_all(&answer);
     stream.conn.send_close_notify();
     let _ = stream.flush();
 }

@@ -18,8 +18,11 @@ use weft_domain::ObjectKey;
 use weft_ports::{
     MOST_REFUSAL, ObjectStore, StoreError, StoreOperation, copy_at_most, read_at_most, text_at_most,
 };
+use weft_reach::Trust;
 
-use crate::limits::{ANSWERS_WITHIN, Deadline, LARGEST_PAGE, LONGEST, MOST_PAGES, Turns, endless, time_for};
+use crate::limits::{
+    ANSWERS_WITHIN, Deadline, LARGEST_PAGE, LONGEST, MOST_PAGES, Turns, client, configured, endless, time_for,
+};
 use crate::only::Only;
 
 /// Where a bucket is: its S3 endpoint (`https://s3.eu-central-1.amazonaws.com`,
@@ -52,6 +55,8 @@ pub struct S3Store {
     /// Empty, or ends with `/`.
     prefix: String,
     http: ureq::Agent,
+    /// Whether it is held to some addresses (`only_to`).
+    held: bool,
     /// `ANSWERS_WITHIN`, or less in a test.
     answers_within: Duration,
     turns: Turns,
@@ -68,7 +73,7 @@ impl fmt::Debug for S3Store {
 
 impl S3Store {
     /// A store over `location`, read and written with the access key `key` and its `secret`, keeping every object
-    /// under `prefix` (`weft/`, say; empty for the bucket's root).
+    /// under `prefix` (`weft/`, say; empty for the bucket's root). It trusts Mozilla's authorities alone.
     pub fn new(location: &S3Location, key: &str, secret: &str, prefix: &str) -> Result<Self, S3Error> {
         let endpoint =
             url::Url::parse(&location.endpoint).map_err(|e| S3Error::BadEndpoint(e.to_string()))?;
@@ -82,15 +87,25 @@ impl S3Store {
             .map_err(|e| S3Error::BadBucket(e.to_string()))?;
         let prefix = prefix.trim_matches('/');
         let prefix = if prefix.is_empty() { String::new() } else { format!("{prefix}/") };
-        let http = ureq::Agent::new_with_config(config(ANSWERS_WITHIN).build());
         Ok(Self {
             bucket,
             credentials: Credentials::new(key, secret),
             prefix,
-            http,
+            http: client(&Trust::default(), ANSWERS_WITHIN),
+            held: false,
             answers_within: ANSWERS_WITHIN,
             turns: Turns::default(),
         })
+    }
+
+    /// The same store, taking the bucket's certificate as `trust` does (decision 2226). One held by `only_to` stays as it
+    /// is: a control plane's calls to a bucket go by no authority but Mozilla's.
+    #[must_use]
+    pub fn trusting(mut self, trust: &Trust) -> Self {
+        if !self.held {
+            self.http = client(trust, self.answers_within);
+        }
+        self
     }
 
     /// The same store, connecting only to addresses `allowed` accepts, as the endpoint's name resolves at each
@@ -98,8 +113,10 @@ impl S3Store {
     /// the endpoint's place.
     #[must_use]
     pub fn only_to(mut self, allowed: fn(IpAddr) -> bool) -> Self {
-        let config = config(self.answers_within).proxy(None).build();
+        let config = ureq::Agent::config_builder().timeout_global(Some(LONGEST));
+        let config = configured(config, self.answers_within).proxy(None).build();
         self.http = ureq::Agent::with_parts(config, DefaultConnector::new(), Only { allowed });
+        self.held = true;
         self
     }
 
@@ -116,7 +133,7 @@ impl S3Store {
     #[cfg(test)]
     fn answering_within(mut self, within: Duration) -> Self {
         self.answers_within = within;
-        self.http = ureq::Agent::new_with_config(config(within).build());
+        self.http = client(&Trust::default(), within);
         self
     }
 
@@ -257,19 +274,6 @@ fn part_beside(to: &Path) -> PathBuf {
     to.with_file_name(format!(".{name}.part"))
 }
 
-fn config(answers_within: Duration) -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
-    ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .timeout_connect(Some(Duration::from_secs(10)))
-        .timeout_recv_response(Some(answers_within))
-        .timeout_global(Some(LONGEST))
-        // The endpoint alone: a redirect is never followed (decision 0111).
-        .max_redirects(0)
-        // Each call on a connection of its own: a bucket may close one kept for the next just as that call is written
-        // on it (#2234).
-        .max_idle_connections(0)
-}
-
 /// How a request that was answered went wrong.
 enum Failed {
     /// 404: no such object (or bucket, which a listing says).
@@ -391,3 +395,5 @@ mod closing_tests;
 mod stand_in;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod trust_tests;

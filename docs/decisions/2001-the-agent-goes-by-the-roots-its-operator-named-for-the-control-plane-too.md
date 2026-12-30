@@ -54,5 +54,5 @@ Naming the file gives nobody on the server a new power: it is root's to write, a
 
 ## What this leaves
 
-The team's bucket is still reached by Mozilla's authorities alone, by the agent too, and so is everything the CLI calls:
-#2226.
+The agent's calls to the team's bucket go by the same rule: decision 2226 says how, and what the proxy can then do.
+Everything the CLI calls is still reached by Mozilla's authorities alone: #2231.
