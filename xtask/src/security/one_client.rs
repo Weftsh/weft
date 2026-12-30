@@ -17,7 +17,8 @@ use crate::unnamed_files::{Module, modules};
 /// Why files may make a client of their own, and which.
 type Listed<'a> = (&'a str, &'a [&'a str]);
 
-const LISTED: &[Listed] = &[
+/// What each of these keeps of an idle connection, `idle_connections.rs` asks.
+pub(super) const LISTED: &[Listed] = &[
     (
         "it calls this server alone, over plain HTTP",
         &[
@@ -120,8 +121,29 @@ fn clients(text: &str) -> Vec<(usize, String)> {
     if !text.contains("ureq") && !ON_A_VALUE.iter().any(|function| text.contains(function)) {
         return Vec::new();
     }
-    let code = without_tests(&blank_literals(&strip_comments_preserving_newlines(text)));
-    let tokens = Tokens::of(&code);
+    let mut found: Vec<_> =
+        made(&Tokens::of(&shipped(text))).into_iter().map(|made| (made.line, made.how)).collect();
+    found.dedup();
+    found
+}
+
+/// What ships of `text`, its comments and strings blanked.
+pub(super) fn shipped(text: &str) -> String {
+    without_tests(&blank_literals(&strip_comments_preserving_newlines(text)))
+}
+
+/// A place where a client is made, or the settings of one.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Made {
+    pub(super) line: usize,
+    /// The path that makes it, from `ureq` on, or what is called on a value (`.new_agent()`).
+    pub(super) how: String,
+    /// The token after that path.
+    pub(super) next: usize,
+}
+
+/// Each place where `tokens` make a client with `ureq`, in their order.
+pub(super) fn made(tokens: &Tokens) -> Vec<Made> {
     let (paths, brought) = tokens.paths();
     let mut found = Vec::new();
     let mut names = vec![("ureq", vec!["ureq"])];
@@ -137,7 +159,7 @@ fn clients(text: &str) -> Vec<(usize, String)> {
             let Some(of) = whole(&path.words, &names) else { continue };
             match of.as_slice() {
                 // Brought in to be called and for nothing else.
-                of if makes(of) => found.push((path.line, of.join("::"))),
+                of if makes(of) => found.push(path.makes(of.join("::"))),
                 ["ureq", "*"] => {
                     let all = FUNCTIONS.into_iter().chain(["Agent", "config"]);
                     names.extend(all.map(|name| (name, vec!["ureq", name])));
@@ -153,14 +175,14 @@ fn clients(text: &str) -> Vec<(usize, String)> {
             // Alone it is a name of the file's own.
             && (path.words.len() > 1 || (path.of_a_value && path.called))
         {
-            found.push((path.line, format!(".{function}()")));
+            found.push(path.makes(format!(".{function}()")));
         } else if !path.of_a_value
             && let Some(of) = whole(&path.words, &names)
             && makes(&of)
             // `get` alone may be a name of the file's own, where all of `ureq` is brought in with a `*`.
             && (path.words.len() > 1 || path.called)
         {
-            found.push((path.line, of.join("::")));
+            found.push(path.makes(of.join("::")));
         }
     }
     found.sort();
@@ -190,16 +212,24 @@ fn whole<'a>(path: &[&'a str], names: &[(&'a str, Vec<&'a str>)]) -> Option<Vec<
 struct Said<'a> {
     words: Vec<&'a str>,
     line: usize,
+    /// The token after it.
+    next: usize,
     /// It is what a value or a type has (`self.http.get`).
     of_a_value: bool,
     called: bool,
 }
 
+impl Said<'_> {
+    fn makes(&self, how: String) -> Made {
+        Made { line: self.line, how, next: self.next }
+    }
+}
+
 /// Code as its words, its `::` and its other signs, each with its line.
-struct Tokens<'a>(Vec<(usize, &'a str)>);
+pub(super) struct Tokens<'a>(Vec<(usize, &'a str)>);
 
 impl<'a> Tokens<'a> {
-    fn of(code: &'a str) -> Self {
+    pub(super) fn of(code: &'a str) -> Self {
         let (mut found, mut line, mut rest) = (Vec::new(), 1, code);
         while let Some(first) = rest.chars().next() {
             let word = rest.find(|c| !is_word(c)).unwrap_or(rest.len());
@@ -216,7 +246,7 @@ impl<'a> Tokens<'a> {
         Self(found)
     }
 
-    fn at(&self, at: usize) -> &'a str {
+    pub(super) fn at(&self, at: usize) -> &'a str {
         self.0.get(at).map_or("", |(_, token)| token)
     }
 
@@ -282,7 +312,7 @@ impl<'a> Tokens<'a> {
             _ => false,
         };
         let line = self.0.get(end - 1).map_or(0, |(line, _)| *line);
-        (Said { words, line, of_a_value, called: self.at(end) == "(" }, unread.unwrap_or(end))
+        (Said { words, line, next: end, of_a_value, called: self.at(end) == "(" }, unread.unwrap_or(end))
     }
 
     /// Where the `<` that is open at `at` closes, when it does before a block or the end of a statement.
@@ -333,13 +363,13 @@ impl<'a> Tokens<'a> {
         }
         if let Some(name) = name.or(words.last().copied()) {
             let line = self.0.get(at.saturating_sub(1)).map_or(0, |(line, _)| *line);
-            brought.push((name, Said { words, line, of_a_value: false, called: false }));
+            brought.push((name, Said { words, line, next: at, of_a_value: false, called: false }));
         }
         at
     }
 }
 
-fn is_word(c: char) -> bool {
+pub(super) fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 

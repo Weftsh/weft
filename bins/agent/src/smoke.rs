@@ -220,6 +220,8 @@ impl Agent {
             .http_status_as_error(false)
             .max_redirects(0)
             .timeout_global(Some(ANSWER_LIMIT))
+            // Made for this one call.
+            .max_idle_connections(0)
             .build()
             .into();
         let router = self.config.router.trim_end_matches('/');
