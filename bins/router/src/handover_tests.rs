@@ -69,6 +69,7 @@ fn hands_over_under_systemd_only_where_the_new_router_may_take_the_service() {
     );
     let why = cannot_hand_over(env(&[("INVOCATION_ID", "1")])).unwrap();
     assert!(why.contains("NotifyAccess=all"), "{why}");
+    assert!(why.contains("For one Weft made in a cloud account"), "installing over it is refused: {why}");
 }
 
 #[tokio::test]

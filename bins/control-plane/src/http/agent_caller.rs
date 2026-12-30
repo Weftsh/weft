@@ -5,7 +5,7 @@ use axum::extract::{Request, State};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use weft_contracts::ErrorCode;
-use weft_domain::{ServerId, TeamId, Timestamp};
+use weft_domain::{ServerId, ServerReach, TeamId, Timestamp};
 
 use super::agent::unavailable;
 use super::auth::bearer;
@@ -153,12 +153,19 @@ async fn admitted<S: Stores>(
                 %server,
                 %team,
                 "called with an install key another agent's key pair took first, refused: someone else may hold a copy \
-                 of the install. Install the server again"
+                 of the install. Install the server again, or put a new one in its place where Weft made it in a cloud \
+                 account"
             );
             Some(taken(server))
         }
         Err(error) => Some(unavailable(error).into_response()),
     }
+}
+
+/// How Weft is put on `server` again. A call refused here has not shown it is the server's, so it is not told how Weft
+/// reaches that server.
+fn either_way(server: &ServerId) -> String {
+    format!("{}.", ServerReach::newest_agent_either_way(server.as_str()))
 }
 
 /// The server's own key, from a call not signed by the key pair bound to the server: someone holding a copy of the key,
@@ -170,7 +177,9 @@ fn not_its_agent(server: &ServerId, team: &TeamId, refused: OwnAdmission) -> Res
         ErrorCode::Unauthorized,
         format!(
             "this call carries {server}'s key {how}: the key opens nothing without the key pair its agent made when it \
-             was installed. If this is the server's own agent and it lost its data folder, install the server again"
+             was installed. If this is the server's own agent and it lost its data folder, install the server again, \
+             or replace it. {}",
+            either_way(server)
         ),
     )
     .into_response()
@@ -185,9 +194,12 @@ fn unsigned_install(server: &ServerId, team: &TeamId) -> Response {
     );
     Failure::new(
         ErrorCode::Unauthorized,
-        "an install key works only on a call signed with the key pair the agent makes (decision 0181): this agent \
-         signs nothing, so it is older than the control plane. Install the server again with this control plane's \
-         release",
+        format!(
+            "an install key works only on a call signed with the key pair the agent makes (decision 0181): this agent \
+             signs nothing, so it is older than the control plane. Install the server again with this control plane's \
+             release, or replace it. {}",
+            either_way(server)
+        ),
     )
     .into_response()
 }
@@ -198,7 +210,8 @@ fn taken(server: &ServerId) -> Response {
         ErrorCode::Unauthorized,
         format!(
             "this install key for {server} was first used by an agent with another key pair: someone else may hold a \
-             copy of the install. Install the server again"
+             copy of the install. Install the server again, or replace it. {}",
+            either_way(server)
         ),
     )
     .into_response()
@@ -210,7 +223,8 @@ fn spent(server: &ServerId) -> Response {
         ErrorCode::Unauthorized,
         format!(
             "this install key for {server} has been used: the server has its own key now. If the server lost it, \
-             install it again"
+             install it again, or replace it. {}",
+            either_way(server)
         ),
     )
     .into_response()

@@ -3780,7 +3780,7 @@
         "description": "`agents.rollout` and `agents.halt`: the release the control plane names, and its rollout once one started.",
         "properties": {
           "cannot_update": {
-            "description": "Servers on another version whose agents cannot take a release themselves: installed again, they move.",
+            "description": "Servers on another version whose agents cannot take a release themselves: each stays until somebody moves it.",
             "items": {
               "$ref": "#/components/schemas/StuckView"
             },
@@ -6406,7 +6406,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Show the agent release servers are moving to: its stage, each server that took it and how it went, and the servers that must be installed again to move",
+        "summary": "Show the agent release servers are moving to: its stage, each server that took it and how it went, and the servers that cannot update themselves",
         "tags": [
           "agents"
         ],

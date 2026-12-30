@@ -56,7 +56,7 @@ online: online, 8192 MB, address 127.0.0.2
 <   x-content-type-options: nosniff
   {
    "code": "unauthorized",
-   "message": "an install key works only on a call signed with the key pair the agent makes (decision 0181): this agent signs nothing, so it is older than the control plane. Install the server again with this control plane's release"
+   "message": "an install key works only on a call signed with the key pair the agent makes (decision 0181): this agent signs nothing, so it is older than the control plane. Install the server again with this control plane's release, or replace it. For a server connected over SSH, `weft servers rotate-key srv_<id>` makes an SSH key to add there if Weft holds none, then `weft servers install srv_<id>` puts the newest agent there. For one Weft made in a cloud account, `weft servers create <provider>` makes a new server with the newest agent, then `weft servers drain srv_<id>` and `weft servers destroy srv_<id>` remove the old one; if you started its agent by hand, start the newest agent there instead."
   }
 its routes with its key: 401
 > GET http://127.0.0.1:4700/v1/agent/routes?server=srv_<id>
@@ -81,7 +81,7 @@ its routes with its key: 401
 <   x-content-type-options: nosniff
   {
    "code": "unauthorized",
-   "message": "an install key works only on a call signed with the key pair the agent makes (decision 0181): this agent signs nothing, so it is older than the control plane. Install the server again with this control plane's release"
+   "message": "an install key works only on a call signed with the key pair the agent makes (decision 0181): this agent signs nothing, so it is older than the control plane. Install the server again with this control plane's release, or replace it. For a server connected over SSH, `weft servers rotate-key srv_<id>` makes an SSH key to add there if Weft holds none, then `weft servers install srv_<id>` puts the newest agent there. For one Weft made in a cloud account, `weft servers create <provider>` makes a new server with the newest agent, then `weft servers drain srv_<id>` and `weft servers destroy srv_<id>` remove the old one; if you started its agent by hand, start the newest agent there instead."
   }
 -> ok       the server comes online with its own key, and a key opens nothing for another server or with a letter changed
 
@@ -327,7 +327,7 @@ $   (as sv-kai)
 <   x-content-type-options: nosniff
   {
    "code": "unauthorized",
-   "message": "this call carries srv_<id>'s key unsigned: the key opens nothing without the key pair its agent made when it was installed. If this is the server's own agent and it lost its data folder, install the server again"
+   "message": "this call carries srv_<id>'s key unsigned: the key opens nothing without the key pair its agent made when it was installed. If this is the server's own agent and it lost its data folder, install the server again, or replace it. For a server connected over SSH, `weft servers rotate-key srv_<id>` makes an SSH key to add there if Weft holds none, then `weft servers install srv_<id>` puts the newest agent there. For one Weft made in a cloud account, `weft servers create <provider>` makes a new server with the newest agent, then `weft servers drain srv_<id>` and `weft servers destroy srv_<id>` remove the old one; if you started its agent by hand, start the newest agent there instead."
   }
 > GET http://127.0.0.1:4700/v1/agent/routes?server=srv_<id>
 >   (as someone with a copy of the first install's key)
@@ -339,7 +339,7 @@ $   (as sv-kai)
 <   x-content-type-options: nosniff
   {
    "code": "unauthorized",
-   "message": "an install key works only on a call signed with the key pair the agent makes (decision 0181): this agent signs nothing, so it is older than the control plane. Install the server again with this control plane's release"
+   "message": "an install key works only on a call signed with the key pair the agent makes (decision 0181): this agent signs nothing, so it is older than the control plane. Install the server again with this control plane's release, or replace it. For a server connected over SSH, `weft servers rotate-key srv_<id>` makes an SSH key to add there if Weft holds none, then `weft servers install srv_<id>` puts the newest agent there. For one Weft made in a cloud account, `weft servers create <provider>` makes a new server with the newest agent, then `weft servers drain srv_<id>` and `weft servers destroy srv_<id>` remove the old one; if you started its agent by hand, start the newest agent there instead."
   }
 $ weft servers install-script srv_<id>
 $   (as sv-kai)
@@ -364,7 +364,7 @@ installed again, its agent holds a key of its own again, the same as before: tru
 <   x-content-type-options: nosniff
   {
    "code": "unauthorized",
-   "message": "this call carries srv_<id>'s key unsigned: the key opens nothing without the key pair its agent made when it was installed. If this is the server's own agent and it lost its data folder, install the server again"
+   "message": "this call carries srv_<id>'s key unsigned: the key opens nothing without the key pair its agent made when it was installed. If this is the server's own agent and it lost its data folder, install the server again, or replace it. For a server connected over SSH, `weft servers rotate-key srv_<id>` makes an SSH key to add there if Weft holds none, then `weft servers install srv_<id>` puts the newest agent there. For one Weft made in a cloud account, `weft servers create <provider>` makes a new server with the newest agent, then `weft servers drain srv_<id>` and `weft servers destroy srv_<id>` remove the old one; if you started its agent by hand, start the newest agent there instead."
   }
 > GET http://127.0.0.1:4700/v1/agent/routes?server=srv_<id>
 >   (as someone with a copy of the second install's key)
@@ -376,7 +376,7 @@ installed again, its agent holds a key of its own again, the same as before: tru
 <   x-content-type-options: nosniff
   {
    "code": "unauthorized",
-   "message": "an install key works only on a call signed with the key pair the agent makes (decision 0181): this agent signs nothing, so it is older than the control plane. Install the server again with this control plane's release"
+   "message": "an install key works only on a call signed with the key pair the agent makes (decision 0181): this agent signs nothing, so it is older than the control plane. Install the server again with this control plane's release, or replace it. For a server connected over SSH, `weft servers rotate-key srv_<id>` makes an SSH key to add there if Weft holds none, then `weft servers install srv_<id>` puts the newest agent there. For one Weft made in a cloud account, `weft servers create <provider>` makes a new server with the newest agent, then `weft servers drain srv_<id>` and `weft servers destroy srv_<id>` remove the old one; if you started its agent by hand, start the newest agent there instead."
   }
 -> ok       a server's key is changed over SSH, or by installing it again: the agent takes the new one and the old ones open nothing
 

@@ -27,6 +27,18 @@ Feature: Agents update themselves, in stages
     When every server claims work
     Then no server is told to take release "1.4.0"
 
+  Scenario: A server that cannot update itself is moved by what works on a server of its kind
+    Given another server, srv_10, with 8192 MB calls in
+    When I run `weft servers diagnose srv_10`
+    Then the command succeeds
+    And it prints "which it cannot take itself"
+    And it prints "`weft servers create <provider>` makes a new server with the newest agent"
+    And it does not print "weft servers install"
+    When I run `weft agents rollout`
+    Then the command succeeds
+    And it prints "For a server connected over SSH, `weft servers rotate-key <server>`"
+    And it prints "For one Weft made in a cloud account, `weft servers create <provider>`"
+
   Scenario: A server that goes back from the release halts the rollout, and the others that took it go back
     Given 300 servers have called in on agent "1.3.0"
     And every server has claimed work

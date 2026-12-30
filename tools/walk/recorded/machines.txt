@@ -266,6 +266,14 @@ $   (as mc-eli)
    "ipv4": "203.0.113.<n>"
   }
   = 0
+$ weft servers install srv_<id>
+$   (as mc-eli)
+  error: no server srv_<id> is connected over SSH. One that Weft made in a cloud account is not reached over SSH and is not to be connected; any other is connected with `weft servers connect <host>`
+  = 5
+$ weft servers rotate-key srv_<id>
+$   (as mc-eli)
+  error: no server srv_<id> is connected over SSH. One that Weft made in a cloud account is not reached over SSH and is not to be connected; any other is connected with `weft servers connect <host>`
+  = 5
 $ weft projects create mc-app --repo acme/shop
 $   (as mc-eli)
   Created mc-app
