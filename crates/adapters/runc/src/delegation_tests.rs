@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use weft_domain::{AppLimits, EnvTarget};
 use weft_ports::ProcessSpec;
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, write_program};
 
 use super::*;
 use crate::config::NOBODY;
@@ -181,8 +181,7 @@ fn start(name: &str, base: &str, started: &[String], log: &Path, delete: Vec<Str
         controls = shell(&[controls.to_string_lossy()]),
         started = shell(started),
     );
-    std::fs::write(&script, text).unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&script, &text);
     let text = format!(
         "[Service]\nUser=nobody\nDelegate=cpu memory pids\nDelegateSubgroup={SUBGROUP}\nKillMode=process\n\
          ExecStartPre=/bin/true\nExecStart=/bin/sh {}\n",

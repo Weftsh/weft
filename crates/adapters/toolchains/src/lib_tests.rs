@@ -1,9 +1,10 @@
 use std::os::unix::fs::PermissionsExt;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
 
 use weft_domain::{ManagerAsk, ManagerVersion, NodeAsk, Version};
-use weft_testkit::TempDir;
 use weft_testkit::toolchains::{ProgramCheck, Published};
+use weft_testkit::{TempDir, write_program};
 
 use super::*;
 use crate::mirror::{Checked, File, Mirror};
@@ -80,17 +81,26 @@ fn nothing() -> ToolchainAsk {
     ToolchainAsk { node: None, manager: None, bun: None, program: None }
 }
 
-fn says(program: &Path) -> String {
+/// The turn of a test that starts programs, held from before it unpacks one. The toolchains unpack in this process, and
+/// a program another test starts just then holds the file open until it runs itself: "Text file busy". Nothing but these
+/// tests starts a program here.
+fn turn() -> MutexGuard<'static, ()> {
+    static TURN: Mutex<()> = Mutex::new(());
+    TURN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn says(_turn: &MutexGuard<'static, ()>, program: &Path) -> String {
     let out = std::process::Command::new(program).output().unwrap();
     String::from_utf8_lossy(&out.stdout).trim().to_owned()
 }
 
 #[test]
 fn keeps_node_whole_and_runnable_by_every_user() {
+    let turn = turn();
     let (toolchains, _held) = make(&Published::usual());
     let provided = toolchains.provide(&nothing()).unwrap();
     let folder = &provided.parts[0].folder;
-    assert_eq!(says(&folder.join("bin/node")), "v22.11.0");
+    assert_eq!(says(&turn, &folder.join("bin/node")), "v22.11.0");
     let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode(folder), 0o755);
     assert_eq!(mode(&folder.join("bin/node")), 0o755);
@@ -102,6 +112,7 @@ fn keeps_node_whole_and_runnable_by_every_user() {
 
 #[test]
 fn links_a_package_managers_programs_into_its_bin() {
+    let turn = turn();
     let (toolchains, _held) = make(&Published::usual());
     let ask = ToolchainAsk {
         node: None,
@@ -112,7 +123,7 @@ fn links_a_package_managers_programs_into_its_bin() {
     let provided = toolchains.provide(&ask).unwrap();
     let pnpm = &provided.parts[1];
     assert_eq!(pnpm.name, "pnpm 9.15.0");
-    assert_eq!(says(&pnpm.folder.join("bin/pnpm")), "9.15.0");
+    assert_eq!(says(&turn, &pnpm.folder.join("bin/pnpm")), "9.15.0");
     assert_eq!(provided.folders(), [pnpm.folder.clone(), provided.parts[0].folder.clone()]);
 }
 
@@ -199,6 +210,7 @@ fn refuses_a_package_whose_tarball_is_not_what_the_registry_says() {
 
 #[test]
 fn takes_a_pin_to_the_tarball_or_for_yarn_berry_to_its_one_file() {
+    let turn = turn();
     let (toolchains, held) = make(&Published::usual());
     let yarn = b"#!/bin/sh\necho 4.5.3\n";
     let files = [File { path: "bin/yarn.js", contents: yarn, mode: 0o644 }];
@@ -224,7 +236,7 @@ fn takes_a_pin_to_the_tarball_or_for_yarn_berry_to_its_one_file() {
         let provided = fresh
             .provide(&ToolchainAsk { node: None, manager: Some(ask.clone()), bun: None, program: None })
             .unwrap();
-        assert_eq!(says(&provided.parts[1].folder.join("bin/yarn")), "4.5.3");
+        assert_eq!(says(&turn, &provided.parts[1].folder.join("bin/yarn")), "4.5.3");
         assert!(
             fresh.provide(&ToolchainAsk { node: None, manager: Some(ask), bun: None, program: None }).is_ok(),
             "kept, the pin {pin} still holds"
@@ -248,13 +260,14 @@ fn publish_pnpm_12(mirror: &Mirror) {
 
 #[test]
 fn runs_pnpms_own_program_for_this_server_in_place_of_its_placeholders() {
+    let turn = turn();
     let (toolchains, held) = make(&Published::usual());
     publish_pnpm_12(&held.mirror);
     let provided = toolchains.provide(&latest_pnpm()).unwrap();
     let pnpm = &provided.parts[1];
     assert_eq!(pnpm.name, "pnpm 12.26.0");
     for program in ["pnpm", "pn", "pnpx", "pnx"] {
-        assert_eq!(says(&pnpm.folder.join("bin").join(program)), "12.26.0", "{program}");
+        assert_eq!(says(&turn, &pnpm.folder.join("bin").join(program)), "12.26.0", "{program}");
     }
 }
 
@@ -275,6 +288,7 @@ fn refuses_a_pnpm_whose_program_is_not_what_the_registry_says() {
 
 #[test]
 fn fetches_again_a_pnpm_kept_without_its_program() {
+    let turn = turn();
     let (toolchains, held) = make(&Published::usual());
     publish_pnpm_12(&held.mirror);
     let pinned = ToolchainAsk {
@@ -294,9 +308,8 @@ fn fetches_again_a_pnpm_kept_without_its_program() {
         std::fs::remove_dir_all(folder.join("package/node_modules")).unwrap();
         let placeholder = folder.join("package/pnpm");
         std::fs::remove_file(&placeholder).unwrap();
-        std::fs::write(&placeholder, "#!/bin/sh\nexit 1\n").unwrap();
-        std::fs::set_permissions(&placeholder, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_program(&placeholder, "#!/bin/sh\nexit 1\n");
         let provided = toolchains.provide(&ask).unwrap();
-        assert_eq!(says(&provided.parts[1].folder.join("bin/pnpm")), "12.26.0");
+        assert_eq!(says(&turn, &provided.parts[1].folder.join("bin/pnpm")), "12.26.0");
     }
 }

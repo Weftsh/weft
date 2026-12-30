@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::AtomicU32;
 use std::time::Instant;
 
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, write_program};
 
 use super::*;
 
@@ -147,8 +147,7 @@ fn builds_every_revision_at_one_path_where_its_programs_and_variables_find_it() 
         let checkout = fixture.checkout(revision);
         let bin = checkout.join("app/node_modules/.bin");
         std::fs::create_dir_all(&bin).unwrap();
-        std::fs::write(bin.join("tool"), "#!/bin/sh\necho tool\n").unwrap();
-        std::fs::set_permissions(bin.join("tool"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_program(&bin.join("tool"), "#!/bin/sh\necho tool\n");
         let (dir, programs) = (checkout.join("app"), [bin]);
         let env = [("CACHE_DIR".to_owned(), format!("{}/.cache", checkout.display()))];
         let spec = CommandSpec {
@@ -285,8 +284,7 @@ fn runs_a_build_on_the_toolchain_it_is_handed_which_it_may_not_change() {
     let fixture = fixture();
     let node = fixture.dir.path().join("toolchains/node/22.11.0");
     std::fs::create_dir_all(node.join("bin")).unwrap();
-    std::fs::write(node.join("bin/node"), "#!/bin/sh\necho v22.11.0\n").unwrap();
-    std::fs::set_permissions(node.join("bin/node"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&node.join("bin/node"), "#!/bin/sh\necho v22.11.0\n");
     // Every folder above it is the agent's alone: the container is shown the toolchain itself, nothing beside it.
     std::fs::set_permissions(fixture.dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     let checkout = fixture.checkout("rev_1");

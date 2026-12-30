@@ -17,6 +17,7 @@ fn copies_files_folders_and_links_as_they_are_and_leaves_out_the_rest() {
     symlink("/etc/passwd", from.join("in/link")).unwrap();
     let mode =
         |path: &Path, mode| std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    // Not by `write_program`: nothing runs this file, and its mode has to be 4755.
     mode(&from.join("in/read-only/tool"), 0o4755);
     mode(&from.join("in/read-only"), 0o555);
     let long_ago = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);

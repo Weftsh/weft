@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, write_program};
 
 use super::*;
 
@@ -82,8 +82,7 @@ pub(crate) fn toolchain(says: &str) -> TempDir {
     let folder = TempDir::new("toolchain");
     std::fs::create_dir_all(folder.path().join("bin")).unwrap();
     let node = folder.path().join("bin/node");
-    std::fs::write(&node, format!("#!/bin/sh\necho {says}\n")).unwrap();
-    std::fs::set_permissions(&node, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    write_program(&node, &format!("#!/bin/sh\necho {says}\n"));
     folder
 }
 
@@ -123,9 +122,7 @@ fn finds_the_dependencies_programs_before_the_toolchains() {
     let bin = dir.path().join("node_modules/.bin");
     std::fs::create_dir_all(&bin).unwrap();
     for (name, says) in [("storybook", "storybook 7.6.20"), ("node", "a dependency")] {
-        std::fs::write(bin.join(name), format!("#!/bin/sh\necho {says}\n")).unwrap();
-        std::fs::set_permissions(bin.join(name), std::os::unix::fs::PermissionsExt::from_mode(0o755))
-            .unwrap();
+        write_program(&bin.join(name), &format!("#!/bin/sh\necho {says}\n"));
     }
     let (folders, programs) = ([node.path().to_path_buf()], [bin]);
     let spec = CommandSpec {

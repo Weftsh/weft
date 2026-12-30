@@ -172,7 +172,7 @@ pub(crate) fn pasta_binary_replaced(bundle: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
+    use weft_testkit::{copy_program, write_program};
 
     /// Host, path that records a successful dpkg, and a file pkill would write if called.
     fn stand_in(
@@ -191,58 +191,46 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("bin")).unwrap();
         let pasta = root.join("bin/pasta");
-        fs::write(&pasta, format!("#!/bin/sh\necho 'pasta {version}'\n")).unwrap();
-        fs::set_permissions(&pasta, fs::Permissions::from_mode(0o755)).unwrap();
+        write_program(&pasta, &format!("#!/bin/sh\necho 'pasta {version}'\n"));
         let os = root.join("os-release");
         let (id, code) = system.split_once(':').unwrap();
         fs::write(&os, format!("ID={id}\nVERSION_CODENAME={code}\n")).unwrap();
         let noted = root.join("installed");
         let pkill_log = root.join("pkill.log");
-        fs::write(
-            root.join("bin/dpkg"),
-            format!(
+        write_program(
+            &root.join("bin/dpkg"),
+            &format!(
                 "#!/bin/sh\necho \"$*\" > '{}'\ncat > '{}' <<'EOF'\n#!/bin/sh\necho 'pasta 0.0~git20260120.386b5f5-1'\nEOF\nchmod 755 '{}'\n",
                 noted.display(),
                 pasta.display(),
                 pasta.display()
             ),
-        )
-        .unwrap();
-        fs::set_permissions(root.join("bin/dpkg"), fs::Permissions::from_mode(0o755)).unwrap();
+        );
         if let Some((name, sum)) = deb {
             let package = root.join(name);
             fs::write(&package, b"passt-deb").unwrap();
-            fs::write(
-                root.join("bin/curl"),
-                format!(
+            write_program(
+                &root.join("bin/curl"),
+                &format!(
                     "#!/bin/sh\nout=\"\"\nwhile [ $# -gt 0 ]; do\n  case \"$1\" in -o) out=\"$2\"; shift 2 ;; *) shift ;; esac\ndone\ncp '{}' \"$out\"\n",
                     package.display()
                 ),
-            )
-            .unwrap();
-            fs::write(
-                root.join("bin/sha256sum"),
-                format!(
+            );
+            write_program(
+                &root.join("bin/sha256sum"),
+                &format!(
                     "#!/bin/sh\n# Usage: sha256sum -c FILE — first field of FILE is the expected sum.\n\
                      [ \"$1\" = -c ] || exit 2\nread -r want _ < \"$2\"\ngot={sum}\n\
                      if [ \"$want\" = \"$got\" ]; then echo OK; exit 0; fi\necho BAD >&2; exit 1\n"
                 ),
-            )
-            .unwrap();
+            );
         } else {
-            fs::write(root.join("bin/curl"), "#!/bin/sh\necho fail >&2; exit 1\n").unwrap();
-            fs::write(root.join("bin/sha256sum"), "#!/bin/sh\necho BAD >&2; exit 1\n").unwrap();
-        }
-        for name in ["curl", "sha256sum"] {
-            fs::set_permissions(root.join("bin").join(name), fs::Permissions::from_mode(0o755)).unwrap();
+            write_program(&root.join("bin/curl"), "#!/bin/sh\necho fail >&2; exit 1\n");
+            write_program(&root.join("bin/sha256sum"), "#!/bin/sh\necho BAD >&2; exit 1\n");
         }
         // A trap: an upgrade must never call pkill (decision 0207). Writing here fails the regression.
-        fs::write(
-            root.join("bin/pkill"),
-            format!("#!/bin/sh\necho \"$*\" >> '{}'\nexit 0\n", pkill_log.display()),
-        )
-        .unwrap();
-        fs::set_permissions(root.join("bin/pkill"), fs::Permissions::from_mode(0o755)).unwrap();
+        let trap = format!("#!/bin/sh\necho \"$*\" >> '{}'\nexit 0\n", pkill_log.display());
+        write_program(&root.join("bin/pkill"), &trap);
         let host = Host {
             path: format!("{}:/usr/bin:/bin", root.join("bin").display()),
             os_release: os,
@@ -287,7 +275,7 @@ mod tests {
         let check = noted.with_file_name("bin/sha256sum");
         let kept = noted.with_file_name("kept");
         let noting = format!("#!/bin/sh\nstat -c '%a %n' \"$(dirname \"$2\")\" > '{}'\n", kept.display());
-        fs::write(&check, noting).unwrap();
+        write_program(&check, &noting);
         assert_eq!(ensure(&host), Ok(true));
         let kept = fs::read_to_string(&kept).unwrap();
         let (mode, folder) = kept.trim().split_once(' ').unwrap();
@@ -342,8 +330,7 @@ mod tests {
         // argv[0] is not a known applet. Bash (or dash) keeps running under the copied name.
         let pasta_bin = root.join("bin/pasta");
         let shell = ["/bin/bash", "/bin/sh"].iter().copied().find(|p| Path::new(p).is_file()).unwrap();
-        fs::copy(shell, &pasta_bin).unwrap();
-        fs::set_permissions(&pasta_bin, fs::Permissions::from_mode(0o755)).unwrap();
+        copy_program(Path::new(shell), &pasta_bin);
         let mut child = Command::new(&pasta_bin)
             .args(["-c", "while :; do sleep 60; done"])
             .stdin(Stdio::null())

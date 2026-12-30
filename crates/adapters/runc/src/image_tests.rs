@@ -270,7 +270,7 @@ fn says_which_folder_above_the_image_is_closed_to_the_apps_user() {
 pub(crate) fn image_of(program: &str, rootfs: &Path) -> String {
     let copy = |from: &Path, to: &Path| {
         std::fs::create_dir_all(to.parent().unwrap()).unwrap();
-        std::fs::copy(from, to).unwrap();
+        weft_testkit::copy_program(from, to);
     };
     let ldd =
         String::from_utf8(std::process::Command::new("ldd").arg(program).output().unwrap().stdout).unwrap();
