@@ -27,6 +27,8 @@ pub(crate) async fn look<S: Stores>(state: &AppState<S>) {
         match turn.began {
             Ok(Some(backup)) => {
                 tracing::info!(%team, %service, backup = %backup.id, "began a scheduled backup");
+                // Its server makes it once its routing table says that there is something else to run.
+                state.changes.announce(Some(team)).await;
             }
             Ok(None) => {}
             Err(error) => {

@@ -110,8 +110,8 @@ where
         ServiceToRun { service, runtime, work, password }
     }
 
-    /// Keeps what `server` says of its own services, and answers how many of `words` are on one it has or has to remove. The
-    /// rest change nothing, nor does a step that `TRANSITIONS` does not let happen now. The store decides, one word at a
+    /// Keeps what `server` says of its own services, and answers how many of `words` are on one it has or has to remove, and whether
+    /// they changed where one stands. The rest change nothing, nor does a step that `TRANSITIONS` does not let happen now. The store decides, one word at a
     /// time; what is read first only spares it the words that change nothing, which are most: a server says all of them
     /// again each minute. How work ended comes before how the service stands, which counts once nothing is in hand.
     pub async fn heard(
@@ -119,26 +119,27 @@ where
         team: &TeamId,
         server: &ServerId,
         words: BTreeMap<ServiceId, WordOnService>,
-    ) -> Result<usize, MarketplaceError> {
+    ) -> Result<HeardOfServices, MarketplaceError> {
         let mut services = self.services.of_team(team).await?;
         services.retain(|service| service.server.as_ref() == Some(server));
         let removed = words.values().any(|word| word.stands == Some(SaidOfService::Removed));
         let deleted = if removed { self.services.to_remove(team, server).await? } else { Vec::new() };
-        let mut its_own = 0;
+        let mut said = HeardOfServices::default();
         for (id, word) in words {
             if word.stands == Some(SaidOfService::Removed) {
                 if deleted.contains(&id) {
-                    self.services.removed(team, server, &id).await?;
-                    its_own += 1;
+                    said.changed |= self.services.removed(team, server, &id).await?;
+                    said.its_own += 1;
                 }
                 continue;
             }
             let Some(service) = services.iter_mut().find(|service| service.id == id) else { continue };
-            its_own += 1;
+            said.its_own += 1;
             if let Some((work, end)) = word.ended
                 && service.work.as_ref().is_some_and(|in_hand| in_hand.id == work)
                 && let Some(after) = self.work_ended(team, service.name.as_str(), &work, end).await?
             {
+                said.changed = true;
                 match after {
                     Finished::There(after) => *service = *after,
                     // What its server says of it besides is on nothing any more.
@@ -149,13 +150,23 @@ where
                 && is_news(service, server, &change)
             {
                 match self.services.change(team, &id, server, change).await {
-                    Ok(_) | Err(MarketplaceStoreError::NotNow(_)) => {}
+                    Ok(after) => said.changed |= after.is_some_and(|after| after.status != service.status),
+                    Err(MarketplaceStoreError::NotNow(_)) => {}
                     Err(error) => return Err(error.into()),
                 }
             }
         }
-        Ok(its_own)
+        Ok(said)
     }
+}
+
+/// What a server's words came to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HeardOfServices {
+    /// How many of them are on a service it has or has to remove.
+    pub its_own: usize,
+    /// Whether one stands otherwise now, or is gone: servers' routing tables say something else then.
+    pub changed: bool,
 }
 
 fn is_news(service: &MarketplaceService, server: &ServerId, change: &ServiceChange) -> bool {

@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value};
-use weft_domain::marketplace::ListedService;
+use weft_domain::marketplace::{ListedService, MarketplaceService};
 use weft_domain::{Project, ServerId, ServiceId, TeamId, Timestamp};
 use weft_ports::MarketplaceStoreError;
 
@@ -43,17 +43,32 @@ macro_rules! of_its_services {
         "service = ANY (ARRAY(SELECT id FROM marketplace_services WHERE team = $1))"
     };
 }
+pub(crate) use of_its_services;
+
+/// The team's services without their passwords, and their links: the two texts `listed` reads.
+macro_rules! services_and_links {
+    () => {
+        concat!(
+            $crate::gathered::gathered!(
+                $crate::marketplace_list::listed_columns!(),
+                "marketplace_services WHERE team = $1",
+                "name"
+            ),
+            ", ",
+            $crate::gathered::gathered!(
+                "service, project, target",
+                concat!("marketplace_links WHERE ", $crate::marketplace_list::of_its_services!()),
+                "service, project, target"
+            ),
+        )
+    };
+}
+pub(crate) use services_and_links;
 
 /// The team is `$1`. Neither a service's password nor the key of a bucket is asked for.
 pub(crate) const LIST: &str = concat!(
     "SELECT ",
-    gathered!(listed_columns!(), "marketplace_services WHERE team = $1", "name"),
-    ", ",
-    gathered!(
-        "service, project, target",
-        concat!("marketplace_links WHERE ", of_its_services!()),
-        "service, project, target"
-    ),
+    services_and_links!(),
     ", ",
     gathered_by_name!(project_columns!(), "projects WHERE team = $1", "o.name"),
     ", ",
@@ -131,6 +146,15 @@ fn without_password(
     }
 }
 
+/// The services in the texts of `services_and_links!`, each with its links and with nothing where its password is.
+pub(crate) fn listed(
+    services: Option<&str>,
+    links: Option<&str>,
+) -> Result<Vec<MarketplaceService>, serde_json::Error> {
+    let services: Vec<ListedRow> = rows(services)?;
+    Ok(linked(services.into_iter().map(without_password).collect(), rows(links)?))
+}
+
 impl PgStores {
     /// What `team`'s list of services is made of, as it all stood at one moment, work past its end at `now` over.
     pub async fn marketplace_list(
@@ -140,18 +164,16 @@ impl PgStores {
     ) -> Result<MarketplaceList, MarketplaceStoreError> {
         let (services, links, projects, backed, called): Gathered =
             sqlx::query_as(LIST).bind(team.as_str()).fetch_one(&self.pool).await.map_err(unavailable)?;
-        let services: Vec<ListedRow> = rows(services.as_deref()).map_err(unavailable)?;
-        let services = services.into_iter().map(without_password).collect();
-        let links = rows(links.as_deref()).map_err(unavailable)?;
+        let services = listed(services.as_deref(), links.as_deref()).map_err(unavailable)?;
         let projects: Vec<Map<String, Value>> = rows(projects.as_deref()).map_err(unavailable)?;
         let called: Vec<(String, i64)> = rows(called.as_deref()).map_err(unavailable)?;
         let at = |(id, at): (String, i64)| Some((ServerId::parse(&id).ok()?, timestamp(at)));
-        let as_it_stands = |mut service: weft_domain::marketplace::MarketplaceService| {
+        let as_it_stands = |mut service: MarketplaceService| {
             service.settle(now);
             service.into()
         };
         Ok(MarketplaceList {
-            services: linked(services, links).into_iter().map(as_it_stands).collect(),
+            services: services.into_iter().map(as_it_stands).collect(),
             projects: readable(&projects, project),
             backed: configured(rows(backed.as_deref()).map_err(unavailable)?),
             called: called.into_iter().filter_map(at).collect(),

@@ -15,6 +15,7 @@ use crate::edges::edge_columns;
 use crate::figures::say_columns;
 use crate::gathered::{gathered, gathered_by_name, ids_of_the_team, of_the_team, rows};
 use crate::jobs::{job_columns, read_job, untold_before};
+use crate::marketplace_list::services_and_links;
 use crate::members::member_columns;
 use crate::moves::{in_flight, move_columns};
 use crate::networks::{network_columns, network_project_columns};
@@ -132,7 +133,7 @@ macro_rules! openers {
 
 /// What they serve, in the order of `routing_serving::Gathered`. The servers' words are thousands of rows, that only a
 /// team with a spread has a use for. A production is what its alias names, never joined with the builds: it is served
-/// though its build's row does not read back.
+/// though its build's row does not read back. Of a service neither its password nor its bucket's key is asked for.
 macro_rules! serving {
     () => {
         concat!(
@@ -154,6 +155,21 @@ macro_rules! serving {
                     ")"
                 ),
                 word_order!()
+            ),
+            ", ",
+            services_and_links!(),
+            ", ",
+            gathered!(
+                "service, server",
+                "marketplace_gone WHERE team = $1 AND server = ANY (ARRAY(SELECT id FROM servers WHERE team = $1))",
+                "service COLLATE \"C\""
+            ),
+            ", ",
+            gathered!(
+                "service, connected_at",
+                "marketplace_backup_config WHERE team = $1 AND service = ANY (ARRAY(\
+                 SELECT id FROM marketplace_services WHERE team = $1 AND work IS NOT NULL))",
+                "service COLLATE \"C\""
             ),
             ", ",
             gathered!(published_name_columns!(), "published_names WHERE team = $1", "name COLLATE \"C\""),
