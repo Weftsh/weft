@@ -1,16 +1,20 @@
 //! Services backed up to the bucket the team has connected (`BackupKey::Teams`).
 
+use std::sync::Arc;
 use std::time::Duration;
 
+use weft_adapter_fakes::TestSealer;
 use weft_domain::marketplace::{BackupRecord, BackupState, BackupsTo, ServiceStatus};
 use weft_domain::{BucketPlace, TeamId};
-use weft_ports::{MarketplaceStore, StorageStore, StoreOperation};
+use weft_ports::{KeyId, MarketplaceStore, SealedKind, Sealer, StorageStore, StoreOperation};
 use weft_testkit::block_on;
 
 use super::super::{BackupBucket, ConfigureBackup, MarketplaceError};
 use super::backups::{back_up, dumped, found, status, told, work_of};
 use super::{World, team};
 use crate::Storage;
+use crate::key_ring::{KeyRing, Keyed};
+use crate::rekey::{Pass, Rekey, Tally};
 
 /// Has the team connect `bucket`, in place of any it had.
 fn connect(world: &World, bucket: &str, access_key: &str) {
@@ -37,8 +41,9 @@ fn world() -> World {
     let world = World::new();
     world.seed_neon_service("shop-db");
     connect(&world, "shared", "AKIAFIRST");
-    let to = point(&world).unwrap();
-    assert_eq!(to, Some(BackupsTo { bucket: "shared".to_owned(), own_bucket: true }));
+    let to = point(&world).unwrap().expect("a bucket");
+    assert_eq!((to.place.bucket.as_str(), to.own_bucket), ("shared", true));
+    assert_eq!(to.schedule.map(|schedule| schedule.to_string()).as_deref(), Some("* * * * *"));
     world
 }
 
@@ -132,6 +137,22 @@ fn a_backup_its_schedule_begins_once_the_teams_bucket_changed_has_failed_with_wh
 }
 
 #[test]
+fn a_service_says_that_the_teams_bucket_changed_until_it_is_pointed_there_again() {
+    for change in CHANGES {
+        let world = world();
+        let changed = || block_on(world.marketplace().show(&team(), "shop-db")).unwrap().bucket_changed;
+        assert!(!changed());
+        connect(&world, "shared", "AKIASECOND");
+        assert!(!changed(), "another key for the same bucket");
+        change(&world);
+        assert!(changed());
+        connect(&world, "another", "AKIAOTHER");
+        point(&world).unwrap();
+        assert!(!changed());
+    }
+}
+
+#[test]
 fn work_in_hand_as_the_teams_bucket_changes_has_failed_with_why_and_is_never_sent_to_the_new_one() {
     for change in CHANGES {
         for (restores, was_told) in [(false, false), (false, true), (true, false), (true, true)] {
@@ -161,4 +182,28 @@ fn work_in_hand_as_the_teams_bucket_changes_has_failed_with_why_and_is_never_sen
             assert_eq!(block_on(m.work_ended(&team(), "shop-db", &late, dumped())), Ok(None));
         }
     }
+}
+
+/// The release before reads every row of these, and does not start over one that opens under no key it holds.
+#[test]
+fn a_service_on_the_teams_bucket_keeps_a_value_that_opens_under_the_key_and_goes_with_a_change_of_it() {
+    let world = world();
+    let under = |id: &str, key: &str| -> Keyed<dyn Sealer> {
+        Keyed::new(KeyId::parse(id).unwrap(), Arc::new(TestSealer::under(key)))
+    };
+    let tally = |ring: &KeyRing<dyn Sealer>| {
+        block_on(Rekey { values: &world.services, ring }.tally(SealedKind::BackupSecrets)).unwrap()
+    };
+    assert_eq!(tally(&KeyRing::settled(under("first", ""))), Tally { kept: 1, ..Tally::default() });
+    let switched = KeyRing::switched(under("next", "next"), under("first", ""));
+    let pass = block_on(Rekey { values: &world.services, ring: &switched }.pass(SealedKind::BackupSecrets));
+    assert_eq!(pass, Ok(Pass { resealed: 1, ..Pass::default() }));
+    assert_eq!(tally(&KeyRing::settled(under("next", "next"))), Tally { kept: 1, ..Tally::default() });
+
+    block_on(world.marketplace().backup(&team(), "shop-db")).unwrap();
+    assert_eq!(
+        told(&world).expect("a backup").secret,
+        "team-secret-value",
+        "the team's key is what opens it"
+    );
 }

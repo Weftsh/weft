@@ -95,7 +95,7 @@ async fn services(stores: &PgStores, team: &TeamId) -> RoutingServices {
         service.sealed_password.clear();
         if service.work.is_some() {
             let config = stores.backup_config(team, &service.id).await.unwrap().unwrap();
-            assert_eq!(config.key, BackupKey::Teams);
+            assert!(matches!(config.key, BackupKey::Teams { .. }), "{:?}", config.key);
             let teams = StorageStore::connection(stores, team).await.unwrap().map(|its| its.connected_at);
             said.buckets.push((service.id.clone(), config.connected_at, teams));
         }

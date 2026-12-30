@@ -45,11 +45,13 @@ Feature: Marketplace catalog, Self-Hosted Neon, and BYO-S3 backup
     Given a bucket "acme-weft" that the key "AKIAACME" opens with the secret "s3cr3t-acme"
     And I ran `weft storage connect --endpoint https://s3.eu-central-1.amazonaws.com --region eu-central-1 --bucket acme-weft --access-key-id AKIAACME` with the secret "s3cr3t-acme"
     When I run `weft marketplace backup-config shop-db --own-bucket --schedule "0 4 * * *"`
-    Then it prints "Configured BYO-S3 backup for shop-db, to the team's own bucket, acme-weft."
+    Then it prints "Configured BYO-S3 backup for shop-db, to the team's own bucket, acme-weft, on the schedule 0 4 * * *."
     And it does not print "AKIAACME"
     When I run `weft marketplace backup shop-db`
     Then it prints "Started backup"
     Given the service "shop-db" is done with its backup
     When I run `weft storage disconnect`
-    And I run `weft marketplace backup shop-db`
+    And I run `weft marketplace show shop-db`
+    Then it prints "The team's bucket changed, so nothing is backed up"
+    When I run `weft marketplace backup shop-db`
     Then it fails with "the team's bucket changed: the service's backups go to acme-weft/weft at https://s3.eu-central-1.amazonaws.com"

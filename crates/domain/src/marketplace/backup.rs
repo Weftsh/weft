@@ -90,8 +90,10 @@ pub fn to_forget(newest_first: &[BackupRecord], dumps: usize, failures: usize) -
 pub enum BackupKey {
     /// A key of its own, its secret sealed at rest and never logged.
     Own { access_key: String, sealed_secret: Vec<u8> },
-    /// The one the team has for its own bucket. It is read there each time, and no copy is kept with the service.
-    Teams,
+    /// The one the team has for its own bucket. It is read there each time, and no copy is kept with the service: what is
+    /// sealed is nothing, so that this opens as every other value does, for a change of the key they are sealed under and
+    /// for the release before.
+    Teams { sealed_nothing: Vec<u8> },
 }
 
 /// Whose it is, and nothing of it.
@@ -99,7 +101,7 @@ impl fmt::Debug for BackupKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Own { .. } => "Own",
-            Self::Teams => "Teams",
+            Self::Teams { .. } => "Teams",
         })
     }
 }
@@ -134,14 +136,27 @@ impl fmt::Debug for MarketplaceBackupConfig {
 /// Where a service's backups go, as it is shown: with no key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BackupsTo {
-    pub bucket: String,
+    pub place: BucketPlace,
     /// Whether that is the team's own bucket, opened with the team's key.
     pub own_bucket: bool,
+    /// When it is backed up by itself; `None` means on demand only.
+    pub schedule: Option<CronSchedule>,
+}
+
+impl BackupsTo {
+    /// Whether nothing goes there any more: it was the team's bucket, and `teams`, the one the team has now, is another.
+    pub fn changed(&self, teams: Option<&BucketPlace>) -> bool {
+        self.own_bucket && !teams.is_some_and(|teams| same_bucket(teams, &self.place))
+    }
 }
 
 impl From<&MarketplaceBackupConfig> for BackupsTo {
     fn from(config: &MarketplaceBackupConfig) -> Self {
-        Self { bucket: config.place.bucket.clone(), own_bucket: config.key == BackupKey::Teams }
+        Self {
+            place: config.place.clone(),
+            own_bucket: matches!(config.key, BackupKey::Teams { .. }),
+            schedule: config.schedule.clone(),
+        }
     }
 }
 

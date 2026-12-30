@@ -158,11 +158,13 @@ where
         let bucket =
             buckets.open(team, &place, &access_key, &secret).map_err(MarketplaceError::Unaddressable)?;
         check_storage(&bucket, self.clock).await?;
+        let seal = |secret: &str, access_key: &str| {
+            self.sealer.seal(secret, &backup_secret_context(&service.id, team, &place, access_key))
+        };
         let key = if teams {
-            BackupKey::Teams
+            BackupKey::Teams { sealed_nothing: seal("", "") }
         } else {
-            let context = backup_secret_context(&service.id, team, &place, &access_key);
-            BackupKey::Own { sealed_secret: self.sealer.seal(&secret, &context), access_key }
+            BackupKey::Own { sealed_secret: seal(&secret, &access_key), access_key }
         };
         self.services
             .set_backup_config(MarketplaceBackupConfig {

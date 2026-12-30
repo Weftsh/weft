@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use weft_domain::marketplace::{MarketplaceLink, MarketplaceService, catalog_entry};
+use weft_domain::marketplace::{BackupsTo, MarketplaceLink, MarketplaceService, catalog_entry};
 use weft_domain::{EnvName, EnvTarget, Project, ProjectId, ServiceId, TeamId};
 use weft_ports::{
     Clock, EnvStore, Ids, MarketplaceStore, MarketplaceStoreError, MoveStore, NewLink, ProjectStore, Sealer,
@@ -166,7 +166,14 @@ where
         service: MarketplaceService,
     ) -> Result<ShownService, MarketplaceError> {
         let projects = self.projects.list(team).await.map_err(unavailable)?;
-        let backups_to = self.services.backup_config(team, &service.id).await?.as_ref().map(Into::into);
+        let backups_to = self.services.backup_config(team, &service.id).await?.as_ref().map(BackupsTo::from);
+        let teams = match &backups_to {
+            Some(BackupsTo { own_bucket: true, .. }) => {
+                self.storage.connection(team).await.map_err(unavailable)?
+            }
+            _ => None,
+        };
+        let teams = teams.as_ref().map(|its| &its.place);
         let server_called = match &service.server {
             Some(on) => {
                 let servers = self.servers.list(team).await.map_err(unavailable)?;
@@ -175,7 +182,7 @@ where
             None => None,
         };
         let now = self.clock.now();
-        Ok(ShownService::of(service.into(), &projects, backups_to, server_called, now))
+        Ok(ShownService::of(service.into(), &projects, backups_to, teams, server_called, now))
     }
 
     /// The variables the service exports, sealed for `project` in each of `targets` and naming the service.

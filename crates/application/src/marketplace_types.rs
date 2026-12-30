@@ -89,17 +89,20 @@ pub struct ShownService {
     pub projects: Vec<ProjectSlug>,
     /// The bucket its backups go to, if it has one.
     pub backups_to: Option<BackupsTo>,
+    /// Whether nothing goes there any more, as the team has another bucket than the one it was.
+    pub bucket_changed: bool,
     /// When its server last called, while that is offline: nothing is known of the service since.
     pub server_silent_since: Option<Timestamp>,
 }
 
 impl ShownService {
-    /// `service` as shown at `now`, with the names of those of its team's `projects` it is linked to. `server_called` is
-    /// when its server last did.
+    /// `service` as shown at `now`, with the names of those of its team's `projects` it is linked to. `team_bucket` is
+    /// the one its team has connected, and `server_called` when its server last did.
     pub fn of(
         service: ListedService,
         projects: &[Project],
         backups_to: Option<BackupsTo>,
+        team_bucket: Option<&BucketPlace>,
         server_called: Option<Timestamp>,
         now: Timestamp,
     ) -> Self {
@@ -111,6 +114,7 @@ impl ShownService {
         names.sort();
         names.dedup();
         let server_silent_since = server_called.filter(|at| Connection::by(*at, now) == Connection::Offline);
-        Self { service, projects: names, backups_to, server_silent_since }
+        let bucket_changed = backups_to.as_ref().is_some_and(|to| to.changed(team_bucket));
+        Self { service, projects: names, backups_to, bucket_changed, server_silent_since }
     }
 }

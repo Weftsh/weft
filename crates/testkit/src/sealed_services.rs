@@ -87,21 +87,26 @@ impl<S: MarketplaceStore + SealedValues> Kind for BackupSecrets<'_, S> {
         self.0
     }
 
-    /// Beside a service backed up to its team's own bucket, which keeps no key here: it is on no page, and stops none.
+    /// Every other service goes by its team's key: what is sealed with it is a value like the rest.
     async fn put(&self, n: u8, sealed: &[u8]) {
-        let own = BackupKey::Own { access_key: format!("AKIA{n}"), sealed_secret: sealed.to_vec() };
-        for (n, key) in [(0, BackupKey::Teams), (n, own)] {
-            self.point(n, key).await;
-        }
+        let sealed = sealed.to_vec();
+        self.point(
+            n,
+            match n % 2 {
+                0 => BackupKey::Teams { sealed_nothing: sealed },
+                _ => BackupKey::Own { access_key: format!("AKIA{n}"), sealed_secret: sealed },
+            },
+        )
+        .await;
     }
 
     async fn read(&self, n: u8) -> Option<(Vec<u8>, String)> {
         let held = self.0.backup_config(&team(1), &service(n)).await.unwrap()?;
         let shown = format!("{held:?}");
-        let BackupKey::Own { access_key, sealed_secret } = held.key else {
-            panic!("a key of its own: {shown}")
-        };
-        Some((sealed_secret, format!("{shown} {access_key}")))
+        Some(match held.key {
+            BackupKey::Own { access_key, sealed_secret } => (sealed_secret, format!("{shown} {access_key}")),
+            BackupKey::Teams { sealed_nothing } => (sealed_nothing, shown),
+        })
     }
 
     async fn remove(&self, n: u8) {

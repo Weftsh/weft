@@ -55,7 +55,7 @@ fn read_backup_config(row: BackupConfigRow) -> Result<MarketplaceBackupConfig, M
         place: BucketPlace::parse(&endpoint, &region, &bucket, Some(&prefix)).map_err(|e| bad(&e))?,
         // What `own_bucket` is computed from.
         key: if access_key.is_empty() {
-            BackupKey::Teams
+            BackupKey::Teams { sealed_nothing: sealed_secret }
         } else {
             BackupKey::Own { access_key, sealed_secret }
         },
@@ -98,7 +98,7 @@ pub(super) async fn set_backup_config(
     let place = &config.place;
     let (access_key, sealed_secret): (&str, &[u8]) = match &config.key {
         BackupKey::Own { access_key, sealed_secret } => (access_key, sealed_secret),
-        BackupKey::Teams => ("", &[]),
+        BackupKey::Teams { sealed_nothing } => ("", sealed_nothing),
     };
     // A schedule that is given again as it was keeps its turn, so that nothing due is lost with a new key.
     sqlx::query(
@@ -299,19 +299,37 @@ pub(super) async fn backups_to(
     stores: &PgStores,
     team: &TeamId,
 ) -> Result<BTreeMap<ServiceId, BackupsTo>, MarketplaceStoreError> {
-    let rows: Vec<(String, String, bool)> =
-        sqlx::query_as("SELECT service, bucket, own_bucket FROM marketplace_backup_config WHERE team = $1")
-            .bind(team.as_str())
-            .fetch_all(&stores.pool)
-            .await
-            .map_err(unavailable)?;
+    let rows: Vec<ConfiguredRow> = sqlx::query_as(concat!(
+        "SELECT ",
+        configured_columns!(),
+        " FROM marketplace_backup_config WHERE team = $1"
+    ))
+    .bind(team.as_str())
+    .fetch_all(&stores.pool)
+    .await
+    .map_err(unavailable)?;
     Ok(configured(rows))
 }
 
+/// What `ConfiguredRow` reads, in its order: nothing of a key.
+macro_rules! configured_columns {
+    () => {
+        "service, own_bucket, schedule, endpoint, region, bucket, prefix"
+    };
+}
+pub(crate) use configured_columns;
+
+pub(super) type ConfiguredRow = (String, bool, Option<String>, String, String, String, String);
+
 /// The services these rows of `marketplace_backup_config` are of, and where their backups go.
-pub(super) fn configured(rows: Vec<(String, String, bool)>) -> BTreeMap<ServiceId, BackupsTo> {
-    let read = |(id, bucket, own_bucket): (String, String, bool)| {
-        ServiceId::parse(&id).map(|id| (id, BackupsTo { bucket, own_bucket }))
+pub(super) fn configured(rows: Vec<ConfiguredRow>) -> BTreeMap<ServiceId, BackupsTo> {
+    let read = |(id, own_bucket, schedule, endpoint, region, bucket, prefix): ConfiguredRow| {
+        let to = BackupsTo {
+            place: BucketPlace::parse(&endpoint, &region, &bucket, Some(&prefix)).map_err(|e| bad(&e))?,
+            own_bucket,
+            schedule: schedule.as_deref().map(CronSchedule::parse).transpose().map_err(|e| bad(&e))?,
+        };
+        Ok::<_, MarketplaceStoreError>((ServiceId::parse(&id).map_err(|e| bad(&e))?, to))
     };
     crate::readable(rows, read).into_iter().collect()
 }

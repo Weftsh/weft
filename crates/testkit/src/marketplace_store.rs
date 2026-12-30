@@ -133,10 +133,7 @@ pub async fn keeps_a_services_id_and_bucket_to_its_team(store: &impl Marketplace
         Ok(Some(config("second"))),
         "one a service, the last one set"
     );
-    assert_eq!(
-        store.backups_to(&ours).await,
-        Ok([(id.clone(), BackupsTo { bucket: "second".to_owned(), own_bucket: false })].into())
-    );
+    assert_eq!(store.backups_to(&ours).await, Ok([(id.clone(), BackupsTo::from(&config("second")))].into()));
 
     goes_by_the_teams_key_and_by_its_own_again(store, config("third")).await;
 
@@ -150,10 +147,14 @@ async fn goes_by_the_teams_key_and_by_its_own_again(
     own: MarketplaceBackupConfig,
 ) {
     let (team, id) = (&own.team, &own.service);
-    let teams = MarketplaceBackupConfig { key: BackupKey::Teams, ..own.clone() };
+    let teams = MarketplaceBackupConfig {
+        key: BackupKey::Teams { sealed_nothing: vec![4, 5] },
+        schedule: None,
+        ..own.clone()
+    };
     store.set_backup_config(teams.clone()).await.unwrap();
     assert_eq!(store.backup_config(team, id).await, Ok(Some(teams)));
-    let to = BackupsTo { bucket: own.place.bucket.clone(), own_bucket: true };
+    let to = BackupsTo { place: own.place.clone(), own_bucket: true, schedule: None };
     assert_eq!(store.backups_to(team).await, Ok([(id.clone(), to)].into()));
     store.set_backup_config(own.clone()).await.unwrap();
     assert_eq!(store.backup_config(team, id).await, Ok(Some(own.clone())));

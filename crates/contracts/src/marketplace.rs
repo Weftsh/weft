@@ -43,6 +43,12 @@ pub struct MarketplaceServiceView {
     /// Whether that is the team's own bucket, opened with the key the team has for it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub own_bucket: bool,
+    /// Whether the team has another bucket by now, or none: nothing is backed up until the service is given a bucket again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bucket_changed: bool,
+    /// When it is backed up by itself, as five cron fields; absent means only when asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup_schedule: Option<String>,
     pub detail: Option<String>,
 }
 

@@ -184,7 +184,7 @@ pub(crate) const BACKUP_CONFIG: Operation = Operation {
         Input { name: "prefix", summary: "Optional object prefix", required: false, flag: false },
         Input {
             name: "schedule",
-            summary: "Optional cron for scheduled backups",
+            summary: "Cron for scheduled backups. Left out, a schedule it had is gone and it is backed up only when asked",
             required: false,
             flag: false,
         },

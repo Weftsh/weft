@@ -67,8 +67,14 @@ pub(crate) fn view(shown: &ShownService) -> MarketplaceServiceView {
         port: shown.service.port,
         projects: shown.projects.iter().map(ToString::to_string).collect(),
         has_backup_config: shown.backups_to.is_some(),
-        backup_bucket: shown.backups_to.as_ref().map(|to| to.bucket.clone()),
+        backup_bucket: shown.backups_to.as_ref().map(|to| to.place.bucket.clone()),
         own_bucket: shown.backups_to.as_ref().is_some_and(|to| to.own_bucket),
+        bucket_changed: shown.bucket_changed,
+        backup_schedule: shown
+            .backups_to
+            .as_ref()
+            .and_then(|to| to.schedule.as_ref())
+            .map(ToString::to_string),
         detail: shown.service.detail.clone(),
     }
 }
@@ -103,12 +109,12 @@ async fn list<S: Stores>(
 ) -> Result<Json<Vec<MarketplaceServiceView>>, Failure> {
     let now = state.clock.now();
     let read = S::marketplace_list(&state, &team, now).await;
-    let MarketplaceList { services, projects, backed, called } =
+    let MarketplaceList { services, projects, backed, bucket, called } =
         read.map_err(MarketplaceError::Unavailable)?;
     let shown = services.into_iter().map(|service| {
         let backups_to = backed.get(&service.id).cloned();
         let server_called = service.server.as_ref().and_then(|on| called.get(on)).copied();
-        view(&ShownService::of(service, &projects, backups_to, server_called, now))
+        view(&ShownService::of(service, &projects, backups_to, bucket.as_ref(), server_called, now))
     });
     Ok(Json(shown.collect()))
 }

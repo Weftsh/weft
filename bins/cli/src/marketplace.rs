@@ -144,13 +144,14 @@ pub(crate) fn text(done: &MarketplaceDone) -> String {
             .collect::<Vec<_>>()
             .join("\n"),
         MarketplaceDone::Shown(view) => format!(
-            "{} ({}) is {}{}. Projects: {}. BYO-S3 backup: {}.{}",
+            "{} ({}) is {}{}. Projects: {}. BYO-S3 backup: {}.{}{}",
             view.name,
             view.template,
             view.status,
             on(view),
             projects_of(view),
             if view.has_backup_config { format!("configured{}", to_bucket(view)) } else { "not configured".to_owned() },
+            bucket_changed(view),
             view.detail.as_deref().map(|why| format!("\n{why}")).unwrap_or_default()
         ),
         MarketplaceDone::Linked(did) => rewired(did, ["Linked", "Would link"], "set in"),
@@ -235,10 +236,25 @@ fn on(view: &MarketplaceServiceView) -> String {
     format!(" on {server}{}", silent.unwrap_or_default())
 }
 
-/// `, to dumps`, or `, to the team's own bucket, dumps`.
+/// `, to dumps`, or `, to the team's own bucket, dumps, on the schedule 0 4 * * *`.
 fn to_bucket(view: &MarketplaceServiceView) -> String {
     let whose = if view.own_bucket { "the team's own bucket, " } else { "" };
-    view.backup_bucket.as_deref().map(|bucket| format!(", to {whose}{bucket}")).unwrap_or_default()
+    let to = view.backup_bucket.as_deref().map(|bucket| format!(", to {whose}{bucket}"));
+    let at = view.backup_schedule.as_deref().map(|at| format!(", on the schedule {at}"));
+    [to, at].into_iter().flatten().collect()
+}
+
+/// That nothing is backed up any more, as the team has another bucket or none, and what to do about it.
+fn bucket_changed(view: &MarketplaceServiceView) -> String {
+    if !view.bucket_changed {
+        return String::new();
+    }
+    let at = view.backup_schedule.as_deref().map(|at| format!(" --schedule '{at}'")).unwrap_or_default();
+    format!(
+        "\nThe team's bucket changed, so nothing is backed up: \
+         `weft marketplace backup-config {} --own-bucket{at}` points it at the one the team has now.",
+        view.name
+    )
 }
 
 fn projects_of(view: &MarketplaceServiceView) -> String {
@@ -249,23 +265,30 @@ fn projects_of(view: &MarketplaceServiceView) -> String {
 mod tests {
     use super::*;
 
+    fn shop_db() -> MarketplaceServiceView {
+        MarketplaceServiceView {
+            id: "svc_1".to_owned(),
+            name: "shop-db".to_owned(),
+            template: "neon".to_owned(),
+            status: "running".to_owned(),
+            server: Some("srv_1".to_owned()),
+            server_silent_since: None,
+            port: Some(5432),
+            projects: vec!["shop".to_owned()],
+            has_backup_config: false,
+            backup_bucket: None,
+            own_bucket: false,
+            bucket_changed: false,
+            backup_schedule: None,
+            detail: None,
+        }
+    }
+
     #[test]
     fn a_service_that_is_stopped_says_why_on_a_line_of_its_own() {
         let shown = |status: &str, detail: Option<&str>| {
-            text(&MarketplaceDone::Shown(MarketplaceServiceView {
-                id: "svc_1".to_owned(),
-                name: "shop-db".to_owned(),
-                template: "neon".to_owned(),
-                status: status.to_owned(),
-                server: Some("srv_1".to_owned()),
-                server_silent_since: None,
-                port: Some(5432),
-                projects: vec!["shop".to_owned()],
-                has_backup_config: false,
-                backup_bucket: None,
-                own_bucket: false,
-                detail: detail.map(str::to_owned),
-            }))
+            let (status, detail) = (status.to_owned(), detail.map(str::to_owned));
+            text(&MarketplaceDone::Shown(MarketplaceServiceView { status, detail, ..shop_db() }))
         };
         let stands = |status| {
             format!("shop-db (neon) is {status} on srv_1. Projects: shop. BYO-S3 backup: not configured.")
@@ -273,6 +296,27 @@ mod tests {
         assert_eq!(shown("running", None), stands("running"));
         let why = "it was filling its server's disk, and was stopped";
         assert_eq!(shown("stopped", Some(why)), format!("{}\n{why}", stands("stopped")));
+    }
+
+    #[test]
+    fn a_service_says_when_it_is_backed_up_and_that_the_teams_bucket_changed() {
+        let shown = |bucket_changed, schedule: Option<&str>| {
+            text(&MarketplaceDone::Shown(MarketplaceServiceView {
+                has_backup_config: true,
+                backup_bucket: Some("dumps".to_owned()),
+                own_bucket: true,
+                bucket_changed,
+                backup_schedule: schedule.map(str::to_owned),
+                ..shop_db()
+            }))
+        };
+        let to = "BYO-S3 backup: configured, to the team's own bucket, dumps";
+        assert!(shown(false, None).ends_with(&format!("{to}.")));
+        assert!(shown(false, Some("0 4 * * *")).ends_with(&format!("{to}, on the schedule 0 4 * * *.")));
+        let said = shown(true, Some("0 4 * * *"));
+        assert!(said.contains("\nThe team's bucket changed, so nothing is backed up: "), "{said}");
+        assert!(said.contains("backup-config shop-db --own-bucket --schedule '0 4 * * *'`"), "{said}");
+        assert!(shown(true, None).contains("backup-config shop-db --own-bucket`"));
     }
 
     #[test]

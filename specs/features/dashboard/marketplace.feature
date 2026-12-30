@@ -50,6 +50,31 @@ Feature: The dashboard: marketplace catalog while Neon is Coming soon
     When I have "shop-db" backed up to the team's bucket at "0 4 * * *"
     Then the control plane is asked for the team's own bucket at "0 4 * * *", and is sent no key
     And "shop-db" is backed up to "The team's bucket, acme-weft"
+    And "shop-db" is backed up to "On the schedule 0 4 * * *"
+
+  Scenario: A schedule a service has is kept when its bucket is chosen again, and leaving it empty says what that does
+    Given the team has the service "shop-db" with no backup yet
+    And "shop-db" is backed up at "0 4 * * *"
+    And the team has connected the bucket "acme-weft"
+    When I open the marketplace signed in as "octocat"
+    And I press "Change bucket for shop-db"
+    Then the team's bucket form for "shop-db" says "Left empty, it is backed up only when asked."
+    When I have "shop-db" backed up to the team's bucket
+    Then the control plane is asked for the team's own bucket at "0 4 * * *", and is sent no key
+
+  Scenario: A service says that nothing is backed up once the team has another bucket, until one is chosen again
+    Given the team has the service "shop-db" with no backup yet
+    And "shop-db" is backed up at "0 4 * * *"
+    And "shop-db" was backed up to the team's bucket "acme-old", which the team has no more
+    And the team has connected the bucket "acme-weft"
+    When I open the marketplace signed in as "octocat"
+    Then "shop-db" is backed up to "Nothing is backed up: acme-old is not the team's bucket any more."
+    And the card of "shop-db" does not say "On the schedule"
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+    When I press "Change bucket for shop-db"
+    And I have "shop-db" backed up to the team's bucket at "0 4 * * *"
+    Then "shop-db" is backed up to "The team's bucket, acme-weft"
 
   Scenario: A team with no bucket is offered only the form for another
     Given the team has the service "shop-db" with no backup yet

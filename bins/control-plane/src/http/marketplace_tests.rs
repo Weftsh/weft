@@ -222,7 +222,11 @@ async fn a_service_is_backed_up_to_the_teams_own_bucket_or_another_and_never_to_
     assert!(refused.to_string().contains("connect one with `weft storage connect`"), "{refused}");
 
     let place = weft_domain::BucketPlace::parse("https://s3.example.com", "auto", "shared", None).unwrap();
-    state.storage(&TeamId::first()).connect(&state.buckets, place, "AKIATEAM", TEAM_SECRET).await.unwrap();
+    state
+        .storage(&TeamId::first())
+        .connect(&state.buckets, place.clone(), "AKIATEAM", TEAM_SECRET)
+        .await
+        .unwrap();
     let mut both = another("prefix");
     both["own_bucket"] = json!(true);
     for (body, says) in [
@@ -243,6 +247,20 @@ async fn a_service_is_backed_up_to_the_teams_own_bucket_or_another_and_never_to_
         assert_eq!((&shown["has_backup_config"], &shown["backup_bucket"]), (&json!(false), &Value::Null));
     }
 
+    let (_, set) = authed(&app, Method::PUT, BUCKET, Some(own.clone())).await;
+    assert_eq!(
+        (&set["bucket_changed"], &set["backup_schedule"]),
+        (&Value::Null, &json!("0 4 * * *")),
+        "{set}"
+    );
+    assert!(state.storage(&TeamId::first()).disconnect().await.unwrap());
+    let (_, shown) = authed(&app, Method::GET, "/v1/marketplace/services/shop-db", None).await;
+    let (_, listed) = authed(&app, Method::GET, "/v1/marketplace/services", None).await;
+    for shown in [&shown, &listed[0]] {
+        assert_eq!((&shown["bucket_changed"], &shown["backup_bucket"]), (&json!(true), &json!("shared")));
+    }
+    state.storage(&TeamId::first()).connect(&state.buckets, place, "AKIATEAM", TEAM_SECRET).await.unwrap();
+
     for (body, bucket, is_own) in [(own, "shared", json!(true)), (another("prefix"), "another", Value::Null)]
     {
         let (status, set) = authed(&app, Method::PUT, BUCKET, Some(body)).await;
@@ -250,6 +268,7 @@ async fn a_service_is_backed_up_to_the_teams_own_bucket_or_another_and_never_to_
         let (_, listed) = authed(&app, Method::GET, "/v1/marketplace/services", None).await;
         for shown in [&set, &listed[0]] {
             assert_eq!((&shown["backup_bucket"], &shown["own_bucket"]), (&json!(bucket), &is_own), "{shown}");
+            assert_eq!(shown["bucket_changed"], Value::Null, "{shown}");
             assert!(
                 !shown.to_string().contains("AKIA") && !shown.to_string().contains(TEAM_SECRET),
                 "{shown}"

@@ -1,17 +1,17 @@
 //! What `marketplace.list` shows of a team, in one statement however many services it has (decision 0265,
-//! `crate::gathered`): its services with their links, its projects, which services have their backups set up, and when
-//! each of its servers last called.
+//! `crate::gathered`): its services with their links, its projects, which services have their backups set up, the bucket
+//! it has connected, and when each of its servers last called.
 
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
 use weft_domain::marketplace::{BackupsTo, ListedService, MarketplaceService};
-use weft_domain::{Project, ServerId, ServiceId, TeamId, Timestamp};
+use weft_domain::{BucketPlace, Project, ServerId, ServiceId, TeamId, Timestamp};
 use weft_ports::MarketplaceStoreError;
 
 use crate::gathered::{gathered, gathered_by_name, rows};
 use crate::marketplace::{ServiceRow, unavailable};
-use crate::marketplace_backups::configured;
+use crate::marketplace_backups::{configured, configured_columns};
 use crate::marketplace_links::linked;
 use crate::projects::{project, project_columns};
 use crate::{PgStores, readable, timestamp};
@@ -24,6 +24,8 @@ pub struct MarketplaceList {
     pub projects: Vec<Project>,
     /// Where the backups go of each service that has a bucket for them.
     pub backed: BTreeMap<ServiceId, BackupsTo>,
+    /// The bucket the team has connected.
+    pub bucket: Option<BucketPlace>,
     /// When each of the team's servers last called.
     pub called: BTreeMap<ServerId, Timestamp>,
 }
@@ -73,10 +75,12 @@ pub(crate) const LIST: &str = concat!(
     gathered_by_name!(project_columns!(), "projects WHERE team = $1", "o.name"),
     ", ",
     gathered!(
-        "service, bucket, own_bucket",
+        configured_columns!(),
         concat!("marketplace_backup_config WHERE team = $1 AND ", of_its_services!()),
         "service"
     ),
+    ", ",
+    gathered!("endpoint, region, bucket, prefix", "storage_connections WHERE team = $1", "team"),
     ", ",
     gathered!("id, last_seen", "servers WHERE team = $1", "id"),
 );
@@ -101,7 +105,8 @@ type ListedRow = (
 );
 
 /// One text a table, in the order `LIST` selects them.
-type Gathered = (Option<String>, Option<String>, Option<String>, Option<String>, Option<String>);
+type Gathered =
+    (Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>);
 
 /// The row its reader takes, with nothing where the password is.
 fn without_password(
@@ -162,10 +167,14 @@ impl PgStores {
         team: &TeamId,
         now: Timestamp,
     ) -> Result<MarketplaceList, MarketplaceStoreError> {
-        let (services, links, projects, backed, called): Gathered =
+        let (services, links, projects, backed, bucket, called): Gathered =
             sqlx::query_as(LIST).bind(team.as_str()).fetch_one(&self.pool).await.map_err(unavailable)?;
         let services = listed(services.as_deref(), links.as_deref()).map_err(unavailable)?;
         let projects: Vec<Map<String, Value>> = rows(projects.as_deref()).map_err(unavailable)?;
+        let bucket: Vec<(String, String, String, String)> = rows(bucket.as_deref()).map_err(unavailable)?;
+        let place = |(endpoint, region, bucket, prefix): (String, String, String, String)| {
+            BucketPlace::parse(&endpoint, &region, &bucket, Some(&prefix))
+        };
         let called: Vec<(String, i64)> = rows(called.as_deref()).map_err(unavailable)?;
         let at = |(id, at): (String, i64)| Some((ServerId::parse(&id).ok()?, timestamp(at)));
         let as_it_stands = |mut service: MarketplaceService| {
@@ -176,6 +185,7 @@ impl PgStores {
             services: services.into_iter().map(as_it_stands).collect(),
             projects: readable(&projects, project),
             backed: configured(rows(backed.as_deref()).map_err(unavailable)?),
+            bucket: readable(bucket, place).pop(),
             called: called.into_iter().filter_map(at).collect(),
         })
     }

@@ -53,7 +53,7 @@ async fn services(
             let config = state.marketplace.backup_config(team, &service.id).await.map_err(said)?;
             let Some(config) = config else { continue };
             let teams = match config.key {
-                BackupKey::Teams => state.storage(team).connection().await.map_err(said)?,
+                BackupKey::Teams { .. } => state.storage(team).connection().await.map_err(said)?,
                 BackupKey::Own { .. } => None,
             };
             let teams = teams.map(|connected| connected.connected_at);

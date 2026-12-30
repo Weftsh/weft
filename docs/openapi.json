@@ -2706,6 +2706,17 @@
               "null"
             ]
           },
+          "backup_schedule": {
+            "description": "When it is backed up by itself, as five cron fields; absent means only when asked.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bucket_changed": {
+            "description": "Whether the team has another bucket by now, or none: nothing is backed up until the service is given a bucket again.",
+            "type": "boolean"
+          },
           "detail": {
             "type": [
               "string",
@@ -8384,7 +8395,7 @@
                     "type": "string"
                   },
                   "schedule": {
-                    "description": "Optional cron for scheduled backups",
+                    "description": "Cron for scheduled backups. Left out, a schedule it had is gone and it is backed up only when asked",
                     "type": "string"
                   },
                   "secret": {

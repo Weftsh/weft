@@ -658,7 +658,7 @@ Say where a stateful marketplace service is backed up to: the team's own bucket,
 | `access_key` | optional | Access key id |
 | `secret` | optional | Secret access key |
 | `prefix` | optional | Optional object prefix |
-| `schedule` | optional | Optional cron for scheduled backups |
+| `schedule` | optional | Cron for scheduled backups. Left out, a schedule it had is gone and it is backed up only when asked |
 
 ## `weft marketplace backup`
 

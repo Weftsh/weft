@@ -10,8 +10,17 @@ import { Button, Confirm, cx, Notice, SelectField, TextField } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
 import { asApiError } from "./api-error.ts";
+import { startsFrom } from "./current.tsx";
 import { projectHref } from "./links.ts";
-import { afterRewiring, deleting, restoring, standing, unlinking } from "./marketplace-words.ts";
+import {
+  afterRewiring,
+  backedUpTo,
+  backedUpWhen,
+  deleting,
+  restoring,
+  standing,
+  unlinking,
+} from "./marketplace-words.ts";
 import { NotRead } from "./old-answer.tsx";
 import { Setting } from "./setting.tsx";
 import { useOperation } from "./use-operation.ts";
@@ -149,94 +158,102 @@ function Links({
   );
 }
 
-/** Where the backups go now, in words. */
-function backedUpTo({ has_backup_config: kept, backup_bucket: bucket, own_bucket: teams }: MarketplaceService): string {
-  if (!kept) return "None chosen, so nothing is backed up";
-  if (teams) return `The team's bucket, ${bucket}`;
-  return bucket ? `${bucket}, a bucket you chose` : "A bucket you chose";
-}
-
 const text = (form: FormData, name: string) => String(form.get(name) ?? "");
 
-function BackupForms({
-  service,
-  pending,
-  save,
-}: {
-  service: MarketplaceService;
-  pending: boolean;
-  save: (to: Omit<Inputs["marketplace.backup_config"], "service">) => void;
-}) {
-  const storage = useOperation("storage.show", {});
-  // Neither form before it is known whether there are two: the second would move down as the first came.
-  if (!storage.data && !storage.error) {
-    return (
-      <p aria-busy="true" className="text-sm text-muted-foreground">
-        Loading the team&apos;s bucket…
-      </p>
+// The schedule it has stands in the form, and is written back with whatever bucket is chosen.
+const BackupForms = startsFrom(
+  "marketplace.list",
+  function Forms({
+    service,
+    pending,
+    save,
+  }: {
+    service: MarketplaceService;
+    pending: boolean;
+    save: (to: Omit<Inputs["marketplace.backup_config"], "service">) => void;
+  }) {
+    const storage = useOperation("storage.show", {});
+    // Neither form before it is known whether there are two: the second would move down as the first came.
+    if (!storage.data && !storage.error) {
+      return (
+        <p aria-busy="true" className="text-sm text-muted-foreground">
+          Loading the team&apos;s bucket…
+        </p>
+      );
+    }
+    const teams = storage.data?.bucket?.bucket;
+    function submit(event: FormEvent<HTMLFormElement>, own: boolean) {
+      event.preventDefault();
+      const form = new FormData(event.currentTarget);
+      const schedule = text(form, "schedule") || undefined;
+      if (own) return save({ own_bucket: true, schedule });
+      save({
+        endpoint: text(form, "endpoint"),
+        region: text(form, "region"),
+        bucket: text(form, "bucket"),
+        access_key: text(form, "access_key"),
+        secret: text(form, "secret"),
+        prefix: text(form, "prefix") || undefined,
+        schedule,
+      });
+    }
+    const copied = `Everything ${service.name} holds is copied to this bucket with each backup.`;
+    const kept = service.backup_schedule ?? "";
+    const schedule = (label: string) => (
+      <TextField
+        key={kept}
+        name="schedule"
+        label={label}
+        defaultValue={kept}
+        description="Left empty, it is backed up only when asked."
+        autoComplete="off"
+        spellCheck={false}
+      />
     );
-  }
-  const teams = storage.data?.bucket?.bucket;
-  function submit(event: FormEvent<HTMLFormElement>, own: boolean) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const schedule = text(form, "schedule") || undefined;
-    if (own) return save({ own_bucket: true, schedule });
-    save({
-      endpoint: text(form, "endpoint"),
-      region: text(form, "region"),
-      bucket: text(form, "bucket"),
-      access_key: text(form, "access_key"),
-      secret: text(form, "secret"),
-      prefix: text(form, "prefix") || undefined,
-      schedule,
-    });
-  }
-  const copied = `Everything ${service.name} holds is copied to this bucket with each backup.`;
-  const schedule = (label: string) => <TextField name="schedule" label={label} autoComplete="off" spellCheck={false} />;
-  return (
-    <div className="grid gap-5">
-      {storage.error ? <NotRead read={storage} what="the team's bucket" /> : null}
-      {teams ? (
+    return (
+      <div className="grid gap-5">
+        {storage.error ? <NotRead read={storage} what="the team's bucket" /> : null}
+        {teams ? (
+          <form
+            onSubmit={(event) => submit(event, true)}
+            aria-label={`Back up ${service.name} to the team's bucket`}
+            className="grid gap-3 sm:grid-cols-2"
+          >
+            <p className="text-sm text-muted-foreground sm:col-span-2">
+              <span className="font-mono text-foreground">{teams}</span>, with the key the team has for it. Whoever can
+              read that bucket can read these backups.
+            </p>
+            {schedule("Schedule (cron)")}
+            <div className="flex items-end">
+              <Button type="submit" disabled={pending} focusableWhenDisabled data-agent-confirm={copied}>
+                Use the team&apos;s bucket
+              </Button>
+            </div>
+          </form>
+        ) : null}
         <form
-          onSubmit={(event) => submit(event, true)}
-          aria-label={`Back up ${service.name} to the team's bucket`}
-          className="grid gap-3 sm:grid-cols-2"
+          onSubmit={(event) => submit(event, false)}
+          aria-label={`Where ${service.name} is backed up`}
+          className={cx("grid gap-3 sm:grid-cols-2", teams && "border-t border-border pt-4")}
         >
-          <p className="text-sm text-muted-foreground sm:col-span-2">
-            <span className="font-mono text-foreground">{teams}</span>, with the key the team has for it. Whoever can
-            read that bucket can read these backups.
-          </p>
-          {schedule("Schedule (cron)")}
+          {teams ? <p className="text-sm font-medium sm:col-span-2">Or another bucket</p> : null}
+          <TextField name="endpoint" label="S3 endpoint" required autoComplete="off" spellCheck={false} />
+          <TextField name="region" label="Region" required autoComplete="off" spellCheck={false} />
+          <TextField name="bucket" label="Bucket" required autoComplete="off" spellCheck={false} />
+          <TextField name="prefix" label="Prefix" autoComplete="off" spellCheck={false} />
+          <TextField name="access_key" label="Access key" required autoComplete="off" spellCheck={false} />
+          <TextField name="secret" label="Secret" required secret spellCheck={false} />
+          {schedule(teams ? "Its schedule (cron)" : "Schedule (cron)")}
           <div className="flex items-end">
             <Button type="submit" disabled={pending} focusableWhenDisabled data-agent-confirm={copied}>
-              Use the team&apos;s bucket
+              Save
             </Button>
           </div>
         </form>
-      ) : null}
-      <form
-        onSubmit={(event) => submit(event, false)}
-        aria-label={`Where ${service.name} is backed up`}
-        className={cx("grid gap-3 sm:grid-cols-2", teams && "border-t border-border pt-4")}
-      >
-        {teams ? <p className="text-sm font-medium sm:col-span-2">Or another bucket</p> : null}
-        <TextField name="endpoint" label="S3 endpoint" required autoComplete="off" spellCheck={false} />
-        <TextField name="region" label="Region" required autoComplete="off" spellCheck={false} />
-        <TextField name="bucket" label="Bucket" required autoComplete="off" spellCheck={false} />
-        <TextField name="prefix" label="Prefix" autoComplete="off" spellCheck={false} />
-        <TextField name="access_key" label="Access key" required autoComplete="off" spellCheck={false} />
-        <TextField name="secret" label="Secret" required secret spellCheck={false} />
-        {schedule(teams ? "Its schedule (cron)" : "Schedule (cron)")}
-        <div className="flex items-end">
-          <Button type="submit" disabled={pending} focusableWhenDisabled data-agent-confirm={copied}>
-            Save
-          </Button>
-        </div>
-      </form>
-    </div>
-  );
-}
+      </div>
+    );
+  },
+);
 
 function BackupBucket({ service, onChanged }: { service: MarketplaceService; onChanged: () => void }) {
   const { said, pending, change } = useChange(onChanged);
@@ -246,7 +263,8 @@ function BackupBucket({ service, onChanged }: { service: MarketplaceService; onC
       label="Backup bucket"
       state={
         <div className="grid gap-2">
-          {backedUpTo(service)}
+          <p className={service.bucket_changed ? "font-medium text-danger" : undefined}>{backedUpTo(service)}</p>
+          {service.has_backup_config && !service.bucket_changed ? <p>{backedUpWhen(service)}</p> : null}
           {said}
         </div>
       }

@@ -123,7 +123,7 @@ pub struct BackupConfigArgs {
     /// Optional object prefix
     #[arg(long, conflicts_with = "own_bucket")]
     pub prefix: Option<String>,
-    /// Optional cron for scheduled backups
+    /// Cron for scheduled backups. Left out, a schedule it had is gone and it is backed up only when asked
     #[arg(long)]
     pub schedule: Option<String>,
 }

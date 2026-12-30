@@ -175,8 +175,10 @@ await step("a service is backed up to the bucket its team has connected with no 
     const set = await op("marketplace backup-config own-db --own-bucket", { code: 0 });
     includes(set.out, "to the team's own bucket, walk-own", "what it says");
     lacks(set.all, "walk-key", "what it says");
-    equal(await psql("SELECT own_bucket, access_key = '', length(sealed_secret) FROM marketplace_backup_config"), "t|t|0", "what is kept of the key");
+    equal(await psql("SELECT own_bucket, access_key = '', length(sealed_secret) > 0 FROM marketplace_backup_config"), "t|t|t", "what is kept of the key: none, and a sealed empty text the release before can open");
+    lacks((await op("marketplace show own-db", { code: 0 })).out, "bucket changed", "what the service says before");
     await connect("walk-another");
+    includes((await op("marketplace show own-db", { code: 0 })).out, "The team's bucket changed, so nothing is backed up", "what the service says once the team has another");
     includes((await op("marketplace backup own-db", { code: 6 })).all, "the team's bucket changed: the service's backups go to walk-own/weft", "the refusal once the team has another");
     await op("marketplace backup-config own-db --own-bucket", { code: 0 });
     includes((await op("marketplace backup own-db", { code: 0 })).out, "Started backup", "a backup once it is pointed there");
