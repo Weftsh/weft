@@ -36,6 +36,8 @@ const USAGE: &str = "`shake` takes `--base <commit>` (default origin/main), `--t
 mod edited;
 #[path = "shake_dashboard.rs"]
 mod in_a_browser;
+#[path = "shake_containers.rs"]
+mod in_containers;
 #[path = "shake_scenarios.rs"]
 mod in_scenarios;
 #[path = "shake_scripts.rs"]
@@ -49,9 +51,9 @@ mod selection;
 #[path = "shake_together.rs"]
 mod together;
 
-use edited::{code, tests_in};
+use edited::tests_in;
 use results::{Ended, Of};
-use selection::{Program, everywhere, list, selection};
+use selection::{Program, by_a_macro, everywhere, is, list, named, selection};
 
 /// A package and a test of it: by its function's name as found in a file, by its whole path as nextest lists it.
 type Test = (String, String);
@@ -66,12 +68,16 @@ struct Batch {
     /// The programs whose tests are run together in one process as well.
     programs: Vec<Program>,
     env: Vec<(&'static str, String)>,
+    /// What runs these as root and takes away what they leave, for the tests that make containers.
+    held: Option<in_containers::Held>,
 }
 
 /// What runs, and what is said of the tests that do not.
 #[derive(Default)]
 struct Asked<'a> {
     tests: Vec<Test>,
+    /// Those that make containers, which run only when asked for by name.
+    containers: Vec<Test>,
     /// The one name asked for, if it was.
     one: Option<&'a str>,
     scenarios: Vec<Named>,
@@ -104,11 +110,16 @@ fn asked<'a>(root: &Path, args: &[&'a str]) -> Result<Asked<'a>> {
         ["--base", base] => of_the_change(root, base),
         ["--test", name] if !function(name).is_empty() => {
             let (left, tests) = apart(named(root, name)?);
-            let left = edited::left(&left, None);
-            if tests.is_empty() && !left.is_empty() {
-                return Err(format!("{name} is left out, so nothing ran\n{left}").into());
+            let (containers, left): (Vec<Test>, _) =
+                left.into_iter().partition(|(package, _)| package == containers::CRATE);
+            let mut left = edited::left(&left, None);
+            if tests.is_empty() && containers.is_empty() {
+                if !left.is_empty() {
+                    return Err(format!("{name} is left out, so nothing ran\n{left}").into());
+                }
+                left = in_containers::NOT_AMONG_THEM.to_owned();
             }
-            Ok(Asked { tests, one: Some(name), left, ..Asked::default() })
+            Ok(Asked { tests, containers, one: Some(name), left, ..Asked::default() })
         }
         _ => Ok(Asked { scenarios: in_scenarios::named(root, args, false)?, ..Asked::default() }),
     }
@@ -121,8 +132,17 @@ fn apart(found: BTreeSet<Test>) -> (Vec<Test>, Vec<Test>) {
 
 /// Runs what is `asked` for beside the loops, each of which is `program`, and says how each kind of it went.
 fn shaken(root: &Path, program: &Path, asked: Asked) -> Result {
-    let Asked { tests: chosen, one, scenarios, scripts, .. } = asked;
-    let mut batches: Vec<Batch> = tests(root, &chosen, one)?.into_iter().collect();
+    let Asked { tests: chosen, containers, one, scenarios, scripts, .. } = asked;
+    let held = (!containers.is_empty()).then(|| in_containers::Held::start(root)).transpose()?;
+    let mut batches = Vec::new();
+    // With none in a file it is a macro's, in some other crate; but not when the container tests have the name.
+    if held.is_none() || !chosen.is_empty() {
+        batches.extend(tests(root, &chosen, one)?);
+    }
+    if let Some(held) = held {
+        let batch = tests(root, &containers, one)?;
+        batches.extend(batch.map(|batch| in_containers::batch(batch, held)).transpose()?);
+    }
     if !scenarios.is_empty() {
         batches.push(in_scenarios::batch(root, scenarios)?);
     }
@@ -157,7 +177,7 @@ fn shaken(root: &Path, program: &Path, asked: Asked) -> Result {
     };
     let loops = Loops::start(count, program, &[shake_loops::COMMAND])?;
     let started = Instant::now();
-    for (batch, left) in batches.iter().zip((1..=kinds).rev()) {
+    for (batch, left) in batches.iter_mut().zip((1..=kinds).rev()) {
         tell(batch.of.count(batch.listed.len()));
         let ceiling = CEILING.saturating_sub(started.elapsed()) / left;
         all.push(shake(root, batch, limit, ceiling)?.judge(&batch.listed));
@@ -195,7 +215,8 @@ fn of_the_change(root: &Path, base: &str) -> Result<Asked<'static>> {
         [] => String::new(),
         left => edited::left(left, Some(&edited::edited(root, base, &files)?)),
     };
-    Ok(Asked { tests, one: None, scenarios, scripts: in_scripts::among(root, &files)?, left })
+    let scripts = in_scripts::among(root, &files)?;
+    Ok(Asked { tests, scenarios, scripts, left, ..Asked::default() })
 }
 
 /// Builds the tests of those `chosen`, or those of the `one` name asked for; nothing when there is none.
@@ -215,8 +236,15 @@ fn tests(root: &Path, chosen: &[Test], one: Option<&str>) -> Result<Option<Batch
         Some(name) if listed.is_empty() => Err(format!("nextest lists no test named {name}").into()),
         _ if listed.is_empty() => Ok(None),
         // One test shares with nobody.
-        Some(_) => Ok(Some(Batch { of: Of::Tests, selected, listed, programs: Vec::new(), env: Vec::new() })),
-        None => Ok(Some(Batch { of: Of::Tests, selected, listed, programs, env: Vec::new() })),
+        Some(_) => Ok(Some(Batch {
+            of: Of::Tests,
+            selected,
+            listed,
+            programs: Vec::new(),
+            env: Vec::new(),
+            held: None,
+        })),
+        None => Ok(Some(Batch { of: Of::Tests, selected, listed, programs, env: Vec::new(), held: None })),
     }
 }
 
@@ -289,30 +317,6 @@ fn function(name: &str) -> &str {
     name.rsplit("::").next().unwrap_or(name)
 }
 
-/// The tests of that name in any file; none when a file has the word and it is no test there.
-fn named(root: &Path, name: &str) -> Result<BTreeSet<Test>> {
-    let name = function(name);
-    let files = Command::new("git")
-        .args(["ls-files", "--cached", "--others", "--exclude-standard", "-z", "*.rs"])
-        .current_dir(root)
-        .output()?;
-    let text = |file: &String| std::fs::read_to_string(root.join(file)).unwrap_or_default();
-    let files = String::from_utf8_lossy(&files.stdout);
-    // Only these are read as code, which takes seconds for all there are.
-    let files: Vec<String> =
-        files.split_terminator('\0').map(str::to_owned).filter(|file| text(file).contains(name)).collect();
-    let mut found = tests_of(root, &files)?;
-    found.retain(|(_, found)| found == name);
-    // In code: a build of every package is too much for a word in a comment.
-    let has_the_word = |file: &String| {
-        code(&text(file)).split(|c: char| c != '_' && !c.is_alphanumeric()).any(|word| word == name)
-    };
-    if found.is_empty() && !files.iter().any(has_the_word) {
-        return Err(format!("no Rust file has a test named {name}").into());
-    }
-    Ok(found)
-}
-
 fn tests_of(root: &Path, files: &[String]) -> Result<BTreeSet<Test>> {
     in_packages(root, files, |_, text| Ok(tests_in(text)))
 }
@@ -333,16 +337,6 @@ fn in_packages(
     Ok(found)
 }
 
-/// Whether a macro names the test: `$case` is no name, and would be an end of line to nextest.
-fn by_a_macro(name: &str) -> bool {
-    name.contains('$')
-}
-
-/// Whether the test nextest lists is the one found in a file.
-fn is(listed: &Test, found: &Test) -> bool {
-    listed.0 == found.0 && function(&listed.1) == found.1
-}
-
 /// Whether a batch is stopped now: at its limit, or later when not `any` of it had come to its end by then.
 fn is_over(spent: Duration, limit: Duration, ceiling: Duration, any: bool) -> bool {
     spent >= limit && (spent >= ceiling || any)
@@ -354,7 +348,7 @@ fn folder() -> std::io::Result<TempFolder> {
 }
 
 /// Runs a batch until each of it had its runs or its time is over, and ends whatever it left running.
-fn shake(root: &Path, batch: &Batch, limit: Duration, ceiling: Duration) -> Result<Ended> {
+fn shake(root: &Path, batch: &mut Batch, limit: Duration, ceiling: Duration) -> Result<Ended> {
     let dir = folder()?;
     let (json, log) = (dir.join("json"), dir.join("log"));
     let runs = RUNS.to_string();
@@ -363,6 +357,7 @@ fn shake(root: &Path, batch: &Batch, limit: Duration, ceiling: Duration) -> Resu
     args.extend(["--final-status-level", "none", "--color", "never", "--no-input-handler"]);
     args.extend(batch.selected.iter().map(String::as_str));
     let env = batch.env.iter().map(|(name, value)| (*name, value.as_str()));
+    let env = env.chain(batch.held.iter().map(|held| (held.runner.0.as_str(), held.runner.1.as_str())));
     let env: Vec<(&str, &str)> = env.chain([("NEXTEST_EXPERIMENTAL_LIBTEST_JSON", "1")]).collect();
     let mut nextest = command(root, &cargo(), &args, &env)?
         .env(leftovers::MARK, &*dir)
@@ -380,12 +375,18 @@ fn shake(root: &Path, batch: &Batch, limit: Duration, ceiling: Duration) -> Resu
         let spent = started.elapsed();
         if stopped.is_none() && spent >= limit && is_over(spent, limit, ceiling, results::any(&read(&json)?))
         {
+            if let Some(held) = &mut batch.held {
+                held.note()?;
+            }
             // nextest stops its tests, and kills those that do not end in ten seconds.
             let asked = Command::new("kill").args(["-TERM", &nextest.id().to_string()]).status()?;
             stopped = asked.success().then_some(spent);
         }
         std::thread::sleep(Duration::from_millis(100));
     };
+    if let Some(held) = &mut batch.held {
+        held.end()?;
+    }
     leftovers::end(&dir)?;
     let (json, log, success) = (read(&json)?, read(&log)?, status.success());
     Ok(Ended { of: batch.of, json, log, stopped, success })

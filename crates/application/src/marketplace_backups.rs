@@ -10,6 +10,7 @@ use weft_domain::marketplace::{
 use weft_domain::{BackupId, BucketPlace, ServiceWorkId, TeamId, Timestamp};
 use weft_ports::{Clock, EnvStore, Ids, MarketplaceStore, ProjectStore, Sealer, Tokens};
 
+use super::marketplace_deleting::did_not_fail_to_start;
 use super::{Marketplace, MarketplaceError, backup_secret_context, not_now, unavailable};
 
 /// The backup or restore in hand, as the service's server is to run it: with its bucket's key opened.
@@ -52,6 +53,7 @@ where
 {
     pub async fn backup(&self, team: &TeamId, name: &str) -> Result<BackupRecord, MarketplaceError> {
         let service = self.require(team, name).await?;
+        did_not_fail_to_start(&service)?;
         let config = self.backed_up(team, &service, |template| template.backup.byo_s3).await?;
         let id = BackupId::parse(&self.ids.next("bak")).map_err(unavailable)?;
         let record = service.new_backup(id, config.place, self.clock.now());
@@ -68,6 +70,7 @@ where
         backup: &str,
     ) -> Result<BackupRecord, MarketplaceError> {
         let service = self.require(team, name).await?;
+        did_not_fail_to_start(&service)?;
         let config = self.backed_up(team, &service, |template| template.backup.restore).await?;
         let none = || MarketplaceError::NoBackupRecord(backup.to_owned());
         let id = BackupId::parse(backup).map_err(|_| none())?;

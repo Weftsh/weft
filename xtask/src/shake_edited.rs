@@ -131,8 +131,11 @@ pub(super) fn left(left: &[Test], edited: Option<&BTreeSet<Test>>) -> String {
             said.push(format!("the change itself adds or edits {these} of them{others}{colon}"));
         }
         said.extend(named.iter().map(|(package, name)| format!("  {package} {name}")));
-        let who = if package == containers::CRATE { " as root" } else { "" };
-        said.push(format!("to run one{who}: cargo nextest run -p {package} <name>"));
+        said.push(if package == containers::CRATE {
+            "to run one, as root or with sudo: cargo xtask shake --test <name>".to_owned()
+        } else {
+            format!("to run one: cargo nextest run -p {package} <name>")
+        });
     }
     said.join("\n")
 }

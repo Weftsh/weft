@@ -119,10 +119,13 @@ fn a_test_put_between_two_others_is_added_and_they_are_as_they_were() {
 /// A repository of a crate whose tests are left out, with `FILE` in it, on a branch of its own.
 fn repo(name: &str) -> Repo {
     let repo = Repo::new(&format!("shake-edited-{name}"));
-    repo.write("Cargo.toml", "[workspace]\nmembers = [\"runc\"]\nresolver = \"2\"\n");
-    let package = containers::CRATE;
-    let manifest = format!("[package]\nname = \"{package}\"\nversion = \"0.0.0\"\nedition = \"2021\"\n");
-    repo.write("runc/Cargo.toml", &manifest);
+    repo.write("Cargo.toml", "[workspace]\nmembers = [\"runc\", \"images\"]\nresolver = \"2\"\n");
+    for (folder, package) in [("runc", containers::CRATE), ("images", images::CRATE)] {
+        let manifest = format!("[package]\nname = \"{package}\"\nversion = \"0.0.0\"\nedition = \"2021\"\n");
+        repo.write(&format!("{folder}/Cargo.toml"), &manifest);
+    }
+    let of_images = "#[test]\nfn builds() {}\n\n#[test]\nfn first() {}\n";
+    repo.write("images/src/lib.rs", of_images);
     repo.write("runc/src/lib.rs", FILE);
     repo.write("runc/src/mains.rs", "#[test]\nfn of_main() {}\n");
     let scripted = "crates/features/src/scripted.rs";
@@ -157,7 +160,7 @@ fn takes_what_is_committed_and_what_is_not_and_every_test_of_a_new_file() {
     assert!(refused.contains("gone is no commit this clone has"), "{refused}");
 }
 
-const RUN_ONE: &str = "to run one as root: cargo nextest run -p weft-adapter-runc <name>";
+const RUN_ONE: &str = "to run one, as root or with sudo: cargo xtask shake --test <name>";
 
 #[test]
 fn a_change_of_tests_that_do_not_run_ends_by_naming_its_own_and_counting_the_others() {
@@ -185,12 +188,33 @@ fn a_change_of_tests_that_do_not_run_ends_by_naming_its_own_and_counting_the_oth
 #[test]
 fn a_test_asked_for_by_name_that_is_left_out_is_refused_with_what_runs_it() {
     let repo = repo("named");
-    let refused = asked(&repo.dir, &["--test", "inside::second"]).err().unwrap().to_string();
+    let refused = asked(&repo.dir, &["--test", "tests::builds"]).err().unwrap().to_string();
     assert!(
-        refused.starts_with("inside::second is left out, so nothing ran\nleft out: 1 test of"),
+        refused.starts_with("tests::builds is left out, so nothing ran\nleft out: 1 test of"),
         "{refused}"
     );
-    assert!(refused.ends_with(&format!("\n  weft-adapter-runc second\n{RUN_ONE}")), "{refused}");
+    let run_one = "to run one: cargo nextest run -p weft-adapter-buildah <name>";
+    assert!(refused.ends_with(&format!("\n  weft-adapter-buildah builds\n{run_one}")), "{refused}");
+}
+
+#[test]
+fn a_test_that_makes_a_container_runs_when_asked_for_by_name_and_a_macros_is_said_not_to() {
+    let repo = repo("containers");
+    let container = asked(&repo.dir, &["--test", "inside::second"]).unwrap();
+    assert_eq!(
+        (container.containers, container.tests),
+        (runc(&["second"]).into_iter().collect(), Vec::new())
+    );
+    assert_eq!(container.left, "");
+
+    let both = asked(&repo.dir, &["--test", "first"]).unwrap();
+    assert_eq!(both.containers, Vec::from_iter(runc(&["first"])));
+    assert!(both.left.contains("left out: 1 test of weft-adapter-buildah"), "{}", both.left);
+
+    repo.write("runc/src/macros.rs", "cases!(of_a_macro);\n");
+    let macros = asked(&repo.dir, &["--test", "of_a_macro"]).unwrap();
+    assert!(macros.containers.is_empty() && macros.tests.is_empty());
+    assert!(macros.left.contains("weft-adapter-runc"), "{}", macros.left);
 }
 
 #[test]

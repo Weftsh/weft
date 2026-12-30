@@ -177,6 +177,8 @@ async fn a_change_to_the_variables_is_kept_and_deploys_nothing() {
             let (mut path, mut body) = (path.to_owned(), body.clone());
             match body.as_object_mut() {
                 Some(body) => drop(body.insert("dry_run".to_owned(), json!(dry_run))),
+                // The service has no bucket for its backups.
+                None if path == service => path = format!("{path}?without_backup=true&dry_run={dry_run}"),
                 None => path = format!("{path}?dry_run={dry_run}"),
             }
             let body = Some(body).filter(|body| !body.is_null());

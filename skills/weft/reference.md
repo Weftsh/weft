@@ -603,6 +603,7 @@ Delete a marketplace service, but not its backups, which another service of its 
 | Input | | What it is |
 | --- | --- | --- |
 | `service` | required | The marketplace service's name |
+| `without_backup` | flag | Delete it without a last backup: what was written since its newest complete one is lost |
 | `dry_run` | flag | Say what would happen, and change nothing |
 | `no_redeploy` | flag | Change the variable only: what runs keeps its values until its next deploy |
 
