@@ -41,9 +41,9 @@ where
     T: Tokens + ?Sized,
 {
     /// Links the service to the project in `environment`: production alone where none is named, as a preview, which
-    /// any branch gets, reads and writes the very same database once it is given this. Refused where the project already
-    /// has one of the variables from anywhere else, and where nothing answers for the service: production would be deployed
-    /// again to find no database.
+    /// any branch gets, reads and writes the very same database once it is given this. Refused where the service has no
+    /// variable to write, where the project already has one of them from anywhere else, and where nothing answers for the
+    /// service: production would be deployed again to find no database.
     pub async fn link(
         &self,
         team: &TeamId,
@@ -55,6 +55,9 @@ where
         let project = self.project(team, project).await?;
         let targets = environments(environment, [EnvTarget::Production])?;
         let mut service = self.require(team, name).await?;
+        if catalog_entry(&service.template).is_some_and(|entry| entry.exports.is_empty()) {
+            return Err(MarketplaceError::NothingToLink);
+        }
         did_not_fail_to_start(&service)?;
         if !service.status.is_usable() {
             return Err(MarketplaceError::NotNow { name: name.to_owned(), status: service.status });

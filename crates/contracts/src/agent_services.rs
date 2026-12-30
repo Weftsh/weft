@@ -231,6 +231,26 @@ pub struct RoutedService {
     pub server: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<ServiceLink>,
+    /// Where people reach it; absent for a service nobody opens.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<ServiceAddress>,
+}
+
+/// A service's own address over HTTPS, and what its router checks whoever comes there by.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServiceAddress {
+    /// `<service>-<scope>.<platform domain>`.
+    pub host: String,
+    /// The name to sign in with.
+    pub sign_in_name: String,
+    /// The query parameter that may hold the name and the password too, if the service's program takes one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query_parameter: Option<String>,
+    /// The SHA-256 of the password: every server of the team may read this, so never the password.
+    pub digest: String,
+    /// The addresses Weft has published the host at, as `HostRoute::published`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub published: Vec<core::net::IpAddr>,
 }
 
 /// A project that may reach a service from one of its environments; one linked in both is there twice.

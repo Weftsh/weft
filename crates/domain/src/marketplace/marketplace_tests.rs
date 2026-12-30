@@ -35,6 +35,25 @@ fn catalog_ships_neon_coming_soon_with_its_runtime_written_down() {
     assert_eq!(entries.iter().filter(|e| e.status == TemplateStatus::Available).count(), 0);
 }
 
+/// What is shown of a Postgres service hangs on these: with any of them its answers would say more than they did.
+#[test]
+fn postgres_has_no_address_no_update_in_place_and_nothing_to_say_of_its_backups() {
+    let neon = neon();
+    assert_eq!((neon.door, neon.updates_in_place), (None, false));
+    assert_eq!((neon.runs_commands, neon.backup_holds), (false, None));
+    assert!(!neon.has_newer_than(Some("postgres:15-alpine")));
+}
+
+#[test]
+fn a_newer_image_is_there_for_a_service_made_with_another_whose_data_it_opens() {
+    let made = ServiceTemplate { updates_in_place: true, ..neon().clone() };
+    let newest = made.runtime.as_ref().unwrap().image;
+    assert!(made.has_newer_than(Some("postgres:15-alpine")));
+    assert!(!made.has_newer_than(Some(newest)));
+    assert!(!made.has_newer_than(None), "with none written down it runs the template's");
+    assert!(!ServiceTemplate { runtime: None, ..made }.has_newer_than(Some(newest)));
+}
+
 #[test]
 fn available_templates_always_carry_a_runtime() {
     // REVIEW / decision 0214: never mark an unimplemented template Available (runtime required).
