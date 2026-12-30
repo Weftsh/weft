@@ -49,6 +49,7 @@ mod mcp_hop;
 mod metadata;
 mod migrations;
 mod mutants;
+mod only_tests_build;
 mod orphan_kills;
 mod other_tree;
 mod own_files_by_name;

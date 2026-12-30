@@ -10,6 +10,7 @@ use crate::affected::{self, Plan, Scope};
 use crate::architecture::Architecture;
 use crate::legs::{self, Leg, Part};
 use crate::metadata::{self, cargo};
+use crate::only_tests_build::TestFiles;
 use crate::specs::Specs;
 use crate::{
     Result, astro_css, changelog, layout, map, migrations, rule_pack, rust_tests, scan, tlc, web_graph,
@@ -117,26 +118,28 @@ fn staged(root: &Path) -> Result<Vec<String>> {
 }
 
 pub(crate) fn static_checks(root: &Path) -> Result {
-    let packages = metadata::workspace_packages(root)?;
     let files = scan::repo_files(root)?;
-    let architecture = Architecture::load(root)?;
-    let mut problems = architecture.violations(&packages);
-    problems.extend(scan::forbidden_code(root, &files, &architecture.forbidden_code(&packages)));
-    problems.extend(scan::oversized_files(root, &files));
+    // Beside what is asked first, so that no check waits for it.
+    let (tests, first) = std::thread::scope(|threads| {
+        let first = threads.spawn(|| asked_first(root, &files).map_err(|error| error.to_string()));
+        (TestFiles::of(root, &files), first.join())
+    });
+    let (tests, first) = (tests?, first.map_err(|_| "a static check stopped short: see above")?);
+    let (packages, mut problems) = first?;
     problems.extend(side_by_side(&[
         &|| crate::secret_shapes::found(root, &files),
         &|| crate::secret_shapes::minted(root, &files),
-        &|| crate::public_leaks::shape(root, &files),
+        &|| crate::public_leaks::shape(root, &files, &tests),
         &|| crate::deploy_scripts::shape(root),
         &|| crate::orphan_kills::shape(root, &files),
         &|| crate::date_millis::shape(root, &files),
-        &|| crate::security::shape(root, &files),
-        &|| crate::unnamed_files::shape(root, &files),
+        &|| crate::security::shape(root, &files, &tests),
+        &|| crate::unnamed_files::shape(root, &files, &tests),
         &|| crate::hard_cases::shape(root, &files),
         &|| crate::own_files_by_name::shape(root, &files),
         &|| crate::own_subscriber::shape(root, &files),
         &|| crate::own_tree_ways::shape(root, &files),
-        &|| crate::test_programs::shape(root, &files),
+        &|| crate::test_programs::shape(root, &files, &tests),
         &|| crate::walk_areas::shape(root, &files),
         &|| crate::doc_links::shape(root, &files),
         &|| crate::guide_settings::shape(root, &files),
@@ -169,12 +172,12 @@ pub(crate) fn static_checks(root: &Path) -> Result {
     problems.extend(crate::factory_scripts::shape(root, &files));
     problems.extend(crate::site_buttons::shape(root, &files));
     problems.extend(crate::cursor_paths::shape(root, &files));
-    problems.extend(crate::let_go_ports::shape(root, &files));
+    problems.extend(crate::let_go_ports::shape(root, &files, &tests));
     problems.extend(crate::mcp_hop::shape(root, &files));
     problems.extend(crate::hygiene_root::shape(root));
     problems.extend(crate::started_by_path::shape(root, &files));
     problems.extend(crate::team_sql::shape(root));
-    problems.extend(crate::temp_folders::shape(root, &files));
+    problems.extend(crate::temp_folders::shape(root, &files, &tests));
     problems.extend(crate::timed_steps::shape(root, &files));
     problems.extend(crate::timed_waits::shape(root, &files));
     problems.extend(changelog::shape(root));
@@ -192,6 +195,16 @@ pub(crate) fn static_checks(root: &Path) -> Result {
         eprintln!("  - {problem}");
     }
     Err(format!("{} static check(s) failed", problems.len()).into())
+}
+
+/// The workspace's packages, and what the checks found that go by them or read every file's size.
+fn asked_first(root: &Path, files: &[String]) -> Result<(Vec<metadata::Package>, Vec<String>)> {
+    let packages = metadata::workspace_packages(root)?;
+    let architecture = Architecture::load(root)?;
+    let mut problems = architecture.violations(&packages);
+    problems.extend(scan::forbidden_code(root, files, &architecture.forbidden_code(&packages)));
+    problems.extend(scan::oversized_files(root, files));
+    Ok((packages, problems))
 }
 
 /// What these checks found, in their order. The ones that take longest (a quarter of a second to one, where every other
