@@ -40,8 +40,17 @@ pub(crate) fn going_on(runtime: &RuncRuntime) -> Vec<Proc> {
             .filter_map(Proc::now)
             .collect()
     };
-    // One about to become a `sleep` is named as its shell is, and has none itself.
-    eventually(|| found().iter().filter(|process| child_named(process.pid, "sleep").is_some()).count() >= 3);
+    // One about to become a `sleep` is named as its shell is, and has none itself. So a shell is known by its `sleep`, and
+    // counts from then on: on a busy machine the three seldom have theirs at one and the same look.
+    let mut shells = Vec::new();
+    eventually(|| {
+        for process in found() {
+            if !shells.contains(&process) && child_named(process.pid, "sleep").is_some() {
+                shells.push(process);
+            }
+        }
+        shells.len() >= 3
+    });
     found()
 }
 
