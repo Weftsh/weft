@@ -3,12 +3,14 @@
 //! visitor that would make it.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::extract::Request;
 use axum::http::StatusCode;
 use axum::routing::any;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
+use tokio::time::Instant;
 use tower::ServiceExt;
 use weft_adapter_crypto::{Ed25519Check, Ed25519Signer, IdentityKey};
 use weft_adapter_fakes::ManualClock;
@@ -27,6 +29,12 @@ const WEB_LOGIN: &str = "feature-login--web.preview.test";
 const API: &str = "api.weft.test";
 const API_LOGIN: &str = "feature-login--api.preview.test";
 const ADMIN: &str = "admin.weft.test";
+
+/// Whether a call asked at `began` was held for `wait`.
+pub(super) fn held_for(wait: Duration, began: Instant) -> bool {
+    // ast-grep-ignore: test-limit-counts-a-halt -- the router holds it by the real clock.
+    began.elapsed() >= wait
+}
 
 /// An app that answers with the host it was asked for and every caller header it was sent, or `-`.
 async fn app_saying_who_called() -> String {

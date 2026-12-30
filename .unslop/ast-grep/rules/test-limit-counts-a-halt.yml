@@ -104,55 +104,6 @@ ignores:
   #
   - bins/control-plane/tests/stopping.rs
   #
-  # #2365, the router
-  - bins/router/src/callers_tests.rs
-  #
-  - bins/router/src/calls_across_tests.rs
-  #
-  - bins/router/src/calls_moves_tests.rs
-  #
-  - bins/router/src/comes_to_tests.rs
-  #
-  - bins/router/src/edge_apps_tests.rs
-  #
-  - bins/router/src/edge_moves_tests.rs
-  #
-  - bins/router/src/edge_signed_tests.rs
-  #
-  - bins/router/src/edge_tests.rs
-  #
-  - bins/router/src/handover_tests.rs
-  #
-  - bins/router/src/https_tests.rs
-  #
-  - bins/router/src/kept_body_tests.rs
-  #
-  - bins/router/src/let_in_tests.rs
-  #
-  - bins/router/src/lines_leaving_tests.rs
-  #
-  - bins/router/src/serve_app_tests.rs
-  #
-  - bins/router/src/serve_tls_tests.rs
-  #
-  - bins/router/src/serve_wake_tests.rs
-  #
-  - bins/router/src/services_across_tests.rs
-  #
-  - bins/router/src/services_tests.rs
-  #
-  - bins/router/src/serving_tests.rs
-  #
-  - bins/router/src/spread_on_tests.rs
-  #
-  - bins/router/src/state_tests.rs
-  #
-  - bins/router/src/whole_log_tests.rs
-  #
-  - bins/router/tests/handover.rs
-  #
-  - bins/router/tests/lines.rs
-  #
   # #2366, the agent
   #
   # #2368, the other adapters and the CLI

@@ -4,7 +4,7 @@
 use std::fmt::Debug;
 use std::time::Duration;
 
-use tokio::time::Instant;
+use weft_testkit::time_that_ran::Limit;
 
 /// How long the router may take over anything a test waits for: far longer than it does on any busy machine.
 pub(crate) const DONE_WITHIN: Duration = Duration::from_secs(60);
@@ -17,10 +17,10 @@ pub(crate) async fn comes_to<T: Debug>(
     look: impl AsyncFn() -> T,
     holds: impl Fn(&T) -> bool,
 ) -> T {
-    let deadline = Instant::now() + limit;
+    let until = Limit::of(limit);
     loop {
         // Judged before the look, so that however long this thread was held up, one look is taken after the limit.
-        let last = Instant::now() >= deadline;
+        let last = until.is_over();
         let seen = look().await;
         if holds(&seen) {
             return seen;

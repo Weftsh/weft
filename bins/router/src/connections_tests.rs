@@ -161,7 +161,7 @@ async fn a_websocket_keeps_its_place_until_it_closes() {
         Counted::new(server, place),
         service,
         Stop::never(),
-        Waits::REAL.head,
+        Waits::GIVEN.head,
     ));
     let asked = b"GET / HTTP/1.1\r\nhost: a\r\nconnection: upgrade\r\nupgrade: websocket\r\n\r\n";
     visitor.write_all(asked).await.unwrap();

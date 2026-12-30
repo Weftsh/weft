@@ -10,6 +10,7 @@ use http_body_util::BodyExt;
 use serde_json::json;
 use tower::ServiceExt;
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
 use crate::{RouterState, router};
 
@@ -218,7 +219,7 @@ async fn tells_an_uptime_check_at_once_that_the_app_is_not_running() {
     let dir = data(None, None);
     let mut check = request("GET", "/", "");
     check.headers_mut().insert("user-agent", weft_domain::UPTIME_USER_AGENT.parse().unwrap());
-    let answered = tokio::time::timeout(Duration::from_secs(5), send(&dir, check)).await;
+    let answered = Limit::of(Duration::from_secs(5)).wait_for(send(&dir, check)).await;
     assert_eq!(answered.expect("held an uptime check").0, StatusCode::SERVICE_UNAVAILABLE);
 }
 

@@ -85,6 +85,9 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
   clock goes on. `Limit` of `weft_testkit::time_that_ran`: `is_over()` in a loop, `wait_for(future)` for `timeout`,
   `recv(&receiver)` for `recv_timeout`. The rule pack refuses the clock itself (`test-limit-counts-a-halt`); its note says
   how a line about a real time keeps it.
+- **What must succeed within the product's own limit is given one no halt uses up, or a paused clock**: that limit counts
+  the halt too, and the rule pack does not see it. The router's tests get `Waits::GIVEN`, ten minutes for each
+  (`bins/router/src/waits.rs`), and name a short one only where a test is about it running out.
 - **A step you change is tried in scenarios that use it**: `cargo xtask scenarios` names them after those the change adds
   or edits, at most 12 of `weft-features` and 4 of the dashboard. A step is its words, its function and the comments
   right above it; those come first. A change elsewhere in its file, such as in a helper, counts for every step there.

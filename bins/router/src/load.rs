@@ -324,14 +324,14 @@ mod tests {
 
     #[test]
     fn reports_how_each_apps_replicas_answered_and_the_busiest_one() {
-        let load = Arc::new(Load::default());
+        let (began, load) = (Instant::now(), Arc::new(Load::default()));
         let send = || load.send(&load.matching("prj/rev"), &addresses()).unwrap().1;
         let three: Vec<InFlight> = (0..3).map(|_| send()).collect();
         three.iter().for_each(InFlight::answered);
         let report = load.report(1, 1_000, BTreeSet::new());
         let answers = report.answers["prj/rev"];
         assert_eq!((answers.answered, answers.busiest_replica), (3, 2), "two of three went to one replica");
-        assert!(answers.median_us < 10_000_000, "timed from being sent to the replica: {answers:?}");
+        assert!(u128::from(answers.median_us) <= 2 * began.elapsed().as_micros(), "timed: {answers:?}");
         drop(three);
         assert_eq!(load.report(2, 2_000, BTreeSet::new()).answers["prj/rev"].answered, 3, "for ten seconds");
         for second in 0..10 {
