@@ -8,8 +8,8 @@ use std::collections::BTreeSet;
 use weft_domain::marketplace::{MarketplaceLink, MarketplaceService, catalog_entry};
 use weft_domain::{EnvName, EnvTarget, Project, ProjectId, ServiceId, TeamId};
 use weft_ports::{
-    Clock, EnvStore, Ids, MarketplaceStore, MarketplaceStoreError, NewLink, ProjectStore, Sealer, StoredEnv,
-    Tokens,
+    Clock, EnvStore, Ids, MarketplaceStore, MarketplaceStoreError, MoveStore, NewLink, ProjectStore, Sealer,
+    ServerStore, SpreadStore, StoredEnv, Tokens,
 };
 
 use crate::env_edit::Opened;
@@ -28,11 +28,12 @@ pub struct Rewired {
     pub changed: BTreeSet<EnvTarget>,
 }
 
-impl<M, P, E, X, C, I, T> Marketplace<'_, M, P, E, X, C, I, T>
+impl<M, P, E, S, X, C, I, T> Marketplace<'_, M, P, E, S, X, C, I, T>
 where
     M: MarketplaceStore,
     P: ProjectStore,
     E: EnvStore,
+    S: ServerStore + MoveStore + SpreadStore,
     X: Sealer + ?Sized,
     C: Clock + ?Sized,
     I: Ids + ?Sized,
@@ -165,7 +166,15 @@ where
     ) -> Result<ShownService, MarketplaceError> {
         let projects = self.projects.list(team).await.map_err(unavailable)?;
         let has_backup_config = self.services.backup_config(team, &service.id).await?.is_some();
-        Ok(ShownService::of(service.into(), &projects, has_backup_config))
+        let server_called = match &service.server {
+            Some(on) => {
+                let servers = self.servers.list(team).await.map_err(unavailable)?;
+                servers.into_iter().find(|server| server.id == *on).map(|server| server.last_seen)
+            }
+            None => None,
+        };
+        let now = self.clock.now();
+        Ok(ShownService::of(service.into(), &projects, has_backup_config, server_called, now))
     }
 
     /// The variables the service exports, sealed for `project` in each of `targets` and naming the service.

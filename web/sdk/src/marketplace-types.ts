@@ -24,6 +24,8 @@ export interface MarketplaceService {
   readonly template: string;
   readonly status: string;
   readonly server: string | null;
+  /** When that server last called, while it is offline: `status` is what it last was, and nothing is known since. */
+  readonly server_silent_since?: number;
   readonly port: number | null;
   readonly projects: readonly string[];
   readonly has_backup_config: boolean;

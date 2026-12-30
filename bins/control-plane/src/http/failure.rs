@@ -189,9 +189,13 @@ impl From<MarketplaceError> for Failure {
             | MarketplaceError::Env(_) => ErrorCode::InvalidInput,
             MarketplaceError::UnknownTemplate(_)
             | MarketplaceError::NoService(_)
+            | MarketplaceError::NoServer(_)
             | MarketplaceError::NoProject(_)
             | MarketplaceError::NoBackupRecord(_) => ErrorCode::NotFound,
             MarketplaceError::NameTaken(_)
+            | MarketplaceError::NoServerYet
+            | MarketplaceError::CannotRunOn { .. }
+            | MarketplaceError::NoneCanRunIt(_)
             | MarketplaceError::VariableOfTheTeam { .. }
             | MarketplaceError::VariableOfAnother { .. }
             | MarketplaceError::BackupOfAnother { .. }

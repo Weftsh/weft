@@ -3,7 +3,7 @@
 use std::fmt;
 
 use weft_domain::marketplace::{BackupCapability, ListedService, ServiceTemplate};
-use weft_domain::{Project, ProjectSlug};
+use weft_domain::{Connection, Project, ProjectSlug, Timestamp};
 
 /// BYO-S3 backup credentials and options for [`super::marketplace::Marketplace::configure_backup`].
 /// Debug omits `access_key` and `secret` so a log or failed assertion never prints them.
@@ -66,11 +66,20 @@ pub struct ShownService {
     pub service: ListedService,
     pub projects: Vec<ProjectSlug>,
     pub has_backup_config: bool,
+    /// When its server last called, while that is offline: nothing is known of the service since.
+    pub server_silent_since: Option<Timestamp>,
 }
 
 impl ShownService {
-    /// `service` with the names of those of its team's `projects` it is linked to.
-    pub fn of(service: ListedService, projects: &[Project], has_backup_config: bool) -> Self {
+    /// `service` as shown at `now`, with the names of those of its team's `projects` it is linked to. `server_called` is
+    /// when its server last did.
+    pub fn of(
+        service: ListedService,
+        projects: &[Project],
+        has_backup_config: bool,
+        server_called: Option<Timestamp>,
+        now: Timestamp,
+    ) -> Self {
         let mut names: Vec<ProjectSlug> = service
             .links
             .iter()
@@ -78,6 +87,7 @@ impl ShownService {
             .collect();
         names.sort();
         names.dedup();
-        Self { service, projects: names, has_backup_config }
+        let server_silent_since = server_called.filter(|at| Connection::by(*at, now) == Connection::Offline);
+        Self { service, projects: names, has_backup_config, server_silent_since }
     }
 }

@@ -8,7 +8,9 @@ use weft_domain::marketplace::{
     Pattern, RestoreBy, ServiceStatus, ServiceTemplate, ServiceWork, WorkEnd, catalog_entry,
 };
 use weft_domain::{BackupId, BucketPlace, ServiceWorkId, TeamId, Timestamp};
-use weft_ports::{Clock, EnvStore, Ids, MarketplaceStore, ProjectStore, Sealer, Tokens};
+use weft_ports::{
+    Clock, EnvStore, Ids, MarketplaceStore, MoveStore, ProjectStore, Sealer, ServerStore, SpreadStore, Tokens,
+};
 
 use super::marketplace_deleting::did_not_fail_to_start;
 use super::{Marketplace, MarketplaceError, backup_secret_context, not_now, unavailable};
@@ -41,11 +43,12 @@ impl fmt::Debug for WorkToRun {
     }
 }
 
-impl<M, P, E, X, C, I, T> Marketplace<'_, M, P, E, X, C, I, T>
+impl<M, P, E, S, X, C, I, T> Marketplace<'_, M, P, E, S, X, C, I, T>
 where
     M: MarketplaceStore,
     P: ProjectStore,
     E: EnvStore,
+    S: ServerStore + MoveStore + SpreadStore,
     X: Sealer + ?Sized,
     C: Clock + ?Sized,
     I: Ids + ?Sized,
@@ -134,7 +137,7 @@ where
     }
 }
 
-impl<M, P, E, X, C, I, T> Marketplace<'_, M, P, E, X, C, I, T>
+impl<M, P, E, S, X, C, I, T> Marketplace<'_, M, P, E, S, X, C, I, T>
 where
     M: MarketplaceStore,
     X: Sealer + ?Sized,

@@ -3,7 +3,7 @@
 
 use weft_adapter_postgres::MarketplaceList;
 use weft_domain::{TeamId, Timestamp};
-use weft_ports::{MarketplaceStore, ProjectStore};
+use weft_ports::{MarketplaceStore, ProjectStore, ServerStore};
 
 use crate::state::AppState;
 use crate::stores::{InMemory, Postgres};
@@ -43,10 +43,12 @@ impl ReadMarketplace for InMemory {
         for service in &mut services {
             service.settle(now);
         }
+        let servers = state.servers.list(team).await.map_err(said)?;
         Ok(MarketplaceList {
             services: services.into_iter().map(Into::into).collect(),
             projects: state.projects.list(team).await.map_err(said)?,
             backed: state.marketplace.backup_configured_ids(team).await.map_err(said)?,
+            called: servers.into_iter().map(|server| (server.id, server.last_seen)).collect(),
         })
     }
 }

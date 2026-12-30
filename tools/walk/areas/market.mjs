@@ -103,6 +103,21 @@ await step("a service that cannot be backed up is deleted only with --without-ba
     await gone();
   }
 }, { guarded: true });
+await step("a service says which server it runs on, and since when nothing is known of it while that server is offline", async () => {
+  const { url, psql, gone } = await database("weft_walk_market_silent");
+  const { start, op } = ownControl(4799);
+  const stop = await start("market-silent", { WEFT_DATABASE_URL: url });
+  try {
+    // None can be made yet, so these are rows as a server that ran one would leave them, and called last in 2020.
+    await psql("INSERT INTO servers (id, team, agent_version, first_seen, last_seen) VALUES ('srv_silent', 'team_default', '0.1.0', 1, 1577836800000)");
+    await psql("INSERT INTO marketplace_services (id, team, name, template, status, server, port, sealed_password, created_at) VALUES ('mks_silent', 'team_default', 'silent', 'neon', 'running', 'srv_silent', 5432, '\\x00', 1)");
+    const said = "running on srv_silent (offline: nothing is known of it since 2020-01-01 00:00 UTC)";
+    for (const words of ["list", "show silent"]) includes((await op(`marketplace ${words}`, { code: 0 })).out, said, `marketplace ${words}`);
+  } finally {
+    await stop();
+    await gone();
+  }
+}, { guarded: true });
 await step("an agent asks for each of them over MCP and is told the same, and one held to a project may not ask", async () => {
   const agent = await agentWith(mia.token);
   equal((await agent.call("list_marketplace_services")).json(), [], "services");
