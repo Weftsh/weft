@@ -5,6 +5,40 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 
 ## Unreleased
 
+## 0.1.42 (2026-12-30)
+
+### Command line
+
+- `weft run` on an app whose settings its server cannot read says which file and why. Before, the command ran in the
+  wrong folder and without the app's image (#2451).
+- The build log of a skipped deployment says that nothing was built, and why, where it used to be empty. The dashboard
+  shows the same (#2527).
+
+### Servers
+
+- On a server whose disk is nearly full, an app that wrote nothing is no longer stopped because its server failed for a
+  moment to read the app's folder or its output (#2416).
+- While a minute of an app's access log cannot be read, the agent says so in the server's journal once a minute, not once
+  a second (#2521).
+
+### Self-hosting
+
+- A control plane can have a demo. Started with `WEFT_DEMO=1`, it lets anyone look around the dashboard from the sign-in
+  page without an account, with "Continue with GitHub" on every page. What they see is made up: three projects with their
+  deployments and build logs, one of a build that failed and one of a build under way. The demo reads no team's data and
+  nobody can change it. Without the setting there is none (#2456, #2469, #2471).
+- An operator can set the email and the password's digest a reviewer will sign in to the demo with
+  (`WEFT_DEMO_REVIEWER_EMAIL`, `WEFT_DEMO_REVIEWER_DIGEST`), and make that digest with
+  `weft-control-plane digest-password`. No page asks for them yet (#2480).
+
+### Marketplace
+
+No service can be installed yet. This is ready for when one can:
+
+- Deleting a service backs it up one last time first, and deletes nothing if that backup fails. For a service that cannot
+  be backed up, tick the box in the dashboard, which says what is lost before you do, or use
+  `weft marketplace delete <service> --without-backup` (#2459, #2468, #2470).
+
 ## 0.1.41 (2026-12-30)
 
 ### Command line
