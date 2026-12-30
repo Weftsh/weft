@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use sqlx::pool::PoolConnection;
 use sqlx::{Error, PgPool, Postgres};
-use tokio::time::{Instant, sleep};
+use tokio::time::sleep;
 use weft_testkit::time_that_ran::Limit;
 
 use crate::shares::Shares;
@@ -17,12 +17,6 @@ use crate::{PgStores, Times};
 
 /// Longer than anything here takes on a busy machine.
 pub(crate) const SOON: Duration = Duration::from_secs(20);
-
-/// Whether what began at `asked` took less than `most`, a time the code is held to.
-pub(crate) fn in_time(asked: Instant, most: Duration) -> bool {
-    // ast-grep-ignore: test-limit-counts-a-halt -- the code's own times go by the real clock.
-    asked.elapsed() < most
-}
 
 /// Somebody else's connection to the server that the database at `url` is on, and that database's name.
 pub(crate) async fn beside(url: &str) -> (PgPool, String) {

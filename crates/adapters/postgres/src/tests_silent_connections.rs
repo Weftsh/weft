@@ -12,14 +12,14 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::tcp::{ReadHalf, WriteHalf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::{sleep, timeout};
 use weft_domain::TeamId;
 use weft_ports::{ChangeFeed, Heard};
 use weft_testkit::time_that_ran::Limit;
 
 use crate::shares::Shares;
 use crate::tests::{empty, run};
-use crate::tests_idle_connections::{SOON, beside, freed, in_time, open_all, quiet, quiet_beside, read};
+use crate::tests_idle_connections::{SOON, beside, freed, open_all, quiet, quiet_beside, read};
 use crate::{PgStores, Times};
 
 /// What a connection is asked with whether it is still there: a `Sync` by itself.
@@ -217,7 +217,7 @@ fn a_call_on_a_connection_that_just_went_silent_is_refused_in_time_and_the_next_
             let all = stores.shares.all();
             open_all(&stores).await;
             way.silence(all).await;
-            let asked = Instant::now();
+            let limit = Limit::of(times.gives_up * 2);
             let calls: Vec<_> = (0..all)
                 .map(|_| {
                     let stores = stores.clone();
@@ -235,7 +235,7 @@ fn a_call_on_a_connection_that_just_went_silent_is_refused_in_time_and_the_next_
                 let error = refused.expect_err("a silent connection answered").to_string();
                 assert_eq!(stores.trouble(&error), crate::Trouble::ConnectionRefused, "{error}");
             }
-            assert!(in_time(asked, times.gives_up * 2), "refused after {:?}", asked.elapsed());
+            assert!(!limit.is_over(), "refused after {:?}", limit.ran());
             // A place is free in time. How long another connection takes to open is the machine's to say.
             freed(&stores, all - 1, times.gives_up).await;
             quiet(&stores, stores.shares.kept()).await;
@@ -279,16 +279,16 @@ fn a_connection_that_goes_silent_between_an_answer_and_its_ping_is_replaced() {
         quiet(&stores, kept).await;
         let opened = stores.pool.size();
         let made = way.silence_at_ping();
-        let asked = Instant::now();
+        let (answers, replaces) = (Limit::of(times.gives_up / 4), Limit::of(times.gives_up));
         for _ in 0..opened {
             assert_eq!(read(&stores).await.unwrap(), 1);
         }
-        assert!(in_time(asked, times.gives_up / 4), "answered after {:?}: with the ping", asked.elapsed());
+        assert!(!answers.is_over(), "answered after {:?}: with the ping", answers.ran());
         assert_eq!(stores.pool.pool().num_idle(), 0, "a connection that did not answer is handed out again");
 
         // Nobody asks for one from here on.
         quiet(&stores, kept).await;
-        assert!(in_time(asked, times.gives_up), "replaced after {:?}", asked.elapsed());
+        assert!(!replaces.is_over(), "replaced after {:?}", replaces.ran());
         way.silence_first_made(made).await;
         for _ in 0..stores.shares.all() {
             assert_eq!(read(&stores).await.unwrap(), 1);

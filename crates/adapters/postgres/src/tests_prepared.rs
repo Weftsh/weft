@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use sqlx::{Connection, PgConnection};
-use tokio::time::{Instant, sleep};
+use tokio::time::sleep;
 use weft_domain::{TeamId, Timestamp};
 use weft_ports::AccountStore;
 use weft_testkit::time_that_ran::Limit;
@@ -16,7 +16,7 @@ use crate::prepared::{AHEAD, open};
 use crate::shares::Shares;
 use crate::tests::{empty, run};
 use crate::tests_connections::allowing;
-use crate::tests_idle_connections::{SOON, beside, in_time, processes, quiet, read};
+use crate::tests_idle_connections::{SOON, beside, processes, quiet, read};
 use crate::{PgStores, Times, migrate};
 
 const NOW: Timestamp = Timestamp::from_millis(1);
@@ -215,7 +215,7 @@ fn a_call_that_finds_none_idle_takes_one_given_back_before_one_that_is_still_ope
         let mut holds = admin.begin().await.unwrap();
         sqlx::query("LOCK TABLE sessions, projects, team_cloud_accounts").execute(&mut *holds).await.unwrap();
         let mut held: Vec<_> = std::iter::from_fn(|| stores.pool.pool().try_acquire()).collect();
-        let asked = Instant::now();
+        let limit = Limit::of(Duration::from_secs(2));
         let call = tokio::spawn({
             let stores = stores.clone();
             async move { read(&stores).await }
@@ -224,7 +224,7 @@ fn a_call_that_finds_none_idle_takes_one_given_back_before_one_that_is_still_ope
         assert!(!call.is_finished(), "it found a connection");
         held.pop();
         assert_eq!(call.await.unwrap().unwrap(), 1);
-        assert!(in_time(asked, Duration::from_secs(2)), "it waited {:?}", asked.elapsed());
+        assert!(!limit.is_over(), "it waited {:?}", limit.ran());
         // The one it left is there for the next.
         let many = stores.shares.kept() + 1;
         let opened = async {
