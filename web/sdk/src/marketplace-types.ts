@@ -46,6 +46,8 @@ export interface MarketplaceRewired {
 export interface MarketplaceServiceDeleted {
   readonly service: string;
   readonly deleted: boolean;
+  /** What is lost with it, where `without_backup` was said and something is. */
+  readonly loses?: string;
   /** The projects whose variables it took away, and in which environments. */
   readonly projects?: readonly { readonly project: string; readonly environments: readonly string[] }[];
   readonly dry_run?: boolean;

@@ -86,7 +86,17 @@ pub(crate) const DELETE: Operation = Operation {
     title: "Delete a marketplace service",
     effect: Effect::OVERWRITES,
     summary: "Delete a marketplace service, but not its backups, which another service of its template can be restored from",
-    inputs: &[SERVICE, DRY_RUN, NO_REDEPLOY],
+    inputs: &[
+        SERVICE,
+        Input {
+            name: "without_backup",
+            summary: "Delete it without a last backup: what was written since its newest complete one is lost",
+            required: false,
+            flag: true,
+        },
+        DRY_RUN,
+        NO_REDEPLOY,
+    ],
 };
 
 pub(crate) const LINK: Operation = Operation {
