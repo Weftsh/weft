@@ -215,10 +215,11 @@ fn split_off(scope: &Scope, floors: &std::collections::BTreeSet<String>) -> Scop
 }
 
 /// The names of what `cargo xtask plan` prints, which ci.yml's plan job declares (`workflows_ci.rs` holds it to them).
-pub(crate) const OUTPUTS: [&str; 15] = [
+pub(crate) const OUTPUTS: [&str; 16] = [
     "rust",
     "shake",
     "shake_dashboard",
+    "shake_containers",
     "containers",
     "coverage",
     "specs",
@@ -245,6 +246,7 @@ pub(crate) fn outputs(root: &Path, plan: &Plan, shaken: Wanted) -> Result<Vec<(&
         ("rust", (!rust.is_empty()).to_string()),
         ("shake", shaken.here.to_string()),
         ("shake_dashboard", shaken.dashboard.to_string()),
+        ("shake_containers", shaken.containers.to_string()),
         ("containers", alone(containers::CRATE).to_string()),
         ("coverage", (!floors.is_empty()).to_string()),
         ("specs", plan.specs.in_their_own_leg().to_string()),

@@ -4277,6 +4277,13 @@
               "$ref": "#/components/schemas/DomainView"
             },
             "type": "array"
+          },
+          "services": {
+            "description": "The marketplace services on it, by name, which stay there and go on running (decision 2051). Left out when there\nare none.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -13223,7 +13230,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Destroy a server Weft created in a cloud account",
+        "summary": "Destroy a server Weft created in a cloud account: refused while apps run on it or a marketplace service is on it",
         "tags": [
           "servers"
         ],
@@ -13322,7 +13329,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Drain a server: it takes no new apps, and its apps move to the team's other servers one at a time, with no request failing; refused when an app was deployed from a folder and the team's bucket does not hold its build, when its next app fits on no other server, or when one is moving onto it",
+        "summary": "Drain a server: it takes no new apps, and its apps move to the team's other servers one at a time, with no request failing; the marketplace services on it stay there and go on running; refused when an app was deployed from a folder and the team's bucket does not hold its build, when its next app fits on no other server, or when one is moving onto it",
         "tags": [
           "servers"
         ],
@@ -13571,7 +13578,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Remove a server Weft did not make: refused while apps run on it; Weft takes itself off it over SSH, forgets its key and answers its agent no more",
+        "summary": "Remove a server Weft did not make: refused while apps run on it or a marketplace service is on it; Weft takes itself off it over SSH, forgets its key and answers its agent no more",
         "tags": [
           "servers"
         ],

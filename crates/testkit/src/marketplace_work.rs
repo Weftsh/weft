@@ -4,13 +4,14 @@
 use std::time::Duration;
 
 use weft_domain::marketplace::{
-    BackupRecord, BackupState, Dump, MAX_BACKUPS_KEPT, MAX_FAILURES_KEPT, NewWork, ServiceStatus, Sha256Hex,
-    WORK_LASTS, WorkEnd,
+    BackupRecord, BackupState, Dump, MAX_BACKUPS_KEPT, MAX_FAILURES_KEPT, NewWork, ServiceChange,
+    ServiceStatus, Sha256Hex, WORK_LASTS, WorkEnd,
 };
 use weft_domain::{BackupId, BucketPlace, ServiceWorkId, Timestamp};
-use weft_ports::{MarketplaceStore, MarketplaceStoreError};
+use weft_ports::{Deletes, MarketplaceStore, MarketplaceStoreError};
 
 use crate::marketplace_store::{name, service, starts, team};
+use crate::server_store::server;
 
 pub(crate) fn at(ms: u64) -> Timestamp {
     Timestamp::from_millis(ms)
@@ -103,8 +104,20 @@ pub async fn a_backups_record_ends_with_its_work_and_a_late_word_changes_nothing
     assert_eq!(store.finish(&ours, &db, &work("wrk_bak_1"), late, at(7)).await, Ok(None));
     assert_eq!(store.find(&ours, &db).await.unwrap(), restoring);
     assert_eq!(store.backups(&ours, &complete.service).await.unwrap(), [complete]);
-    let restored = store.finish(&ours, &db, &work("wrk_2"), WorkEnd::Restored, at(8)).await;
-    assert_eq!(restored.unwrap().unwrap().status, ServiceStatus::Running);
+    store.finish(&ours, &db, &work("wrk_2"), WorkEnd::Restored, at(8)).await.unwrap().unwrap();
+    assert_eq!(store.find(&ours, &db).await.unwrap().unwrap().status, ServiceStatus::Running);
+}
+
+/// Restored into, it would run with no port, and failed again it would pass for one that never ran.
+pub async fn a_service_that_failed_to_start_is_not_restored_into(store: &impl MarketplaceStore) {
+    let (ours, db) = (team("team_a"), name(DB.1));
+    let new = service("team_a", DB.1, DB.0);
+    store.create(new.clone()).await.unwrap();
+    let failed = ServiceChange::Failed("no such image".into());
+    let failed = store.change(&ours, &new.id, &server("srv_1"), failed).await.unwrap();
+    let refused = store.begin(&ours, &db, work("wrk_1"), NewWork::Restore(bak("bak_1")), at(1)).await;
+    assert_eq!(refused, Err(MarketplaceStoreError::NotNow(ServiceStatus::Failed)));
+    assert_eq!(store.find(&ours, &db).await.unwrap(), failed);
 }
 
 pub async fn work_past_its_end_is_over_when_the_next_begins(store: &impl MarketplaceStore) {
@@ -152,7 +165,7 @@ pub async fn a_deleted_services_dumps_stay_its_teams(store: &impl MarketplaceSto
     store.begin(&ours, &db, work("wrk_2"), unfinished, at(3)).await.unwrap().unwrap();
     assert_eq!(store.backups_of_deleted(&ours, &neon).await.unwrap(), [], "it is there still");
 
-    store.delete(&ours, &db).await.unwrap().unwrap();
+    store.delete(&ours, &db, Deletes::Any).await.unwrap().unwrap();
     let left = store.backups_of_deleted(&ours, &neon).await.unwrap();
     assert_eq!(left.iter().map(|record| record.id.as_str()).collect::<Vec<_>>(), ["bak_1"]);
     assert_eq!(store.find_backup(&ours, &bak("bak_1")).await.unwrap().as_ref(), left.first());
@@ -170,6 +183,7 @@ macro_rules! marketplace_work_contract {
             $crate::__contract_cases!(marketplace_work; async $make, $run;
                 one_backup_or_restore_is_in_hand_at_a_time,
                 a_backups_record_ends_with_its_work_and_a_late_word_changes_nothing,
+                a_service_that_failed_to_start_is_not_restored_into,
                 work_past_its_end_is_over_when_the_next_begins,
                 keeps_the_newest_dumps_whatever_failed_since, a_deleted_services_dumps_stay_its_teams);
         }
@@ -181,6 +195,7 @@ macro_rules! marketplace_work_contract {
             $crate::__contract_cases!(marketplace_work; sync $make;
                 one_backup_or_restore_is_in_hand_at_a_time,
                 a_backups_record_ends_with_its_work_and_a_late_word_changes_nothing,
+                a_service_that_failed_to_start_is_not_restored_into,
                 work_past_its_end_is_over_when_the_next_begins,
                 keeps_the_newest_dumps_whatever_failed_since, a_deleted_services_dumps_stay_its_teams);
         }

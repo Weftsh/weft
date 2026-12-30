@@ -44,11 +44,13 @@ pub(crate) struct Table {
     known: Known,
     /// Whom this service blocked in it, and until when: `None` where it cannot say who is.
     blocked: Option<BTreeMap<IpNet, Timestamp>>,
+    /// Whether sshd, as last asked, names no address beside a wrong password through keyboard-interactive.
+    uncounted: bool,
 }
 
 impl Table {
     pub(crate) fn new(programs: Programs) -> Self {
-        Self { programs, known: Known::Nothing, blocked: None }
+        Self { programs, known: Known::Nothing, blocked: None, uncounted: false }
     }
 
     /// Whether this service has touched the table since it started.
@@ -66,10 +68,17 @@ impl Table {
         matches!(self.known, Known::Loaded(..))
     }
 
+    /// Whether wrong passwords through keyboard-interactive are not counted here, as far as this service knows.
+    pub(crate) fn uncounted(&self) -> bool {
+        self.uncounted
+    }
+
     /// Has the table there, for the ports sshd listens on now. One that is as it was loaded is only looked at. When sshd
     /// does not say its ports, whatever is there stays.
     pub(crate) fn keep(&mut self) -> Result<(), String> {
-        let ports = self.programs.ports()?;
+        let settings = self.programs.settings()?;
+        self.uncounted = names_no_address(&settings);
+        let ports = listened_on(&settings)?;
         if let Known::Loaded(before, chain) = &self.known {
             let there = self.programs.chain();
             if *before == ports && there.as_ref() == Ok(chain) {
@@ -121,6 +130,7 @@ impl Table {
 
     /// Has no table there. Once it is removed, nothing is run for it again.
     pub(crate) fn remove(&mut self) -> Result<(), String> {
+        self.uncounted = false;
         if matches!(self.known, Known::Gone) {
             return Ok(());
         }
@@ -133,10 +143,10 @@ impl Table {
 }
 
 impl Programs {
-    /// The ports sshd listens on, by its own reading of its settings.
-    fn ports(&self) -> Result<BTreeSet<u16>, String> {
+    /// sshd's own reading of its settings.
+    fn settings(&self) -> Result<String, String> {
         ensure_folder(&self.sshd_folder)?;
-        listened_on(&run(&self.sshd, &["-T"], self.limit)?)
+        run(&self.sshd, &["-T"], self.limit)
     }
 
     /// The table's rules as nft lists them, which no address in its sets changes; an error where there is no table.
@@ -177,6 +187,14 @@ pub(crate) fn ensure_folder(folder: &Path) -> Result<(), String> {
     std::fs::create_dir_all(folder)
         .and_then(|()| std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o755)))
         .map_err(|error| format!("cannot make {}, which sshd needs: {error}", folder.display()))
+}
+
+/// Whether PAM's line of a wrong password through keyboard-interactive ends in a host name by these settings, so that the
+/// domain's reader finds no address in it (`weft_domain::ssh::lines`, decision 2042).
+fn names_no_address(settings: &str) -> bool {
+    ["usedns yes", "usepam yes", "kbdinteractiveauthentication yes"]
+        .iter()
+        .all(|wanted| settings.lines().any(|line| line == *wanted))
 }
 
 /// The ports in the `listenaddress` lines of `sshd -T`. Its `port` lines will not do: with `ListenAddress 0.0.0.0:2222`

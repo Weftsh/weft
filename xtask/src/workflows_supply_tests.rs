@@ -1,6 +1,7 @@
 //! Each rule against the lines that broke it, as they stood in this repository's workflows.
 
 use super::problems;
+use crate::temp_folder::write_program;
 use crate::test_programs::program;
 
 const CHECKOUT: &str = "      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -226,7 +227,6 @@ fn the_pin_script_reads_the_actions_an_action_of_ours_uses() {
     let git = format!("#!/bin/sh\nprintf '{new}\\trefs/tags/v1.2.4\\n'\n");
     for (file, text) in [
         ("tools/pin-actions.sh", include_str!("../../tools/pin-actions.sh").to_owned()),
-        ("bin/git", git),
         (".github/workflows/ci.yml", format!("      - uses: some/workflow@{old} # v1.2.3\n")),
         (".github/actions/ours/action.yml", format!("    - uses: some/action@{old} # v1.2.3\n")),
     ] {
@@ -234,7 +234,9 @@ fn the_pin_script_reads_the_actions_an_action_of_ours_uses() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     }
-    let script = "chmod +x \"$1/bin/git\" && PATH=\"$1/bin:$PATH\" bash \"$1/tools/pin-actions.sh\"";
+    std::fs::create_dir(root.join("bin")).unwrap();
+    write_program(&root.join("bin/git"), &git);
+    let script = "PATH=\"$1/bin:$PATH\" bash \"$1/tools/pin-actions.sh\"";
     let out = program("bash").args(["-c", script, "_"]).arg(&root).output().unwrap();
     std::fs::remove_dir_all(&root).unwrap();
     let said = String::from_utf8(out.stdout).unwrap();

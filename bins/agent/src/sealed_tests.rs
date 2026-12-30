@@ -272,6 +272,12 @@ fn an_archive_larger_than_is_taken_back_is_refused_before_it_is_sent() {
     std::fs::write(&from, b"a build").unwrap();
     bucket.keep_file(&build("rev_1"), &from, None).unwrap();
     assert_eq!(taken(&bucket, &build("rev_1"), &dir).unwrap(), b"a build", "as large as it may be");
+    // One that somebody else put there is fetched no further, and nothing of it stays.
+    bucket.plant(&build("rev_3"), vec![b' '; TRAILER + 8]);
+    let to = dir.path().join("planted");
+    let planted = bucket.take_file(&build("rev_3"), to.clone()).unwrap();
+    assert!(matches!(planted, Taken::Unsealed(TOO_LARGE)), "{planted:?}");
+    assert!(!to.exists());
     // As a build's is kept: refused by its size alone, before five gigabytes of nothing are read.
     File::create(&from).unwrap().set_len(LARGEST_ARCHIVE).unwrap();
     let refused = Sealing::default().keep_file(&build("rev_2"), &from, None).unwrap_err();

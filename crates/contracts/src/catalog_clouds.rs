@@ -197,7 +197,8 @@ pub(crate) const DESTROY_SERVER: Operation = Operation {
     mcp_tool: "destroy_server",
     title: "Destroy a cloud server",
     effect: Effect::OVERWRITES.outside(),
-    summary: "Destroy a server Weft created in a cloud account",
+    summary: "Destroy a server Weft created in a cloud account: refused while apps run on it or a marketplace service is \
+              on it",
     inputs: &[Input {
         name: "id",
         summary: "The server's id, from `weft servers list`",

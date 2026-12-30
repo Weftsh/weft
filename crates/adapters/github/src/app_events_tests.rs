@@ -44,7 +44,7 @@ fn says_that_github_knows_no_such_app_rather_than_no_such_installation() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, nothing).await });
-        let app = GitHubAppClient::at(APP_ID, "weft-test", the_apps_key(), &base, &base).unwrap();
+        let app = app_at(&base, the_apps_key());
         let answer = app.events().await;
         assert!(
             matches!(&answer, Err(GitHubError::Refused(why)) if why.contains("WEFT_GITHUB_APP_ID")),

@@ -4,11 +4,11 @@ use std::collections::BTreeSet;
 
 use sqlx::{Postgres, Transaction};
 use weft_domain::marketplace::{
-    BackupRecord, MAX_SERVICES, MarketplaceBackupConfig, MarketplaceLink, MarketplaceName,
+    BackupRecord, Deletion, MAX_SERVICES, MarketplaceBackupConfig, MarketplaceLink, MarketplaceName,
     MarketplaceService, NewWork, ServiceChange, ServiceStatus, ServiceWork, TemplateId, WorkEnd,
 };
 use weft_domain::{BackupId, EnvTarget, ProjectId, ServerId, ServiceId, ServiceWorkId, TeamId, Timestamp};
-use weft_ports::{MarketplaceStore, MarketplaceStoreError, NewLink, Relinked};
+use weft_ports::{Deletes, Finished, MarketplaceStore, MarketplaceStoreError, NewLink, Relinked};
 
 use crate::marketplace_links::{linked, links_of};
 use crate::marketplace_placing::{begun, takes};
@@ -46,13 +46,15 @@ pub(super) struct ServiceRow {
     pub(super) work: Option<String>,
     pub(super) work_backup: Option<String>,
     pub(super) work_until: Option<i64>,
+    pub(super) last_work: Option<String>,
+    pub(super) last_redeploy: Option<bool>,
     pub(super) sealed_password: Vec<u8>,
     pub(super) detail: Option<String>,
     pub(super) created_at: i64,
 }
 
 from_row!(ServiceRow: id, team, name, template, status, server, image, memory_mb, port, work, work_backup, work_until,
-    sealed_password, detail, created_at);
+    last_work, last_redeploy, sealed_password, detail, created_at);
 
 /// What `ServiceRow` reads, for `concat!` to join into a query's literal.
 macro_rules! service_columns {
@@ -85,6 +87,11 @@ pub(super) fn read_service(
 ) -> Result<MarketplaceService, MarketplaceStoreError> {
     let work = match (row.work, row.work_backup, row.work_until) {
         (Some(id), Some(backup), Some(until)) => Some(ServiceWork {
+            // Of the work in hand, and of no other that an older release ended and left this of.
+            last: row
+                .last_redeploy
+                .filter(|_| row.last_work.as_ref() == Some(&id))
+                .map(|redeploy| Deletion { redeploy }),
             id: ServiceWorkId::parse(&id).map_err(|e| bad(&e))?,
             backup: BackupId::parse(&backup).map_err(|e| bad(&e))?,
             until: from_millis(until)?,
@@ -121,31 +128,6 @@ pub(super) async fn ended<T>(
         Ok(Some(did)) => tx.commit().await.map_err(unavailable).map(|()| Some(did)),
         nothing => tx.rollback().await.map_err(unavailable).and(nothing),
     }
-}
-
-/// Writes where a service stands: all of it but its links, its password and who it is.
-pub(super) async fn write_standing(
-    tx: &mut Transaction<'_, Postgres>,
-    service: &MarketplaceService,
-) -> Result<(), MarketplaceStoreError> {
-    let work = service.work.as_ref();
-    sqlx::query(
-        "UPDATE marketplace_services SET status = $3, server = $4, port = $5, detail = $6, work = $7, \
-         work_backup = $8, work_until = $9 WHERE id = $1 AND team = $2",
-    )
-    .bind(service.id.as_str())
-    .bind(service.team.as_str())
-    .bind(service.status.as_str())
-    .bind(service.server.as_ref().map(ServerId::as_str))
-    .bind(service.port.map(i32::from))
-    .bind(&service.detail)
-    .bind(work.map(|work| work.id.as_str()))
-    .bind(work.map(|work| work.backup.as_str()))
-    .bind(work.map(|work| millis(work.until)).transpose()?)
-    .execute(&mut **tx)
-    .await
-    .map_err(unavailable)?;
-    Ok(())
 }
 
 /// Writes a new service, one at a time for each team, so none counts the others before another is written. The lock's key is
@@ -307,8 +289,11 @@ impl MarketplaceStore for PgStores {
         &self,
         team: &TeamId,
         name: &MarketplaceName,
+        which: Deletes,
     ) -> Result<Option<BTreeSet<MarketplaceLink>>, MarketplaceStoreError> {
-        crate::marketplace_links::delete(self, team, name).await
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let deleted = crate::marketplace_links::delete(&mut tx, team, name, which).await;
+        ended(tx, deleted).await
     }
 
     async fn set_backup_config(&self, config: MarketplaceBackupConfig) -> Result<(), MarketplaceStoreError> {
@@ -358,7 +343,7 @@ impl MarketplaceStore for PgStores {
         id: &ServiceWorkId,
         end: WorkEnd,
         now: Timestamp,
-    ) -> Result<Option<MarketplaceService>, MarketplaceStoreError> {
+    ) -> Result<Option<Finished>, MarketplaceStoreError> {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
         let finished = crate::marketplace_work::finish(&mut tx, team, name, id, end, now).await;
         ended(tx, finished).await

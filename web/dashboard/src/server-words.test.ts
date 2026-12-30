@@ -234,6 +234,28 @@ test("a drain says the move it began, the apps after it, and each record to chan
   assert.equal(drained({ id: "srv_a", apps: 0 }), "srv_a is draining, and runs no apps.");
 });
 
+// `bins/cli/src/output_servers_tests.rs` holds the CLI to the same words.
+test("a drain names the services that stay on the server and what to do with them, before the records to change", () => {
+  const one =
+    "shop-db stays on srv_1 and goes on running: a service does not move. To have it on another server, back it up, delete it once the backup is complete, then provision it there and restore the backup.";
+  const several = (names: string) =>
+    `${names} stay on srv_1 and go on running: a service does not move. To have one on another server, back it up, delete it once its backup is complete, then provision it there and restore the backup.`;
+  for (const [services, stay] of [
+    [["shop-db"], one],
+    [["cache", "shop-db"], several("cache and shop-db")],
+    [["cache", "search", "shop-db"], several("cache, search and shop-db")],
+  ] as const) {
+    assert.equal(drained({ id: "srv_1", apps: 0, services }), `srv_1 is draining, and runs no apps. ${stay}`);
+  }
+  const moving = { id: "mov_1", app: "shop", from: "srv_1", to: "srv_2", phase: "booked" } as const;
+  const record = { type: "A", name: "@", zone: "shop.example", value: "203.0.113.2" } as const;
+  const repoint = [{ domain: "shop.example", url: "https://shop.example", records: [record] }];
+  assert.equal(
+    drained({ id: "srv_1", apps: 1, moving, repoint, services: ["shop-db"] }),
+    `Moving shop from srv_1 to srv_2. ${one} Point shop.example's A record at srv_2's address, 203.0.113.2.`,
+  );
+});
+
 test("says a server takes apps again, and which move goes on, as the CLI does", () => {
   const move: Move = { id: "mov_1", app: "shop's production", from: "srv_a", to: "srv_b", phase: "staged" };
   assert.equal(

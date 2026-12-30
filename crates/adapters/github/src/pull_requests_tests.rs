@@ -187,7 +187,7 @@ async fn make() -> (Hosted, ()) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await });
-    (Hosted { github: GitHubPullRequests::at(TOKEN, &base), hub }, ())
+    (Hosted { github: GitHubPullRequests::at(TOKEN, &base, &Trust::default()), hub }, ())
 }
 
 fn run<F: std::future::Future>(future: F) -> F::Output {
@@ -200,10 +200,10 @@ weft_testkit::pull_requests_contract!(async make(), run);
 fn says_when_github_will_not_take_the_token() {
     run(async {
         let (hosted, ()) = make().await;
-        let wrong = GitHubPullRequests::at("not-the-token", &hosted.github.api);
+        let wrong = GitHubPullRequests::at("not-the-token", &hosted.github.api, &Trust::default());
         let shop = RepoRef::parse("acme/shop").unwrap();
         assert!(matches!(wrong.open_for(&shop, "main").await, Err(PullRequestError::Refused(_))));
-        let unreachable = GitHubPullRequests::at(TOKEN, "http://127.0.0.1:1");
+        let unreachable = GitHubPullRequests::at(TOKEN, "http://127.0.0.1:1", &Trust::default());
         assert!(matches!(unreachable.open_for(&shop, "main").await, Err(PullRequestError::Unavailable(_))));
     });
 }
@@ -214,7 +214,7 @@ fn writes_nothing_without_a_token_and_everything_with_the_one_it_holds() {
         let (hosted, ()) = make().await;
         let shop = RepoRef::parse("acme/shop").unwrap();
         hosted.open(&shop, 1, "feature/x");
-        let anyone = GitHubPullRequests::without_token(&hosted.github.api);
+        let anyone = GitHubPullRequests::without_token(&hosted.github.api, &Trust::default());
         let hi = weft_testkit::pull_requests::saying("Ready");
         let refused = anyone.upsert_comment(&shop, 1, &hi).await;
         assert!(matches!(refused, Err(PullRequestError::Refused(_))), "{refused:?}");
@@ -250,8 +250,18 @@ fn never_follows_a_redirect_off_githubs_api() {
     run(async {
         let vendor = weft_testkit::redirect::Redirecting::start();
         let shop = RepoRef::parse("acme/shop").unwrap();
-        assert!(GitHubPullRequests::at("the-token", &vendor.url).open_for(&shop, "feature").await.is_err());
-        assert!(GitHubPullRequests::without_token(&vendor.url).open_for(&shop, "feature").await.is_err());
+        assert!(
+            GitHubPullRequests::at("the-token", &vendor.url, &Trust::default())
+                .open_for(&shop, "feature")
+                .await
+                .is_err()
+        );
+        assert!(
+            GitHubPullRequests::without_token(&vendor.url, &Trust::default())
+                .open_for(&shop, "feature")
+                .await
+                .is_err()
+        );
         vendor.assert_nothing_followed();
     });
 }
@@ -259,8 +269,10 @@ fn never_follows_a_redirect_off_githubs_api() {
 #[test]
 fn asks_on_no_connection_github_may_be_closing() {
     let github = Closing::after(1, "[]");
-    let (pulls, shop) =
-        (GitHubPullRequests::at("the-token", &github.url), RepoRef::parse("acme/shop").unwrap());
+    let (pulls, shop) = (
+        GitHubPullRequests::at("the-token", &github.url, &Trust::default()),
+        RepoRef::parse("acme/shop").unwrap(),
+    );
     pulls.open_for_blocking(&shop, "one").expect("the first branch's");
     pulls.open_for_blocking(&shop, "two").expect("the second's");
     assert_eq!(github.arrived().len(), 2, "each call arrived once: {:?}", github.arrived());
@@ -271,7 +283,8 @@ fn asks_on_no_connection_github_may_be_closing() {
 fn a_comment_lost_on_the_way_is_not_sent_again() {
     let github = Closing::after(0, "[]");
     let path = "/repos/acme/shop/issues/1/comments";
-    let lost = GitHubPullRequests::at("the-token", &github.url).send("POST", path, "a comment");
+    let lost =
+        GitHubPullRequests::at("the-token", &github.url, &Trust::default()).send("POST", path, "a comment");
     assert!(matches!(lost, Err(PullRequestError::Unavailable(_))), "{lost:?}");
     assert_eq!(github.arrived(), [format!("POST {path}")]);
 }

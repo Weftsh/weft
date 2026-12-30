@@ -182,14 +182,14 @@ pub(super) async fn add_backup(
 }
 
 /// Ends a backup's record, with its word in the team's activity log if it needs one, and forgets those of its service past
-/// the newest that are kept.
+/// the newest that are kept. Whether there is such a record, which reads.
 pub(super) async fn end_backup(
     tx: &mut Transaction<'_, Postgres>,
     team: &TeamId,
     service: &ServiceId,
-    (id, state): RecordEnd,
-) -> Result<(), MarketplaceStoreError> {
-    let (at, dump, why): (Option<Timestamp>, Option<&Dump>, Option<&str>) = match &state {
+    RecordEnd { backup: id, state, last }: &RecordEnd,
+) -> Result<bool, MarketplaceStoreError> {
+    let (at, dump, why): (Option<Timestamp>, Option<&Dump>, Option<&str>) = match state {
         BackupState::Pending => (None, None, None),
         BackupState::Complete { dump, at } => (Some(*at), Some(dump), None),
         BackupState::Failed { why, at } => (Some(*at), None, Some(why)),
@@ -211,10 +211,12 @@ pub(super) async fn end_backup(
     .await
     .map_err(unavailable)?;
     let kept = backups(&mut **tx, team, service).await?;
-    if let Some(entry) = kept.iter().find(|record| record.id == id).and_then(BackupRecord::entry) {
+    let record = kept.iter().find(|record| record.id == *id);
+    if let Some(entry) = record.and_then(|record| record.entry(last.is_some())) {
         crate::activity::log(&mut **tx, &entry).await.map_err(unavailable)?;
     }
-    forget(tx, team, to_forget(&kept, MAX_BACKUPS_KEPT, MAX_FAILURES_KEPT)).await
+    forget(tx, team, to_forget(&kept, MAX_BACKUPS_KEPT, MAX_FAILURES_KEPT)).await?;
+    Ok(record.is_some())
 }
 
 /// Lets go of the records of `service`, which is deleted: those of its dumps stay, for a service made in its place, up to

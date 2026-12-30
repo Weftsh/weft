@@ -8,7 +8,7 @@
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
@@ -18,10 +18,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use weft_domain::{AccountKind, InstallationAccount, RepoRef, RepoToken, Timestamp};
 use weft_ports::{GitHubApp, GitHubError, InstalledRepo, MOST_ANSWER, text_at_most};
+use weft_reach::Trust;
 
 use crate::rfc3339::millis_of;
 
-const CALL_LIMIT: Duration = Duration::from_secs(15);
 /// GitHub refuses a JWT that lasts more than ten minutes; its clock may be a minute behind ours.
 const JWT_BACKDATE: u64 = 60;
 const JWT_LASTS: u64 = 540;
@@ -64,8 +64,8 @@ fn key_of(pem: &str) -> Result<RsaKeyPair, AppKeyError> {
 
 impl GitHubAppClient {
     /// The App on github.com.
-    pub fn new(app_id: &str, slug: &str, private_key_pem: &str) -> Result<Self, AppKeyError> {
-        Self::at(app_id, slug, private_key_pem, "https://github.com", "https://api.github.com")
+    pub fn new(app_id: &str, slug: &str, private_key_pem: &str, trust: &Trust) -> Result<Self, AppKeyError> {
+        Self::at(app_id, slug, private_key_pem, "https://github.com", "https://api.github.com", trust)
     }
 
     /// The App on another GitHub: Enterprise, or a stand-in in tests.
@@ -75,25 +75,15 @@ impl GitHubAppClient {
         private_key_pem: &str,
         web: &str,
         api: &str,
+        trust: &Trust,
     ) -> Result<Self, AppKeyError> {
-        let http = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .timeout_global(Some(CALL_LIMIT))
-            // Its own host alone: a redirect is never followed (decision 0111).
-            .max_redirects(0)
-            // Each call on a connection of its own: GitHub may close one kept for the next just as that call is
-            // written on it (#2234).
-            .max_idle_connections(0)
-            .user_agent("weft-control-plane")
-            .build()
-            .into();
         Ok(Self {
             app_id: app_id.to_owned(),
             slug: slug.to_owned(),
             key: Arc::new(key_of(private_key_pem)?),
             web: web.trim_end_matches('/').to_owned(),
             api: api.trim_end_matches('/').to_owned(),
-            http,
+            http: crate::calling(trust),
         })
     }
 
@@ -337,4 +327,4 @@ impl GitHubApp for GitHubAppClient {
 
 #[cfg(test)]
 #[path = "app_tests.rs"]
-mod tests;
+pub(crate) mod tests;

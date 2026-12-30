@@ -7,7 +7,7 @@ use weft_domain::{
     AgentReport, EnvTarget, Move, MoveCause, MoveEvent, MoveId, MovePhase, Placement, ProjectId, Spread,
     SpreadEvent, SpreadPhase, Standing, TeamId, Timestamp,
 };
-use weft_ports::{MarketplaceStore, MarketplaceStoreError, MoveStore, ServerStore, SpreadStore};
+use weft_ports::{Deletes, MarketplaceStore, MarketplaceStoreError, MoveStore, ServerStore, SpreadStore};
 
 use crate::marketplace_store::{name, service, team};
 use crate::server_store::{ours, server};
@@ -176,7 +176,7 @@ pub async fn a_services_memory_goes_to_no_placement_move_spread_or_failover_unti
     let shop = servers.placements_of(&[spreads().project]).await.unwrap().remove(0);
     services.create(holding("db", "srv_1", 1024)).await.unwrap();
     assert_eq!(goes_to(servers, &shop).await, [false; 4]);
-    assert!(services.delete(&ours(), &name("db")).await.unwrap().is_some());
+    assert!(services.delete(&ours(), &name("db"), Deletes::Any).await.unwrap().is_some());
     assert_eq!(goes_to(servers, &shop).await, [true; 4]);
 }
 
@@ -203,7 +203,7 @@ pub async fn a_server_is_read_with_what_its_services_hold(
     assert_eq!(held().await, [768, 0], "of its services alone, and none of one with no memory written down");
     calls(servers, "srv_1", &ours(), Some(2048), true).await;
     assert_eq!(held().await, [768, 0]);
-    services.delete(&ours(), &name("db")).await.unwrap();
+    services.delete(&ours(), &name("db"), Deletes::Any).await.unwrap();
     assert_eq!(held().await, [256, 0]);
 }
 

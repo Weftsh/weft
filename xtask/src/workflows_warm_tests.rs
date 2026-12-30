@@ -2,11 +2,10 @@
 //! from the queue, and in its turn a run builds only what main's manifests are by then (decision 2201), with the copy of
 //! the workflow that main has (decision 2245). A run's further steps are `tools/lib/warm-publish_test.sh`'s.
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use super::{Job, JobStep, jobs};
-use crate::temp_folder::TempFolder;
+use crate::temp_folder::{TempFolder, write_program};
 use crate::test_programs::program;
 
 const WARM: &str = include_str!("../../.github/workflows/warm.yml");
@@ -53,8 +52,7 @@ fn checkout(tree: &Path, state: &str, script: &str) {
     std::fs::write(tree.join(".github/workflows/warm.yml"), WARM).unwrap();
     let publish = "#!/bin/sh\n[ \"$1\" = there ] && [ -n \"$THERE\" ] && echo \"$THERE\"\n";
     for (file, text) in [("tools/lib/warm-name.sh", script), ("tools/lib/warm-publish.sh", publish)] {
-        std::fs::write(tree.join(file), text).unwrap();
-        std::fs::set_permissions(tree.join(file), std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_program(&tree.join(file), text);
     }
     for args in [&["init", "-q"][..], &["add", "."]] {
         assert!(program("git").args(args).current_dir(tree).status().unwrap().success());

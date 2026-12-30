@@ -556,14 +556,11 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
 - The control plane's feedback tests failed under load (`left: 429, right: 204`): `FEEDBACK_SEEN` is one process-wide
   minute counter, and the case that spends the quota raced the case that posts once. The feedback HTTP tests take turns
   on a mutex and clear the quota first (`clear_feedback_quota` in `feedback.rs`).
-- `install_router` tests failed with `Text file busy` (ETXTBSY) under a full `cargo test --workspace`:
-  `reinstall_over("0.2.0")` builds two `Router`s on the same `weft-router` path, and `std::fs::copy` onto a
-  still-running program fails; and under parallel load this filesystem sometimes returns ETXTBSY on the first
-  exec of a freshly written program even on a new path. Stage beside it, `rename` after unlink, and retry
-  spawn on `ExecutableFileBusy` (`install_router_tests.rs`).
-  The other cause is tests in one process (`cargo xtask shake`): a program one test starts holds, until it runs, the
-  file another is just writing, and a rename does not help. Have a child write it: `script` in
-  `bins/agent/src/ssh_guard_journal_tests.rs`.
+- `Text file busy` (ETXTBSY, `ExecutableFileBusy`, os error 26) as a test runs a stand-in program: the kernel runs no
+  file that somebody has open to write, and writes to none that runs. Either the test copied it onto a program that
+  still runs, or a program another test (or thread) was just starting held it open, from its fork to its exec; then a
+  new path or a rename does not help. Have a child write it and put it in place whole: `weft_testkit::write_program`, or
+  `weft_testkit::copy_program` for a copy. `cargo xtask check` refuses most other ways (`program-written-by-its-own-test`).
 - `install::apt_tests` failed with "pasta … does not acknowledge TCP keep-alives" or `dpkg` needing root:
   the step those tests extract once ended at `tmp="$(mktemp -d)"`, and decision 0202 put `pasta_keeps_tcp_alive`
   (and pasta's AppArmor) in that range, so the apt mock hit the real host. Cut the step at `pasta_keeps_tcp_alive`;
@@ -830,3 +827,26 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   with `fine_test.sh: 1 file ran, 1 times each; stopped at 600.2 seconds`, though `fine` is only `true`. A Mac cannot make a
   pipe that is closed on exec from the start, so a program forked by another thread in that moment keeps it, and the first
   one's `spawn` waits until that one ends. Start programs from several threads with `tools_lib::start`, one at a time.
+- For a real systemd in the cloud sandbox (`systemctl is-system-running` says "offline", `systemd --test`
+  ends silently): in `unshare --mount --pid --net --cgroup --uts --ipc --fork --mount-proc`, mount a tmpfs on `/run` and
+  cgroup2 on `/sys/fs/cgroup`, then `SYSTEMD_UNIT_PATH=<your folder> exec /usr/lib/systemd/systemd --system --unit=<an
+  empty .target there>`; `nsenter -t <its pid> -m -p -n -C systemctl start <unit>`. Give each unit
+  `DefaultDependencies=no` ("Unit sysinit.target not found"). Never add the system's own unit folder: its
+  `systemd-tmpfiles` empties the real `/tmp`.
+- ssh hangs and sends no password when its `SSH_ASKPASS` script leaves something in the background (`sleep 1; kill
+  $PPID`, to cut ssh off): ssh reads the answer until its pipe is closed, and the background process holds that pipe on
+  a second descriptor too, so `>/dev/null 2>&1` is not enough. Write the script in Python: `subprocess.Popen([..],
+  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)`, then print the password.
+- A program started by `unshare --fork --kill-child`, with `--pid` or without, goes on after `unshare` is killed
+  (`postgres:16-alpine` run by hand): Linux forgets the signal that `--kill-child` asks for when the program changes its
+  user, as an image's entrypoint does. Kill the program itself, by its id.
+- A reader of sshd's lines finds nothing in what `sshd -E <file>` wrote (`maximum authentication attempts exceeded`):
+  sshd writes `error: ` in front only for syslog, not for a file or stderr. Run it without `-E`, and read a datagram
+  socket of your own at `/dev/log`.
+- `timeout 5 setsid -w ssh ..` ends, and `ssh` goes on and sends an empty password later (Ubuntu 25.10): where `setsid`
+  leads its process group it runs the program in a child, and `timeout` ends `setsid` alone. Write `setsid -w timeout 5
+  ssh ..`.
+- `Error: refusing to fall back to plain processes ... cannot tell which containers there are already`, in a trial whose
+  `runc` in front of the real one makes `list` fail: the agent asks up to five times within a second as it starts, and
+  ends when none is answered, as it should (decision 0207). Let the first `list` through and fail the later ones (count
+  them in a file); the second is the builds' own, whose failure is only a warning.

@@ -8,6 +8,7 @@ use super::order_tests::only_its_two_steps_have_the_token;
 use super::triggers::events;
 use crate::changelog::repo::Repo;
 use crate::scan::strip_hash_comments;
+use crate::temp_folder::write_program;
 use crate::test_programs::program;
 
 const WALK: &str = include_str!("../../.github/workflows/walk.yml");
@@ -174,12 +175,11 @@ fn only_the_pull_requests_own_change_is_compared() {
 /// Out of draft it is all that the change reaches, which `tools/walk.sh` says.
 #[test]
 fn a_draft_is_walked_in_the_areas_whose_own_files_it_changes() {
-    use std::os::unix::fs::PermissionsExt;
     let repo = Repo::new("walk-draft");
     repo.write("tools/walk/areas/shop.mjs", "");
     repo.write("tools/walk/areas/gone.mjs", "// Core: it is\n");
-    repo.write("tools/walk.sh", "#!/bin/sh\n[ \"$*\" = \"changed --list\" ] && printf 'all\\nreached\\n'\n");
-    std::fs::set_permissions(repo.dir.join("tools/walk.sh"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let walk = "#!/bin/sh\n[ \"$*\" = \"changed --list\" ] && printf 'all\\nreached\\n'\n";
+    write_program(&repo.dir.join("tools/walk.sh"), walk);
     repo.commit("Areas");
     repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
     let own = "The areas whose own files a draft changes";
@@ -271,13 +271,9 @@ fn the_check_is_red_for_what_is_held_against_the_change_and_for_no_answer() {
 /// GitHub may not answer, and there may be no such walk: then nothing is compared, and the walk goes on.
 #[test]
 fn a_walk_of_main_that_cannot_be_had_stops_nothing() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = std::env::temp_dir().join(format!("xtask-walk-main-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("tools/lib")).unwrap();
-    let write = |file: &str, text: &str| {
-        std::fs::write(dir.join(file), format!("#!/bin/sh\n{text}\n")).unwrap();
-        std::fs::set_permissions(dir.join(file), std::fs::Permissions::from_mode(0o755)).unwrap();
-    };
+    let write = |file: &str, text: &str| write_program(&dir.join(file), &format!("#!/bin/sh\n{text}\n"));
     write("unzip", "[ \"$1 $3\" = \"-p steps.txt\" ] && cat \"$2\"");
     let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap());
     for (found, gh, kept) in [

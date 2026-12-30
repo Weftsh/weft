@@ -7,13 +7,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use sqlx::{Postgres, Transaction};
 use weft_domain::marketplace::{MarketplaceLink, MarketplaceName, MarketplaceService, ServiceChange};
 use weft_domain::{EnvTarget, ProjectId, ServerId, ServiceId, TeamId};
-use weft_ports::{MarketplaceStoreError, NewLink, Relinked, StoredEnv};
+use weft_ports::{Deletes, MarketplaceStoreError, NewLink, Relinked, StoredEnv};
 
-use crate::marketplace::{
-    ServiceRow, bad, ended, millis, read_service, service_columns, unavailable, write_standing,
-};
+use crate::marketplace::{ServiceRow, bad, ended, millis, read_service, service_columns, unavailable};
 use crate::marketplace_backups::leave_backups;
 use crate::marketplace_gone::remember;
+use crate::marketplace_work::write_standing;
 use crate::{PgStores, readable};
 
 type Tx<'a> = Transaction<'a, Postgres>;
@@ -235,30 +234,37 @@ pub(super) async fn unlink(
 }
 
 pub(super) async fn delete(
-    stores: &PgStores,
+    tx: &mut Tx<'_>,
     team: &TeamId,
     name: &MarketplaceName,
+    which: Deletes,
 ) -> Result<Option<BTreeSet<MarketplaceLink>>, MarketplaceStoreError> {
-    let mut tx = stores.pool.begin().await.map_err(unavailable)?;
-    let Some(service) = held(&mut tx, team, name).await? else {
-        tx.rollback().await.map_err(unavailable)?;
-        return Ok(None);
-    };
+    let Some(service) = held(tx, team, name).await? else { return Ok(None) };
+    if which == Deletes::NeverRan && !service.never_ran() {
+        return Err(MarketplaceStoreError::NotNow(service.status));
+    }
+    remove(tx, &service).await.map(Some)
+}
+
+/// Removes `service`, whose row is held, and says where the variables it wrote were: the one way a service goes.
+pub(super) async fn remove(
+    tx: &mut Tx<'_>,
+    service: &MarketplaceService,
+) -> Result<BTreeSet<MarketplaceLink>, MarketplaceStoreError> {
     let taken: Vec<(String, String)> =
         sqlx::query_as("DELETE FROM env_vars WHERE service = $1 RETURNING project, target")
             .bind(service.id.as_str())
-            .fetch_all(&mut *tx)
+            .fetch_all(&mut **tx)
             .await
             .map_err(unavailable)?;
     // Its links and its bucket's key go with the row.
     sqlx::query("DELETE FROM marketplace_services WHERE id = $1 AND team = $2")
         .bind(service.id.as_str())
-        .bind(team.as_str())
-        .execute(&mut *tx)
+        .bind(service.team.as_str())
+        .execute(&mut **tx)
         .await
         .map_err(unavailable)?;
-    remember(&mut tx, &service).await?;
-    leave_backups(&mut tx, team).await?;
-    tx.commit().await.map_err(unavailable)?;
-    Ok(Some(readable(taken, |(project, target)| read_link(&project, &target)).into_iter().collect()))
+    remember(tx, service).await?;
+    leave_backups(tx, &service.team).await?;
+    Ok(readable(taken, |(project, target)| read_link(&project, &target)).into_iter().collect())
 }

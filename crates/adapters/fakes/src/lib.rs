@@ -57,6 +57,7 @@ mod logs;
 mod mailer;
 mod marketplace;
 mod marketplace_gone;
+mod marketplace_last_backup;
 mod marketplace_schedule;
 mod message_auth;
 mod metrics;
