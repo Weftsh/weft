@@ -11,17 +11,20 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use weft_domain::container_network::{addressing, refusing};
-use weft_os::{PrivateDir, output_within};
+use weft_os::{PrivateDir, made_by_pasta, output_within};
 
 use crate::cli::QUICK;
 use crate::isolation::Forwards;
-use crate::procs::{Proc, child_named};
+use crate::procs::{Proc, child_named, group_ended};
 
 /// What pasta is given of an environment: where programs are, and none of the agent's settings.
 pub(crate) const PATH: &str = "/usr/sbin:/usr/bin:/sbin:/bin";
 
 /// How long pasta may take to make a network.
 const MADE_WITHIN: Duration = Duration::from_secs(5);
+
+/// How long the kernel may take to end what a pasta that ended had started: far less, but on a busy server.
+const QUICKLY: Duration = Duration::from_secs(1);
 
 /// There where the kernel has IPv6.
 const IPV6: &str = "/proc/net/if_inet6";
@@ -127,6 +130,25 @@ pub(crate) fn connect(
     forwards: &Forwards,
 ) -> Result<u32, String> {
     ensure_keeps_tcp_alive()?;
+    let (mut pasta, kept, holder) = made_by_pasta(|| started(user, root, forwards))?;
+    let written = [(PASTA, kept.kept()), (HOLDER, holder.kept())]
+        .into_iter()
+        .chain(forwards.inward.map(|(_, inside)| (INSIDE, inside.to_string())))
+        .try_for_each(|(file, text)| std::fs::write(bundle.join(file), text));
+    // Reaped when it ends, with the holder: nothing else waits for it, and it runs as long as its container does.
+    // ast-grep-ignore: child-waited-on-without-a-limit
+    std::thread::spawn(move || drop(pasta.wait()));
+    if let Err(error) = written {
+        disconnect(bundle);
+        holder.kill_as(&HOLDS);
+        return Err(format!("cannot keep its network beside it: {error}"));
+    }
+    Ok(holder.pid)
+}
+
+/// Starts pasta for `connect` and waits until it has made the network: pasta, as it is waited for and as it is kept, and
+/// the holder. Of a pasta that did not make one, nothing is left.
+fn started(user: (u32, u32), root: bool, forwards: &Forwards) -> Result<(Child, Proc, Proc), String> {
     let errors = Errors::make().map_err(|e| format!("cannot make a file for pasta's errors: {e}"))?;
     let mut pasta = if root {
         // As the container's user, with no capabilities: what pasta faces is whatever the container sends.
@@ -160,27 +182,16 @@ pub(crate) fn connect(
         let (Some(pasta), Some(holder)) = known else { return Err("pasta ended as it started".to_owned()) };
         Ok((pasta, holder))
     });
-    let (kept, holder) = match made {
-        Ok(made) => made,
+    match made {
+        Ok((kept, holder)) => Ok((pasta, kept, holder)),
         Err(error) => {
-            // Nothing is left to wait for, and it is reaped here.
+            // Nothing is left to wait for, and it is reaped here. The kernel ends the child it started a moment later,
+            // which has the app's port on the server until then.
             drop(weft_os::wait_within(&mut pasta, Duration::ZERO));
-            return Err(error);
+            group_ended(pasta.id(), QUICKLY);
+            Err(error)
         }
-    };
-    let written = [(PASTA, kept.kept()), (HOLDER, holder.kept())]
-        .into_iter()
-        .chain(forwards.inward.map(|(_, inside)| (INSIDE, inside.to_string())))
-        .try_for_each(|(file, text)| std::fs::write(bundle.join(file), text));
-    // Reaped when it ends, with the holder: nothing else waits for it, and it runs as long as its container does.
-    // ast-grep-ignore: child-waited-on-without-a-limit
-    std::thread::spawn(move || drop(pasta.wait()));
-    if let Err(error) = written {
-        disconnect(bundle);
-        holder.kill_as(&HOLDS);
-        return Err(format!("cannot keep its network beside it: {error}"));
     }
-    Ok(holder.pid)
 }
 
 /// Waits for pasta to have made and configured the namespaces, which it has once it runs the holder in them

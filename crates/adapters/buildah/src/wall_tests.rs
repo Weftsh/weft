@@ -13,7 +13,7 @@ use weft_ports::ImageBuildError;
 use weft_testkit::TempDir;
 
 use super::super::run::Limit;
-use super::super::testing::{Own, SHOP, With};
+use super::super::testing::{Own, SHOP, With, script};
 use super::{Behind, pasta};
 
 /// A page only the server's own programs may read, on its loopback, as an app's port or the agent's is; and how often
@@ -120,6 +120,7 @@ fn starts_nothing_where_the_wall_does_not_stand() {
         own: &own,
         tmp: dir.path(),
         cwd: dir.path(),
+        pasta: Path::new("pasta"),
     };
     let root = super::super::is_root();
     let (program, entry) = Behind::entry(root, Path::new("buildah"));
@@ -143,6 +144,25 @@ fn starts_nothing_where_the_wall_does_not_stand() {
     std::fs::remove_dir(own.join("root")).unwrap();
     let (succeeded, stood, ran, said) = starts(&wall);
     assert!(succeeded && stood && ran, "{said}");
+}
+
+/// The server's neighbours changed as pasta read them, twice (#2289): the build has its network all the same, and its
+/// log names it once.
+#[test]
+fn a_build_has_its_network_though_the_servers_neighbours_change_as_it_is_made() {
+    let mut own = Own::new("wall-again");
+    let tries = own.programs().join("tries");
+    let stand_in = format!(
+        "echo >>'{0}'; [ \"$(wc -l <'{0}')\" -gt 2 ] || {{ echo 'netlink: Unexpected sequence number (0 != 15)' >&2; exit 1; }}\nexec pasta \"$@\"\n",
+        tries.display()
+    );
+    own.buildah.pasta = script(&own.programs().join("pasta"), &stand_in);
+    let built =
+        own.build(&own.checkout("shop", &[("Dockerfile", "FROM scratch\nCOPY who /who\n"), ("who", "shop")]));
+    assert!(built.config.is_ok(), "{built:?}");
+    assert_eq!(built.file("who"), "shop");
+    assert_eq!(built.log.matches("$ buildah build").count(), 1, "{}", built.log);
+    assert_eq!(std::fs::read_to_string(&tries).unwrap().lines().count(), 3);
 }
 
 /// Puts itself in the cgroup `$2`, with the server's cgroups the ones at `$1`, and becomes the rest.
@@ -173,7 +193,15 @@ fn a_build_finds_no_cgroup_but_its_own() {
     let (own, log) = (PrivateDir::in_folder(dir.path(), "own").unwrap(), dir.path().join("log"));
     let writes = vec![dir.path().to_owned()];
     let (tmp, cwd) = (dir.path(), dir.path());
-    let wall = Behind { reads: Vec::new(), blank: Vec::new(), writes, own: &own, tmp, cwd };
+    let wall = Behind {
+        reads: Vec::new(),
+        blank: Vec::new(),
+        writes,
+        own: &own,
+        tmp,
+        cwd,
+        pasta: Path::new("pasta"),
+    };
     let mut command = Command::new(if root { "unshare" } else { "sh" });
     command.args(["--mount", "--", "sh"].into_iter().filter(|_| root)).args(["-c", IN_A_CGROUP, "sh"]);
     let (program, entry) = Behind::entry(root, Path::new("buildah"));

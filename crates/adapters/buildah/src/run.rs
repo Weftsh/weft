@@ -44,19 +44,21 @@ impl Limit {
     }
 }
 
-/// Runs `command`, whose program adds to the log, after a line naming it as `label`. At its `limit` it is stopped, with
-/// everything it started: its process group, and what `stop` stops, which is where something that left that group is
+/// Adds to `log`, made if it is not there, the line that names what is run as `label`.
+pub(crate) fn named(log: &Path, label: &str) -> std::io::Result<()> {
+    let mut log = File::options().create(true).append(true).open(log)?;
+    log.write_all(format!("$ {label}\n").as_bytes())
+}
+
+/// Runs `command`, whose program adds to the log. At its `limit` it is stopped, with everything it started: its process group, and what `stop` stops, which is where something that left that group is
 /// found.
 pub(crate) fn run(
     mut command: Command,
-    label: &str,
     limit: &Limit,
     printed: &Printed<'_>,
     stop: &dyn Fn(),
 ) -> std::io::Result<Outcome> {
-    let mut log = File::options().create(true).append(true).open(printed.log)?;
-    log.write_all(format!("$ {label}\n").as_bytes())?;
-    let start = log.metadata()?.len();
+    let start = std::fs::metadata(printed.log)?.len();
     let errors = File::create(printed.errors)?;
     command.stdin(Stdio::null()).stdout(errors.try_clone()?).stderr(errors).process_group(0);
     let mut child = command.spawn()?;
