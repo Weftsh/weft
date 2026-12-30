@@ -11,7 +11,7 @@ use weft_testkit::traced::traced;
 use super::*;
 use crate::services::told::tests::PASSWORD;
 use crate::services::work::END_CAME;
-use crate::services::work::tests::{Backed, ROWS, ends, work};
+use crate::services::work::tests::{Backed, ROWS, ends, many_files, work};
 
 const KEY: &str = "made-up-bucket-key";
 
@@ -85,6 +85,33 @@ fn a_backup_that_fails_says_why_and_leaves_nothing() {
         assert_eq!(db.failed(&id), why);
         assert_eq!((db.object(&id), db.dumps()), (None, 0), "{why}");
     }
+}
+
+/// What the container left in the dump's place may take long to remove.
+#[test]
+fn a_backup_has_ended_only_once_its_dump_is_off_the_disk() {
+    let mut db = Backed::up("service-backup-slow-to-remove");
+    dumps_by(&db, |path| {
+        many_files(path);
+        ends(Some(0), "")
+    });
+    db.tells(Some(work("w1")));
+    assert_eq!((db.failed("w1").as_str(), db.dumps()), ("what its command wrote is no file", 0));
+}
+
+/// No dump goes in a folder that is a file, and none is removed from it.
+#[test]
+fn a_dump_that_cannot_be_removed_is_warned_about_and_the_end_is_told_all_the_same() {
+    let mut db = Backed::up("service-backup-stays");
+    let sending = db.server.data.path().join("services/svc_1/sending");
+    std::fs::write(&sending, "").unwrap();
+    db.tells(Some(work("w1")));
+    let why = db.failed("w1");
+    assert!(why.starts_with("cannot take the dump to send it: "), "{why}");
+    let dump = Dump { written: db.server.data.path().join("none"), sending: sending.join("w1") };
+    let ((), lines) = traced(|| drop(dump));
+    let said: Vec<_> = lines.iter().map(|line| line.message()).collect();
+    assert_eq!(said, ["a dump of a service is still on the disk"]);
 }
 
 #[test]

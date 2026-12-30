@@ -38,9 +38,12 @@ export function standing(service: MarketplaceService, now = Date.now()): string 
   return `${said.replace(/\.$/, "")}. Its server, ${server}, is offline: nothing is known of it since ${ago(since, now)}.`;
 }
 
-/** How long until the services are read again: while one starts, until it runs or has failed. */
-export function untilStarted(services: readonly MarketplaceService[] | undefined): number | undefined {
-  return services?.some(({ status }) => status === "provisioning") ? 3000 : undefined;
+/** How long until the services are read again: while one starts, until it runs or has failed, and while one is backed up,
+ * until that ends, and the service with it where that backup is its last. */
+export function untilSettled(services: readonly MarketplaceService[] | undefined): number | undefined {
+  const some = (is: string) => services?.some(({ status }) => status === is);
+  if (some("provisioning")) return 3000;
+  return some("backing_up") ? 5000 : undefined;
 }
 
 /** Whether `service` has never run, so that there is nothing to link, back up or restore. */
@@ -108,16 +111,22 @@ export function unlinking(service: MarketplaceService, project: string): string 
   return `${project} loses the variables ${service.name} set in it, and is deployed again without them.`;
 }
 
-/** What deleting `service` takes with it, and what it leaves. */
-export function deleting(service: MarketplaceService): string {
+/** What deleting `service` does, takes with it and leaves. `without` is what is lost where no last backup is taken.
+ * Each is a line of its own. */
+export function deleting(service: MarketplaceService, without?: string): string {
   const { name, projects, template } = service;
+  const [loses, is] = projects.length === 1 ? ["loses", "is"] : ["lose", "are"];
   const apps = projects.length
-    ? ` ${listed(projects)} ${projects.length === 1 ? "loses the variables" : "lose the variables"} it set, and ${
-        projects.length === 1 ? "is" : "are"
-      } deployed again without them.`
-    : "";
-  const backups = `Its completed backups stay, for another ${template} service to be restored from.`;
-  return `Everything ${name} holds goes with it.${apps} ${backups}`;
+    ? [`${listed(projects)} ${loses} the variables ${name} set, and ${is} deployed again without them.`]
+    : [];
+  if (neverRan(service)) return [`${name} never ran, so there is nothing to back up.`, ...apps].join("\n");
+  if (without !== undefined) return [without, ...apps].join("\n");
+  return [
+    `${name} is backed up one last time to its bucket, and deleted with everything it holds only once that backup is complete. ` +
+      "If the backup fails, nothing is deleted. What apps write while it is made may not be in it.",
+    ...apps,
+    `Its completed backups stay, for another ${template} service to be restored from.`,
+  ].join("\n");
 }
 
 /** What restoring `backup` into `service` does to what it holds. */

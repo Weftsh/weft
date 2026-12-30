@@ -157,3 +157,105 @@ Feature: The dashboard: the marketplace's catalog and the team's services
     Then the card of "shop-db" says "Its server, srv_1, is offline: nothing is known of it since 5 minutes ago."
     And axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
+
+  Scenario: A service is backed up one last time before it is deleted, and its card says so until it is gone
+    Given the page's timers run as the scenario says
+    And the team's "running" service "shop-db" can be deleted, and is linked to "shop"
+    When I open the marketplace signed in as "octocat"
+    And I ask to delete "shop-db"
+    Then the dialog tells a person and a browser agent "shop-db is backed up one last time to its bucket, and deleted with everything it holds only once that backup is complete. If the backup fails, nothing is deleted. What apps write while it is made may not be in it. shop loses the variables shop-db set, and is deployed again without them. Its completed backups stay, for another neon service to be restored from."
+    And the box to delete it without a last backup is not ticked
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+    And pictures are taken of the marketplace as "delete"
+    When I type "shop-db" and delete the service
+    Then the dialog has closed, and the control plane was asked to delete "shop-db" with a last backup
+    And the card of "shop-db" says "Running, and being backed up: deleted once this last backup is complete"
+    And on the card of "shop-db" "Delete" can be pressed and "Back up now" cannot
+    And pictures are taken of the marketplace as "last-backup"
+    When 5 seconds later its last backup is complete and "shop-db" is gone
+    Then the page has no card of "shop-db"
+    And the page does not read the services again by itself
+
+  Scenario: A service whose last backup failed is still there, and says why
+    Given the page's timers run as the scenario says
+    And the team's "running" service "shop-db" can be deleted, and is linked to "shop"
+    When I open the marketplace signed in as "octocat"
+    And I ask to delete "shop-db"
+    And I type "shop-db" and delete the service
+    Then the card of "shop-db" says "Running, and being backed up: deleted once this last backup is complete"
+    When 5 seconds later the last backup of "shop-db" has failed: "the bucket is full"
+    Then the card of "shop-db" says "Running: not deleted, as its last backup failed: the bucket is full"
+    And on the card of "shop-db" "Delete" can be pressed and "Back up now" can too
+    And the page does not read the services again by itself
+
+  Scenario: A service that cannot be backed up is deleted once the box is ticked and what is lost was read
+    Given the team's "stopped" service "shop-db" can be deleted, and is linked to "shop"
+    And the control plane refuses to delete it: "shop-db is not deleted, as it cannot be backed up first: it is stopped. Wait until it runs."
+    When I open the marketplace signed in as "octocat"
+    And I ask to delete "shop-db"
+    And I type "shop-db" and press delete
+    Then the dialog stays open, saying "shop-db is not deleted, as it cannot be backed up first: it is stopped. Wait until it runs."
+    And "shop-db" is still typed in it
+    When I tick the box to delete it without a last backup, and what is lost is still being read
+    Then the dialog tells a person and a browser agent "Reading what is lost without a last backup… shop loses the variables shop-db set, and is deployed again without them."
+    And the delete button is shut
+    When what is lost is read: "What was written since its newest complete backup, begun 2026-12-28 03:00 UTC, is lost."
+    Then the dialog tells a person and a browser agent "What was written since its newest complete backup, begun 2026-12-28 03:00 UTC, is lost. shop loses the variables shop-db set, and is deployed again without them."
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+    And pictures are taken of the marketplace as "delete-without"
+    When I press delete
+    Then the dialog has closed, and the control plane was asked to delete "shop-db" without one
+    And the page has no card of "shop-db"
+
+  Scenario: Nothing is deleted without a last backup while what is lost cannot be read
+    Given the team's "stopped" service "shop-db" can be deleted, and is linked to "shop"
+    And the control plane cannot say what is lost: "the database is not answering"
+    When I open the marketplace signed in as "octocat"
+    And I ask to delete "shop-db"
+    And I type "shop-db" in the dialog
+    And I tick the box to delete it without a last backup
+    Then the dialog tells a person and a browser agent "What is lost without a last backup could not be read: the database is not answering. Untick the box to go on, or to try again. shop loses the variables shop-db set, and is deployed again without them."
+    And the delete button is shut
+    And pictures are taken of the marketplace as "delete-unread"
+    When I untick the box to delete it without a last backup
+    Then the delete button is open
+    When I tick the box to delete it without a last backup
+    And I close the dialog and ask to delete "shop-db" again
+    Then the box to delete it without a last backup is not ticked
+    And the dialog tells a person and a browser agent "shop-db is backed up one last time to its bucket, and deleted with everything it holds only once that backup is complete. If the backup fails, nothing is deleted. What apps write while it is made may not be in it. shop loses the variables shop-db set, and is deployed again without them. Its completed backups stay, for another neon service to be restored from."
+
+  Scenario: What is lost without a last backup is not said, nor meant, once the box is unticked again
+    Given the team's "running" service "shop-db" can be deleted, and is linked to "shop"
+    When I open the marketplace signed in as "octocat"
+    And I ask to delete "shop-db"
+    And I type "shop-db" in the dialog
+    And I tick the box to delete it without a last backup, and what is lost is still being read
+    And I untick the box to delete it without a last backup
+    And what is lost is read: "It has no complete backup, so all it holds is lost."
+    Then the delete button is open
+    When I press delete
+    Then the dialog has closed, and the control plane was asked to delete "shop-db" with a last backup
+
+  Scenario Outline: A service that never ran, <how>, is deleted with nothing to back up
+    Given the team's "<status>" service "shop-db" never ran
+    When I open the marketplace signed in as "octocat"
+    And I ask to delete "shop-db"
+    Then the dialog tells a person and a browser agent "shop-db never ran, so there is nothing to back up."
+    And the dialog has no box to tick
+    When I type "shop-db" and delete the service
+    Then the dialog has closed, and the control plane was asked to delete "shop-db" with a last backup
+    And the page has no card of "shop-db"
+
+    Examples:
+      | how                 | status       |
+      | as it still starts  | provisioning |
+      | as it failed before | failed       |
+
+  Scenario: A service that failed after it had run is backed up before it is deleted, unless the box is ticked
+    Given the team's "failed" service "shop-db" can be deleted, and is linked to "shop"
+    When I open the marketplace signed in as "octocat"
+    And I ask to delete "shop-db"
+    Then the dialog tells a person and a browser agent "shop-db is backed up one last time to its bucket, and deleted with everything it holds only once that backup is complete. If the backup fails, nothing is deleted. What apps write while it is made may not be in it. shop loses the variables shop-db set, and is deployed again without them. Its completed backups stay, for another neon service to be restored from."
+    And the box to delete it without a last backup is not ticked

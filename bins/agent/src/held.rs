@@ -266,6 +266,8 @@ fn pause(length: Duration, stop: &AtomicBool) {
 
 #[cfg(test)]
 mod tests {
+    use weft_testkit::time_that_ran::Limit;
+
     use super::*;
 
     #[test]
@@ -305,7 +307,7 @@ mod tests {
             scope.spawn(move || {
                 let _sent = tell.send(together(stop, loops));
             });
-            let ended = told.recv_timeout(Duration::from_secs(10));
+            let ended = Limit::of(Duration::from_secs(10)).recv(&told);
             stop.store(true, Ordering::SeqCst);
             ended
         })
@@ -345,7 +347,7 @@ mod tests {
         let stop = &AtomicBool::new(false);
         std::thread::scope(|scope| {
             scope.spawn(move || tell.send(agent.run_until(stop)).unwrap());
-            let ended = told.recv_timeout(Duration::from_secs(10));
+            let ended = Limit::of(Duration::from_secs(10)).recv(&told);
             stop.store(true, Ordering::SeqCst);
             assert_eq!(ended, Ok(Err(LoopDied)));
         });

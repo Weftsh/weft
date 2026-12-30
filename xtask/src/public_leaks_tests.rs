@@ -2,6 +2,7 @@ use super::{
     BANNED_DOMAIN_HASHES, banned, banned_hostnames, docs_and_tests, ipv4::ipv4_allowed,
     ipv4::public_ipv4_literals, ipv6::public_ipv6_literals, scan_file, sha256_domain, shape,
 };
+use crate::only_tests_build::TestFiles;
 use std::path::PathBuf;
 
 /// Build a dotted quad at runtime so the source never holds an unallowlisted public IPv4 literal.
@@ -22,6 +23,11 @@ fn temp_dir(label: &str) -> PathBuf {
 /// Synthetic banned set for unit tests (`tenant-example.test`), never the production digest list.
 fn synthetic_banned() -> [[u8; 32]; 1] {
     [sha256_domain("tenant-example.test")]
+}
+
+/// For a test that needs no file but by its name.
+fn none() -> TestFiles {
+    TestFiles::these(&[])
 }
 
 #[test]
@@ -110,7 +116,7 @@ fn a_name_to_hide_goes_in_the_file_git_ignores_and_never_in_the_table() {
     assert!(ignored.lines().any(|line| line == "/.weft-private-names"), "git would commit the list");
     let list = banned("# customers\nTenant-Example.test\n\n");
     assert_eq!(list.len(), 7);
-    assert_eq!(scan_file("docs/x.md", "see app.tenant-example.test", &list).len(), 1);
+    assert_eq!(scan_file("docs/x.md", "see app.tenant-example.test", &none(), &list).len(), 1);
 }
 
 #[test]
@@ -160,13 +166,13 @@ fn shape_flags_docs_and_tests_with_synthetic_fixtures() {
     let files = [bad_doc, bad_test, good_doc].map(str::to_owned);
     // Production shape uses production hashes; synthetic domain won't match those. Check IPv4 via shape,
     // and domain matching via scan_file with the synthetic set.
-    let found = shape(&root, &files);
+    let found = shape(&root, &files, &none());
     assert!(found.iter().any(|p| p.contains(&bad_ip)), "{found:?}");
     assert!(found.iter().any(|p| p.contains(&other_ip)), "{found:?}");
     assert!(!found.iter().any(|p| p.contains("203.0.113.10")), "{found:?}");
 
     let doc_text = std::fs::read_to_string(root.join(bad_doc)).unwrap();
-    let domain_hits = scan_file(bad_doc, &doc_text, &synthetic_banned());
+    let domain_hits = scan_file(bad_doc, &doc_text, &none(), &synthetic_banned());
     assert!(domain_hits.iter().any(|p| p.contains("sub.tenant-example.test")), "{domain_hits:?}");
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -176,8 +182,8 @@ fn production_sources_are_scanned_only_in_cfg_test() {
     let bad = dotted(203, 0, 114, 1);
     let prod = format!("fn prod() {{ let _ = \"{bad}\"; }}");
     let src = format!("{prod}\n#[cfg(test)]\nmod t {{ let _ = \"{bad}\"; }}");
-    assert_eq!(docs_and_tests("bins/router/src/x.rs", &src), src.replace(&prod, ""));
-    assert_eq!(docs_and_tests("bins/router/src/x.rs", "fn only_prod() {}\n"), "");
+    assert_eq!(docs_and_tests("bins/router/src/x.rs", &src, &none()), src.replace(&prod, ""));
+    assert_eq!(docs_and_tests("bins/router/src/x.rs", "fn only_prod() {}\n", &none()), "");
 
     let root = temp_dir("cfg");
     let file = "bins/router/src/tls.rs";
@@ -191,7 +197,7 @@ fn production_sources_are_scanned_only_in_cfg_test() {
         ),
     )
     .unwrap();
-    assert!(shape(&root, &[file.to_owned()]).is_empty());
+    assert!(shape(&root, &[file.to_owned()], &none()).is_empty());
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -204,7 +210,7 @@ fn what_ships_below_a_test_item_is_not_scanned_and_all_of_the_test_is() {
          fn ships() {{ let _ = \"{bad}\"; }}\r\n#[cfg(test)]\r\nmod late; // {bad}\r\nconst SHIPS: &str = \"{bad}\";\r\n"
     );
     let file = "bins/router/src/below.rs";
-    let found = scan_file(file, &text, &[]);
+    let found = scan_file(file, &text, &none(), &[]);
     assert_eq!(found.len(), 2, "{found:?}");
     assert!(found[0].starts_with(&format!("{file}:6: ")), "{found:?}");
     assert!(found[1].starts_with(&format!("{file}:10: ")), "{found:?}");
@@ -217,7 +223,7 @@ fn cfg_test_line_numbers_survive_crlf_and_utf8() {
     let text =
         format!("fn prod() {{ /* café */ }}\r\n#[cfg(test)]\r\nmod t {{\r\n    let _ = \"{bad}\";\r\n}}\r\n");
     let file = "bins/router/src/utf.rs";
-    let found = scan_file(file, &text, &[]);
+    let found = scan_file(file, &text, &none(), &[]);
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].starts_with(&format!("{file}:4:")), "{found:?}");
     assert!(found[0].contains(&bad), "{found:?}");
@@ -232,26 +238,56 @@ fn repo_docs_and_tests_pass_including_this_file() {
         "test file must be tracked and scanned"
     );
     assert!(files.iter().any(|f| f == "CHANGELOG.md"), "CHANGELOG.md must be scanned as a full file");
-    assert_eq!(shape(root, &files), Vec::<String>::new(), "{:?}", shape(root, &files));
+    assert_eq!(shape(root, &files, &TestFiles::of(root, &files).unwrap()), Vec::<String>::new());
 }
 
 #[test]
 fn expanded_paths_are_full_file_scans() {
-    assert_eq!(docs_and_tests("CHANGELOG.md", "x\n"), "x\n");
-    assert_eq!(docs_and_tests("crates/features/src/lib.rs", "fn a() {}\n"), "fn a() {}\n");
-    assert_eq!(docs_and_tests("crates/testkit/src/lib.rs", "fn a() {}\n"), "fn a() {}\n");
-    assert_eq!(docs_and_tests("tools/e2e/up.sh", "echo\n"), "echo\n");
-    assert_eq!(docs_and_tests("crates/adapters/cloud/src/tests.rs", "fn a() {}\n"), "fn a() {}\n");
-    assert_eq!(docs_and_tests("crates/adapters/cloud/src/tests_sizes.rs", "fn a() {}\n"), "fn a() {}\n");
-    assert_eq!(docs_and_tests("crates/adapters/s3/src/stand_in.rs", "fn a() {}\n"), "fn a() {}\n");
-    assert_eq!(docs_and_tests("crates/adapters/cloud/src/leftovers.rs", "fn a() {}\n"), "fn a() {}\n");
-    assert_eq!(docs_and_tests("web/sdk/src/client.test.ts", "x\n"), "x\n");
-    assert_eq!(docs_and_tests("web/app-sdk/test/client.test.mjs", "x\n"), "x\n");
+    assert_eq!(docs_and_tests("CHANGELOG.md", "x\n", &none()), "x\n");
+    assert_eq!(docs_and_tests("crates/features/src/lib.rs", "fn a() {}\n", &none()), "fn a() {}\n");
+    assert_eq!(docs_and_tests("crates/testkit/src/lib.rs", "fn a() {}\n", &none()), "fn a() {}\n");
+    assert_eq!(docs_and_tests("tools/e2e/up.sh", "echo\n", &none()), "echo\n");
+    assert_eq!(docs_and_tests("crates/adapters/cloud/src/tests.rs", "fn a() {}\n", &none()), "fn a() {}\n");
+    assert_eq!(
+        docs_and_tests("crates/adapters/cloud/src/tests_sizes.rs", "fn a() {}\n", &none()),
+        "fn a() {}\n"
+    );
+    assert_eq!(docs_and_tests("crates/adapters/s3/src/stand_in.rs", "fn a() {}\n", &none()), "fn a() {}\n");
+    assert_eq!(
+        docs_and_tests("crates/adapters/cloud/src/leftovers.rs", "fn a() {}\n", &none()),
+        "fn a() {}\n"
+    );
+    assert_eq!(docs_and_tests("web/sdk/src/client.test.ts", "x\n", &none()), "x\n");
+    assert_eq!(docs_and_tests("web/app-sdk/test/client.test.mjs", "x\n", &none()), "x\n");
     for file in
         ["README.md", "CLAUDE.md", ".github/workflows/ci.yml", "install/agent.sh", "web/site/src/a.astro"]
     {
-        assert_eq!(docs_and_tests(file, "x\n"), "x\n", "{file}");
+        assert_eq!(docs_and_tests(file, "x\n", &none()), "x\n", "{file}");
     }
     // Of production bins/crates only the test items.
-    assert_eq!(docs_and_tests("bins/router/src/tls.rs", "fn a() {}\n#[cfg(test)]\n"), "\n#[cfg(test)]");
+    assert_eq!(
+        docs_and_tests("bins/router/src/tls.rs", "fn a() {}\n#[cfg(test)]\n", &none()),
+        "\n#[cfg(test)]"
+    );
+}
+
+/// `fixtures.rs` holds nothing but what tests are given, and not a line of it was read.
+#[test]
+fn reads_all_of_a_file_that_only_tests_build_whatever_it_is_called() {
+    let bad = dotted(203, 0, 114, 1);
+    let text = format!("pub(crate) fn server() -> &'static str {{\n    \"{bad}\"\n}}\n");
+    let root = temp_dir("alone");
+    for file in ["bins/control-plane/src/fixtures.rs", "xtask/src/changelog_repo.rs"] {
+        std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+        std::fs::write(root.join(file), &text).unwrap();
+        let found = shape(&root, &[file.to_owned()], &TestFiles::these(&[file]));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with(&format!("{file}:2: public IPv4 `{bad}`")), "{found:?}");
+        assert_eq!(
+            shape(&root, &[file.to_owned()], &none()),
+            Vec::<String>::new(),
+            "{file}, were it to ship"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&root);
 }

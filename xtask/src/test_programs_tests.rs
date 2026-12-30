@@ -1,6 +1,7 @@
 use super::{
     bash_in_the_callers_language, git_in_the_callers_repository, in_the_callers_language, program, shape,
 };
+use crate::only_tests_build::TestFiles;
 use crate::scan::{Strings, at_the_edges};
 use crate::temp_folder::TempFolder;
 
@@ -16,6 +17,14 @@ const SEEN_OF_GIT: &str = r#"        let run = |args: &[&str], at: &Path| {
             assert!(ok.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&ok.stderr));
             String::from_utf8_lossy(&ok.stdout).trim().to_owned()
         };"#;
+
+/// `file` as one that only tests build, but for those the tests below take for what ships.
+fn built_by_tests(file: &str) -> TestFiles {
+    let of_tests = ["_tests.rs", "/tests.rs", "_sandbox.rs"].iter().any(|end| file.ends_with(end))
+        || file.contains("/tests/")
+        || file.starts_with("crates/features/");
+    if of_tests { TestFiles::these(&[file]) } else { TestFiles::these(&[]) }
+}
 
 #[test]
 fn refuses_a_program_started_by_name_with_the_callers_language() {
@@ -88,7 +97,7 @@ fn names_the_file_the_line_and_the_helper_and_reads_only_what_is_for_tests() {
     std::fs::create_dir_all(root.join("xtask/src/security")).unwrap();
     let of = |file: &str| {
         std::fs::write(root.join(file), format!("fn a() {{\n{SEEN};\n}}\n")).unwrap();
-        shape(&root, &[file.to_owned()])
+        shape(&root, &[file.to_owned()], &built_by_tests(file))
     };
     for file in
         ["xtask/src/x_tests.rs", "xtask/src/security/x_tests.rs", "xtask/src/deploy_scripts_sandbox.rs"]
@@ -108,7 +117,7 @@ fn names_the_file_and_the_line_of_a_crates_test_and_leaves_what_the_product_star
     let of = |file: &str| {
         std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
         std::fs::write(root.join(file), format!("fn a() {{\n{SEEN_IN_A_CRATE};\n}}\n")).unwrap();
-        shape(&root, &[file.to_owned()])
+        shape(&root, &[file.to_owned()], &built_by_tests(file))
     };
     for file in [
         "crates/application/src/install_apt_tests.rs",
@@ -147,7 +156,7 @@ fn refuses_git_in_a_crates_test_code_and_leaves_the_two_places_the_product_start
     let of = |file: &str, text: &str| {
         std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
         std::fs::write(root.join(file), text).unwrap();
-        shape(&root, &[file.to_owned()])
+        shape(&root, &[file.to_owned()], &built_by_tests(file))
     };
     let whole = format!("fn a() {{\n{SEEN_OF_GIT}\n}}\n");
     for file in [
@@ -185,7 +194,7 @@ fn refuses_git_anywhere_else_in_what_the_product_ships() {
     let of = |file: &str, text: &str| {
         std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
         std::fs::write(root.join(file), text).unwrap();
-        shape(&root, &[file.to_owned()])
+        shape(&root, &[file.to_owned()], &built_by_tests(file))
     };
     let ships = format!("{SEEN_IN_WHAT_SHIPS}\n}}\n");
     for file in ["bins/cli/src/link.rs", "bins/agent/src/git.rs", "crates/adapters/git/src/http.rs"] {
@@ -203,7 +212,7 @@ fn refuses_git_in_the_inline_tests_of_xtask_and_leaves_its_gates() {
     std::fs::create_dir_all(root.join("xtask/src")).unwrap();
     let of = |file: &str, text: &str| {
         std::fs::write(root.join(file), text).unwrap();
-        shape(&root, &[file.to_owned()])
+        shape(&root, &[file.to_owned()], &built_by_tests(file))
     };
     let whole = format!("fn a() {{\n{SEEN_OF_GIT}\n}}\n");
     let below = format!("{whole}\n#[cfg(test)]\nmod tests {{\n    fn b() {{\n{SEEN_OF_GIT}\n    }}\n}}\n");
@@ -216,9 +225,36 @@ fn refuses_git_in_the_inline_tests_of_xtask_and_leaves_its_gates() {
     }
 }
 
+/// Files whose own name says nothing of tests: `bash` passed in them, and `git` was told the way for what ships.
+#[test]
+fn holds_every_file_that_only_tests_build_to_what_a_test_is_held_to() {
+    let root = TempFolder::new("programs-everywhere");
+    let git = r#"    let out = Command::new("git").arg("init").output();"#;
+    for (names, module, file) in [
+        (
+            "crates/adapters/postgres/src/lib.rs",
+            "tests_marketplace_password",
+            "crates/adapters/postgres/src/tests_marketplace_password.rs",
+        ),
+        ("crates/adapters/s3/src/lib.rs", "stand_in", "crates/adapters/s3/src/stand_in.rs"),
+        ("bins/control-plane/src/main.rs", "fixtures", "bins/control-plane/src/fixtures.rs"),
+    ] {
+        std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+        std::fs::write(root.join(names), format!("#[cfg(test)]\nmod {module};\n")).unwrap();
+        std::fs::write(root.join(file), format!("fn a() {{\n{SEEN_IN_A_CRATE}.output();\n{git}\n}}\n"))
+            .unwrap();
+        let files = [names, file].map(str::to_owned);
+        let found = shape(&root, &files, &TestFiles::of(&root, &files).unwrap());
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert!(found[0].starts_with(&format!("{file}:3: starts `git`")), "{found:?}");
+        assert!(found[0].contains("`weft_testkit::git(folder)`"), "{found:?}");
+        assert!(found[1].starts_with(&format!("{file}:2: starts `bash`")), "{found:?}");
+    }
+}
+
 #[test]
 fn is_asked_the_hard_cases_of_git_in_a_crate() {
-    let seen = |text: &str| !git_in_the_callers_repository("crates/x/src/x_tests.rs", text).is_empty();
+    let seen = |text: &str| !git_in_the_callers_repository("crates/x/src/x_tests.rs", text, true).is_empty();
     at_the_edges(SEEN_OF_GIT, Strings::Skipped, seen);
 }
 

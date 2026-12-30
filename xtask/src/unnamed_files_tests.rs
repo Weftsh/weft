@@ -1,8 +1,9 @@
-use super::unnamed;
+use super::{TestFiles, modules};
 use crate::scan::{Strings, at_the_edges};
 
-fn unnamed_in<'a>(sources: &[(&'a str, &str)]) -> Vec<&'a str> {
-    unnamed(&sources.iter().map(|(file, text)| (*file, (*text).to_owned())).collect::<Vec<_>>())
+fn unnamed_in(sources: &[(&str, &str)]) -> Vec<String> {
+    let sources: Vec<_> = sources.iter().map(|(file, text)| (*file, modules(text))).collect();
+    TestFiles::among(&sources).unnamed().to_vec()
 }
 
 /// The end of `crates/adapters/stripe/src/lib.rs` as it was on 4ae64e29, where four tests had never run.
@@ -11,7 +12,7 @@ const STRIPE: &str = "#[cfg(test)]\n#[cfg(feature = \"stripe\")]\n#[path = \"acc
     #[cfg(test)]\n#[path = \"events_tests.rs\"]\nmod events_tests;\n\
     #[cfg(test)]\n#[path = \"tests.rs\"]\nmod tests;\n";
 
-fn stripe(lib: &str) -> Vec<&'static str> {
+fn stripe(lib: &str) -> Vec<String> {
     unnamed_in(&[
         ("crates/adapters/stripe/src/account_tests.rs", ""),
         ("crates/adapters/stripe/src/adapter_tests.rs", ""),

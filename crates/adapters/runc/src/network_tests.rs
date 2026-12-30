@@ -8,6 +8,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use weft_ports::Runtime;
+use weft_testkit::time_that_ran::Limit;
 
 use crate::runtime::RuncRuntime;
 use crate::runtime::tests::{Fixture, build, eventually, fixture, spec};
@@ -330,13 +331,9 @@ print('ok', flush=True)
     let command = format!("exec python3 keepalive.py {host} {port}");
     runtime.start(&spec(id, &command, &app)).unwrap();
     // 20 s idle inside the container, plus start-up: longer than `eventually`'s 10 s.
-    let started = std::time::Instant::now();
+    let limit = Limit::of(Duration::from_secs(35));
     while !runtime.read_output(id, 0).0.contains("ok") && runtime.status(id).is_some() {
-        assert!(
-            started.elapsed() < Duration::from_secs(35),
-            "keepalive probe never finished:\n{}",
-            runtime.read_output(id, 0).0
-        );
+        assert!(!limit.is_over(), "keepalive probe never finished:\n{}", runtime.read_output(id, 0).0);
         std::thread::sleep(Duration::from_millis(100));
     }
     let output = runtime.read_output(id, 0).0;

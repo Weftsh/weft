@@ -20,15 +20,17 @@ use crate::affected::Scope;
 use crate::architecture::Architecture;
 use crate::gates::{Mode, has_tool, run_with};
 use crate::metadata::{self, Package, cargo, field};
+use crate::only_tests_build::TestFiles;
 use crate::rust_tests::{self, How};
+use crate::scan::repo_files;
 use crate::temp_folder::TempFolder;
 
 /// The least share of its lines a crate's own tests must run, by layer (PRD, "Quality gates").
 const FLOORS: [(&str, f64); 4] =
     [("domain", 90.0), ("application", 90.0), ("adapter", 75.0), ("folders", 75.0)];
 
-/// What is not a crate's own code: its tests, and the testkit and fakes they use.
-const LEFT_OUT: &str = r"(_tests|/tests|testkit|fakes)(/|\.rs$)";
+/// The crates that only tests use. A crate's own tests are left out by `TestFiles`, as no name says which they are.
+const LEFT_OUT: &str = r"(testkit|fakes)(/|\.rs$)";
 
 /// Which gated crates a run measures.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -138,6 +140,7 @@ pub(crate) fn gate(root: &Path, mode: Mode, crates: &[Gated]) -> Result {
     // and one left from older code would count its lines as never run (cargo-llvm-cov cleans nothing under
     // `--no-report`), while a crate cargo built plain would be taken as it is, uncounted.
     llvm_cov(root, &["clean", "--workspace"], &env)?;
+    let tests = TestFiles::of(root, &repo_files(root)?)?;
     let mut shares = Vec::new();
     for batch in [domain, rest].into_iter().filter(|batch| !batch.is_empty()) {
         let names: BTreeSet<String> = batch.iter().map(|c| c.name.clone()).collect();
@@ -147,7 +150,7 @@ pub(crate) fn gate(root: &Path, mode: Mode, crates: &[Gated]) -> Result {
         if prepared.under_sudo() {
             give_back(root, target.as_deref())?;
         }
-        shares.extend(shares_of(&report(root, &env)?, root, &batch));
+        shares.extend(shares_of(&report(root, &env)?, root, &batch, &tests));
     }
     // Nothing instrumented stays behind: in CI it would go into the cache, and plain builds would take it as theirs.
     llvm_cov(root, &["clean", "--workspace"], &env)?;
@@ -201,8 +204,8 @@ fn report(root: &Path, env: &[(&str, &str)]) -> Result<Value> {
     Ok(serde_json::from_str(&std::fs::read_to_string(&out)?)?)
 }
 
-/// The lines of each of `crates` in `report`, and how many of them ran.
-pub(crate) fn shares_of(report: &Value, root: &Path, crates: &[&Gated]) -> Vec<Share> {
+/// The lines of each of `crates` in `report`, without its `tests`, and how many of them ran.
+fn shares_of(report: &Value, root: &Path, crates: &[&Gated], tests: &TestFiles) -> Vec<Share> {
     let data = field(report, "data").as_array().and_then(|data| data.first()).unwrap_or(&Value::Null);
     let files = field(data, "files").as_array().map(Vec::as_slice).unwrap_or_default();
     crates
@@ -212,7 +215,10 @@ pub(crate) fn shares_of(report: &Value, root: &Path, crates: &[&Gated]) -> Vec<S
             let (lines, covered) = files
                 .iter()
                 .filter(|file| {
-                    field(file, "filename").as_str().is_some_and(|name| Path::new(name).starts_with(&dir))
+                    field(file, "filename").as_str().map(Path::new).is_some_and(|name| {
+                        let of_tests = |file: &Path| file.to_str().is_some_and(|file| tests.has(file));
+                        name.starts_with(&dir) && !name.strip_prefix(root).is_ok_and(of_tests)
+                    })
                 })
                 .map(|file| field(field(file, "summary"), "lines"))
                 .fold((0, 0), |(lines, covered), counted| {

@@ -15,14 +15,11 @@ const { Given, When, Then } = createBdd(test);
 /** The team's services as the control plane says them, and what it was asked to install. */
 let installed: Record<string, unknown>[] = [];
 let asked: unknown;
-/** How many times the page read the services. */
-let reads = 0;
 let refusesWith: string | undefined;
 
 /** A catalog with one app available, and beside it one that is not. */
 Given("one app can be installed from the catalog, {string}", async ({ page }, name: string) => {
   installed = [];
-  reads = 0;
   refusesWith = asked = undefined;
   const app = {
     id: "neon",
@@ -50,10 +47,7 @@ Given("one app can be installed from the catalog, {string}", async ({ page }, na
   };
   await page.route("**/v1/marketplace/catalog", (route) => route.fulfill({ json: [app, coming] }));
   await page.route("**/v1/marketplace/services", (route) => {
-    if (route.request().method() !== "POST") {
-      reads += 1;
-      return route.fulfill({ json: installed });
-    }
+    if (route.request().method() !== "POST") return route.fulfill({ json: installed });
     asked = route.request().postDataJSON();
     if (refusesWith) return route.fulfill({ status: 409, json: { code: "conflict", message: refusesWith } });
     installed = [serviceOf((asked as { name: string }).name, "provisioning")];
@@ -148,9 +142,12 @@ When(
 );
 
 Then("the page does not read the services again by itself", async ({ page }) => {
-  const before = reads;
+  let reads = 0;
+  page.on("request", (request) => {
+    if (request.url().endsWith("/v1/marketplace/services")) reads += 1;
+  });
   await page.clock.runFor(10_000);
-  expect(reads).toBe(before);
+  expect(reads).toBe(0);
 });
 
 Then("the first thing to do on the card of {string} is {string}", async ({ page }, name: string, words: string) => {

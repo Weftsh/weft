@@ -229,6 +229,11 @@ await step("a control plane with WEFT_DEMO=1 answers a browser in the demo from 
   const demo = await who();
   equal([demo.status, demo.json().team], [200, "demo"], "who it is told it is");
   includes(demo.json().demo, "all of it is made-up sample data, and nothing in it can be changed");
+  const shown = (path) => ask(`${own.at}/v1/projects${path}`, { who: "a browser in the demo", headers: { cookie } });
+  const failed = (await shown("/blog")).json().newest;
+  equal(failed.status, "failed", "how the newest build of the demo's blog ended");
+  const log = (await shown(`/blog/deployments/${failed.id}/logs`)).json();
+  includes(log.lines.at(-1).text, "POSTS_API_URL is not set", "the end of the log of the demo's failed build");
   const made = await ask(`${own.at}/v1/projects`, {
     method: "POST", who: "a browser in the demo", body: '{"name":"si-shop","repo":"acme/shop"}',
     headers: { cookie, origin: own.at, "content-type": "application/json" },

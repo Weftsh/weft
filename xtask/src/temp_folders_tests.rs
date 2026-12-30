@@ -6,9 +6,16 @@ const FILE: &str = "xtask/src/a_check_tests.rs";
 const BY_CASE: &str =
     r#"let dir = std::env::temp_dir().join(format!("xtask-mac-{}-{name}", std::process::id()));"#;
 
+/// What is found in `files`, those called `_tests.rs` built by tests alone.
 fn found_in(files: &[(&str, &str)], left: &[(&str, usize)]) -> Vec<String> {
+    let of_tests: Vec<&str> =
+        files.iter().map(|(file, _)| *file).filter(|file| file.ends_with("_tests.rs")).collect();
+    found_among(files, left, &TestFiles::these(&of_tests))
+}
+
+fn found_among(files: &[(&str, &str)], left: &[(&str, usize)], tests: &TestFiles) -> Vec<String> {
     let names: Vec<String> = files.iter().map(|(file, _)| (*file).to_owned()).collect();
-    problems(&names, left, |file| {
+    problems(&names, left, tests, |file| {
         files.iter().find(|(name, _)| *name == file).map(|(_, text)| (*text).to_owned())
     })
 }
@@ -16,7 +23,8 @@ fn found_in(files: &[(&str, &str)], left: &[(&str, usize)]) -> Vec<String> {
 #[test]
 fn passes_this_repository() {
     let root = crate::own_tree::whole();
-    assert_eq!(shape(root, &repo_files(root).unwrap()), Vec::<String>::new());
+    let files = repo_files(root).unwrap();
+    assert_eq!(shape(root, &files, &TestFiles::of(root, &files).unwrap()), Vec::<String>::new());
 }
 
 #[test]
@@ -47,7 +55,8 @@ fn refuses_a_folder_a_test_names_itself_however_it_asks_for_it() {
 #[test]
 fn reads_what_only_tests_build_whatever_it_is_called() {
     for file in ["xtask/src/changelog_repo.rs", "xtask/src/deploy_scripts_sandbox.rs"] {
-        assert_eq!(found_in(&[(file, BY_CASE)], &[]).len(), 1, "{file}");
+        assert_eq!(found_among(&[(file, BY_CASE)], &[], &TestFiles::these(&[file])).len(), 1, "{file}");
+        assert_eq!(found_in(&[(file, BY_CASE)], &[]), Vec::<String>::new(), "{file}, were it to ship");
     }
     // As `shake_leftovers.rs` has its tests, which need Linux's `/proc`.
     let of_linux = format!(
@@ -99,5 +108,5 @@ fn names_a_helper_the_crate_can_have() {
 
 #[test]
 fn is_asked_the_hard_cases() {
-    at_the_edges(BY_CASE, Strings::Skipped, |text| !asked(FILE, text).is_empty());
+    at_the_edges(BY_CASE, Strings::Skipped, |text| !asked(text, true).is_empty());
 }

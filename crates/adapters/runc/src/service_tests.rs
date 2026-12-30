@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use weft_domain::{AppLimits, EnvTarget};
 use weft_ports::ProcessSpec;
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
 use super::*;
 use crate::ServiceRuntime;
@@ -90,7 +91,7 @@ fn spec(id: &str, command: &str, build: &Path) -> Spec {
 
 /// What the process `id` printed, once it has exited.
 fn printed(service: &RuntimeService, id: &str) -> String {
-    let started = std::time::Instant::now();
+    let limit = Limit::of(Duration::from_secs(10));
     loop {
         let exited =
             service.runtime.processes().unwrap().iter().any(|(each, status)| {
@@ -99,7 +100,7 @@ fn printed(service: &RuntimeService, id: &str) -> String {
         if exited {
             return service.runtime.read_output(id, 0).0;
         }
-        assert!(started.elapsed() < Duration::from_secs(10), "{id} never exited");
+        assert!(!limit.is_over(), "{id} never exited");
         std::thread::sleep(Duration::from_millis(50));
     }
 }
@@ -306,11 +307,11 @@ fn asked_as_the_agent(fixture: Fixture) -> (ServiceRuntime, Contracted) {
     let path = socket.clone();
     std::thread::spawn(move || service.serve(&path));
     let as_agent = AsAgent::now();
-    let started = std::time::Instant::now();
+    let limit = Limit::of(Duration::from_secs(5));
     let runtime = loop {
         match ServiceRuntime::connect(&socket) {
             Ok(runtime) => break runtime,
-            Err(e) => assert!(started.elapsed() < Duration::from_secs(5), "the service never answered: {e}"),
+            Err(e) => assert!(!limit.is_over(), "the service never answered: {e}"),
         }
         std::thread::sleep(Duration::from_millis(20));
     };

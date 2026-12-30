@@ -8,6 +8,7 @@ use std::path::Path;
 use regex_lite::Regex;
 
 use crate::let_go_ports::test_code;
+use crate::only_tests_build::TestFiles;
 
 /// The folder asked for by its full name, or brought in with others by a `use`.
 const ASKED: &str = r"\benv::(\{[^;]*)?\btemp_dir\b";
@@ -87,16 +88,21 @@ const LEFT: &[(&str, usize)] = &[
     ("xtask/tests/started_by_path.rs", 1),
 ];
 
-pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
-    problems(files, LEFT, |file| std::fs::read_to_string(root.join(file)).ok())
+pub(crate) fn shape(root: &Path, files: &[String], tests: &TestFiles) -> Vec<String> {
+    problems(files, LEFT, tests, |file| std::fs::read_to_string(root.join(file)).ok())
 }
 
 /// What is wrong in `files`, whose texts `read` gives, and with the list of what is `left`.
-fn problems(files: &[String], left: &[(&str, usize)], read: impl Fn(&str) -> Option<String>) -> Vec<String> {
+fn problems(
+    files: &[String],
+    left: &[(&str, usize)],
+    tests: &TestFiles,
+    read: impl Fn(&str) -> Option<String>,
+) -> Vec<String> {
     let mut problems = Vec::new();
     let mut asking = Vec::new();
     for file in files.iter().filter(|file| file.ends_with(".rs") && !HELPERS.contains(&file.as_str())) {
-        let lines = read(file).map_or_else(Vec::new, |text| asked(file, &text));
+        let lines = read(file).map_or_else(Vec::new, |text| asked(&text, tests.has(file)));
         if lines.is_empty() {
             continue;
         }
@@ -133,13 +139,13 @@ fn helper(file: &str) -> &'static str {
     }
 }
 
-/// The lines on which the tests of `file` ask for the folder. What ships is read by the rule pack's `shared-temp-folder`.
-fn asked(file: &str, text: &str) -> Vec<usize> {
+/// The lines on which the tests in `text` ask for the folder, where `all` of it is of tests or its test items are. What ships is read by the rule pack's `shared-temp-folder`.
+fn asked(text: &str, all: bool) -> Vec<usize> {
     // Most files never name it, and reading comments and strings out of every one is most of what this would take.
     if !text.contains("temp_dir") {
         return Vec::new();
     }
-    let code = test_code(file, text);
+    let code = test_code(text, all);
     let Ok(asked) = Regex::new(ASKED) else { return Vec::new() };
     asked.find_iter(&code).map(|found| code[..found.start()].matches('\n').count() + 1).collect()
 }

@@ -19,7 +19,7 @@ use crate::http::tests::{TOKEN, method, state};
 use crate::state::InMemory;
 
 const HERE: &str = "http://cp.weft.test";
-const COOKIE: (&str, &str) = ("cookie", "weft_session=demo_look-around");
+pub(super) const COOKIE: (&str, &str) = ("cookie", "weft_session=demo_look-around");
 
 fn app(on: bool) -> Router {
     let mut state = state();
@@ -27,15 +27,23 @@ fn app(on: bool) -> Router {
     router(state)
 }
 
-struct Sent {
-    status: StatusCode,
+pub(super) struct Sent {
+    pub(super) status: StatusCode,
     team: Option<String>,
     retry_after: Option<u64>,
-    body: Value,
+    pub(super) text: String,
+    /// `text` where it is JSON.
+    pub(super) body: Value,
 }
 
 /// Asks from the control plane's own pages, as a visitor at `from`.
-async fn ask(app: &Router, from: &str, method: Method, path: &str, headers: &[(&str, &str)]) -> Sent {
+pub(super) async fn ask(
+    app: &Router,
+    from: &str,
+    method: Method,
+    path: &str,
+    headers: &[(&str, &str)],
+) -> Sent {
     let mut request =
         Request::builder().method(method).uri(path).header(header::ORIGIN, HERE).body(Body::empty()).unwrap();
     request.extensions_mut().insert(ConnectInfo::<SocketAddr>(format!("{from}:4000").parse().unwrap()));
@@ -50,6 +58,7 @@ async fn ask(app: &Router, from: &str, method: Method, path: &str, headers: &[(&
         status: head.status,
         team: said(TEAM_HEADER),
         retry_after: said("retry-after").map(|wait| wait.parse().unwrap()),
+        text: String::from_utf8(bytes.to_vec()).unwrap(),
         body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
     }
 }
@@ -73,14 +82,19 @@ async fn says_it_is_the_demo_and_nobody_in_particular() {
 #[tokio::test]
 async fn answers_what_the_contract_lists_and_refuses_every_other_operation() {
     let (app, document) = (app(true), openapi::document());
-    for op in OPERATIONS {
+    for (nth, op) in (0_u16..).zip(OPERATIONS) {
         let path = op.path.replace(['{', '}'], "");
-        let sent = ask(&app, "203.0.113.1", method(op), &path, &[COOKIE]).await;
+        // Each from an address of its own: the limit on one address then holds however many operations there are.
+        let [high, low] = nth.to_be_bytes();
+        let sent = ask(&app, &format!("198.18.{high}.{low}"), method(op), &path, &[COOKIE]).await;
         assert_eq!(sent.team.as_deref(), Some("demo"), "{}", op.id);
         if let Err(why) = openapi::answer_fits(&document, op.id, sent.status.as_u16(), &sent.body) {
             panic!("{}: {why}: {}", op.id, sent.body);
         }
         if demo::answers(op) {
+            // Asked above for a project and a deployment there are not; here for two that there are.
+            let path = op.path.replace("{name}", "shop").replace("{id}", "rev_demoshop2");
+            let sent = ask(&app, "203.0.113.2", method(op), &path, &[COOKIE]).await;
             assert_eq!(sent.status, StatusCode::OK, "{} is listed: {}", op.id, sent.body);
             continue;
         }

@@ -69,9 +69,10 @@ sh /etc/weft/keep-password.sh &
 exec docker-entrypoint.sh postgres "$@"
 "#;
 
-/// All linked projects sign in as `weft`, and Postgres lets a role change its own password or take it away. This sets it
-/// back to the one in `DATABASE_URL`, at each start and within a minute of a change (decision 2377,
-/// `specs/tla/ServicePassword.tla`).
+/// All linked projects sign in as `weft`, which may change its own password, and may shut the database it owns or set what
+/// ends every session. This undoes it, at each start and within a minute (decisions 2377 and 2379,
+/// `specs/tla/ServicePassword.tla` and `ServiceShut.tla`): the password is the one in `DATABASE_URL` again, the database
+/// lets `weft` in, and of the settings only those stay that a restore leaves to the app, and `search_path`.
 ///
 /// It writes only where Postgres no longer keeps what it wrote itself, and reads that before its transaction ends: read
 /// later, a change of the app's could be taken for its own. It signs in to `postgres`, which is not the app's, as the
@@ -80,40 +81,78 @@ exec docker-entrypoint.sh postgres "$@"
 ///
 /// Before it writes it ends every session of `weft` that came over the network: all are told, then each is waited for.
 /// Postgres goes on with a statement whose client is gone, so an app that was unlinked could go on changing the password, or
-/// hold the role's row. A restore's sessions are on the container's own socket and go on, and a try waits for one that has
-/// the row only so long. The first try after a start ends none, as the apps have just come back and nothing says that one
+/// hold the role's row. The first try after a start ends none, as the apps have just come back and nothing says that one
 /// changed the password; `again` stands for what is kept once an app was in the way of that try.
+///
+/// A setting is taken out of the table Postgres keeps them in: `RESET` refuses some that `weft` may set, such as
+/// `transaction_read_only`, and one refusal would undo the whole transaction, the password with it, at every try.
+///
+/// A session keeps the settings it began with, so where one was taken away they end after that too. Postgres lists a session
+/// only once it has read them; until then it has a lock on its database, by which it is found. `again` is said before, by a
+/// shell, as what `psql` prints itself is lost where that is killed: the next try then ends them.
+///
+/// A restore shuts the database itself while it puts the new one in its place, so there is no try while one runs: both lock
+/// the same file, which no app reaches, and the kernel unlocks it once all of a killed restore is gone.
 ///
 /// Postgres takes a child that ends with an error for a crash of its own and ends every session, so this ends with none,
 /// also where the shell cannot start a program and gives up.
 ///
-/// It ends sessions only for what an app did: `psql` ends with 3 where a statement failed, as one does that waited for the
-/// role's row, and with 2 where the connection was cut off. The first start's own server listens on no port, so asking over
-/// the network waits for the one that stays.
-const KEEP_PASSWORD: &str = r#"# Sets the password of `weft` back when a linked app changed it. Written by Weft.
+/// It ends sessions only for what was done to the role or the database: `psql` ends with 3 where a statement failed, as one
+/// does that waited for the role's row, and with 2 where the connection was cut off. The first start's own server listens
+/// on no port, so asking over the network waits for the one that stays.
+const KEEP_PASSWORD: &str = r#"# Undoes what a linked app did to keep the others out. Written by Weft.
 trap 'exit 0' EXIT
 kept=
-# Prints what Postgres keeps of the password, where that had to be written.
+# Prints what Postgres keeps of the password, where something had to be written.
 set_back() {
-    KEPT=$kept psql --username=postgres --dbname=postgres --no-psqlrc --quiet --tuples-only --no-align \
+    KEPT=$kept flock -n "$PGDATA/weft-first-start-done" \
+        psql --username=postgres --dbname=postgres --no-psqlrc --quiet --tuples-only --no-align \
         --set=ON_ERROR_STOP=1 <<'SQL'
 SET log_min_error_statement = panic;
 SET statement_timeout = '10s';
 \getenv password POSTGRES_PASSWORD
 \getenv kept KEPT
-SELECT rolpassword IS DISTINCT FROM :'kept' AS changed, :'kept' <> '' AS by_an_app
+SELECT coalesce(string_agg(undo, '; '), '') AS undoes, coalesce(bool_or(setting), false) AS sets FROM (
+    SELECT 'ALTER DATABASE neondb ALLOW_CONNECTIONS true CONNECTION LIMIT -1', false FROM pg_database
+        WHERE datname = 'neondb' AND (datconnlimit > -1 OR datconnlimit = -1 AND NOT datallowconn)
+    UNION ALL
+    SELECT 'GRANT CONNECT ON DATABASE neondb TO weft', false FROM pg_database
+        WHERE datname = 'neondb' AND NOT has_database_privilege('weft', oid, 'CONNECT')
+    UNION ALL
+    SELECT format('UPDATE pg_db_role_setting SET setconfig = ARRAY(SELECT it FROM unnest(setconfig) AS it
+            WHERE split_part(it, ''='', 1) <> %L) WHERE setdatabase = %s AND setrole = %s', name, setdatabase, setrole), true
+        FROM pg_db_role_setting LEFT JOIN pg_database ON setdatabase = pg_database.oid
+            LEFT JOIN pg_roles ON setrole = pg_roles.oid,
+            unnest(setconfig) AS setting, split_part(setting, '=', 1) AS name
+        WHERE (rolname = 'weft' AND setdatabase = 0 OR datname = 'neondb' AND (setrole = 0 OR rolname = 'weft'))
+            AND name NOT IN ('search_path')
+            AND name NOT IN ('DateStyle', 'IntervalStyle', 'TimeZone', 'bytea_output', 'default_text_search_config',
+        'extra_float_digits', 'lc_numeric', 'lc_time', 'timezone_abbreviations', 'xmlbinary')
+    ) AS wrong (undo, setting) \gset
+SELECT rolpassword IS DISTINCT FROM :'kept' OR :'undoes' <> '' AS changed, :'kept' <> '' AS by_an_app
     FROM pg_authid WHERE rolname = 'weft' \gset
+\set theirs '(SELECT pid FROM pg_stat_activity WHERE usename = ''weft'' AND client_addr IS NOT NULL'
+\set theirs :theirs ' UNION SELECT pid FROM pg_locks, pg_database WHERE classid = ''pg_database''::regclass'
+\set theirs :theirs ' AND objid = oid AND datname = ''neondb'' AND mode = ''RowExclusiveLock'') AS theirs'
 \if :changed
+\if :sets
+\! echo again
+\endif
 \if :by_an_app
-SELECT pg_terminate_backend(pid) FROM pg_stat_activity
-    WHERE usename = 'weft' AND client_addr IS NOT NULL \g /dev/null
-SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity
-    WHERE usename = 'weft' AND client_addr IS NOT NULL \g /dev/null
+SELECT pg_terminate_backend(pid) FROM :theirs \g /dev/null
+SELECT pg_terminate_backend(pid, 5000) FROM :theirs \g /dev/null
 \endif
 BEGIN;
 ALTER ROLE weft PASSWORD :'password';
-SELECT rolpassword FROM pg_authid WHERE rolname = 'weft';
+:undoes;
+DELETE FROM pg_db_role_setting WHERE setconfig = '{}';
+SELECT rolpassword AS wrote FROM pg_authid WHERE rolname = 'weft' \gset
 COMMIT;
+\if :sets
+SELECT pg_terminate_backend(pid) FROM :theirs \g /dev/null
+SELECT pg_terminate_backend(pid, 5000) FROM :theirs \g /dev/null
+\endif
+\echo :wrote
 \endif
 SQL
 }
@@ -121,11 +160,9 @@ until pg_isready --quiet --host=127.0.0.1 --username=weft --dbname=neondb; do
     sleep 1
 done
 while :; do
-    now=$(set_back)
-    case $? in
-        0) kept=${now:-$kept} ;;
-        3) kept=${kept:-again} ;;
-    esac
+    said=$(set_back)
+    [ $? -ne 3 ] || said=${said:-${kept:-again}}
+    for kept in $said; do :; done
     sleep 30
 done
 "#;
@@ -172,11 +209,15 @@ touch "$PGDATA/weft-first-start-done"
 /// text search configuration, and Postgres looks for that when a session begins. Policies are on again by then, so a view
 /// gets the rows its owner sees (`--enable-row-security`), where the restore would fail. Tables are filled before, whole.
 ///
+/// From its first step to its last it has the lock without which `KEEP_PASSWORD` sets nothing back.
+///
 /// The swap carries over all that is the database's own and in no dump: its settings, limit, comment and rights, which are
 /// what `pg_dump --create` writes of one. The rows of settings are moved as they are, as Postgres has no function that
 /// writes one as a statement.
 const RESTORE: &str = r#"# Puts the dump at $1 in the place of the database. Written by Weft.
 set -e
+exec 9<"$PGDATA/weft-first-start-done"
+flock 9
 dump=$1
 export PGAPPNAME=neondb_restore
 as_postgres() {

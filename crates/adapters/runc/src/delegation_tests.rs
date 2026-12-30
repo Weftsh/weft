@@ -9,10 +9,11 @@
 
 use std::os::unix::fs::PermissionsExt;
 use std::process::{Child, Command};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use weft_domain::{AppLimits, EnvTarget};
 use weft_ports::ProcessSpec;
+use weft_testkit::time_that_ran::Limit;
 use weft_testkit::{TempDir, write_program};
 
 use super::*;
@@ -28,9 +29,9 @@ fn eventually(what: &str, mut condition: impl FnMut() -> bool) {
 
 /// As `eventually`, saying what `diagnose` finds when it never happens.
 fn eventually_or(what: &str, condition: &mut dyn FnMut() -> bool, diagnose: impl Fn() -> String) {
-    let started = Instant::now();
+    let limit = Limit::of(Duration::from_secs(20));
     while !condition() {
-        assert!(started.elapsed() < Duration::from_secs(20), "never happened: {what}\n{}", diagnose());
+        assert!(!limit.is_over(), "never happened: {what}\n{}", diagnose());
         std::thread::sleep(Duration::from_millis(50));
     }
 }

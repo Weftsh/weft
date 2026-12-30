@@ -2,19 +2,26 @@
 //! acts for it is answered here, in front of the idempotency keys, the analytics and every handler, from the request and
 //! the time alone: nothing here is given a store to read, and nothing goes on from here.
 
+mod build_logs;
+mod deployments;
+mod names;
+mod projects;
 mod who;
 
 use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{MatchedPath, Request};
+use axum::http::Uri;
 use axum::http::header::{HeaderValue, RETRY_AFTER};
 use axum::response::{IntoResponse, Response};
 use weft_adapter_crypto::Argon2id;
 use weft_contracts::{ErrorCode, Operation, demo, operation_at};
+use weft_domain::{Timestamp, transforms};
 
 use crate::config::Config;
 use crate::http::Failure;
+use crate::inputs::said_in_query;
 use crate::reviewer::Reviewer;
 use crate::state::{AppState, Stores};
 use crate::visitors::Visitor;
@@ -63,10 +70,43 @@ pub(crate) fn answer<S: Stores>(state: &AppState<S>, request: &Request) -> Optio
     }
     let path = request.extensions().get::<MatchedPath>()?;
     let operation = operation_at(request.method().as_str(), path.as_str())?;
+    let sample =
+        demo::answers(operation).then(|| sample(operation, request.uri(), state.clock.now())).flatten();
+    Some(sample.unwrap_or_else(|| refused(operation, &state.public_url)))
+}
+
+/// What the demo answers to `operation` at `now`, a mistake in the request refused as a real team's is; `None` where it
+/// has no sample.
+fn sample(operation: &Operation, uri: &Uri, now: Timestamp) -> Option<Response> {
+    if let Err(why) = said_in_query(operation, uri) {
+        return Some(Failure::new(ErrorCode::InvalidInput, why).into_response());
+    }
+    let said = |input| in_path(operation, uri.path(), input);
     Some(match operation.id {
-        "auth.whoami" if demo::answers(operation) => Json(who::sample()).into_response(),
-        _ => refused(operation, &state.public_url),
+        "auth.whoami" => Json(who::sample()).into_response(),
+        "projects.list" => Json(projects::list(now)).into_response(),
+        "projects.get" => projects::one(&said("name"), now).map(Json).into_response(),
+        "deployments.list" => {
+            let project = projects::called(&said("name"), now);
+            project.map(|project| Json(deployments::of(&project, now))).into_response()
+        }
+        "deployments.logs" => match build_logs::Asked::of(uri) {
+            Ok(asked) => projects::called(&said("name"), now)
+                .and_then(|project| deployments::named(&project, &said("id")))
+                .map(|deployment| Json(build_logs::read(deployment, &asked, now)))
+                .into_response(),
+            Err(refused) => refused.into_response(),
+        },
+        _ => return None,
     })
+}
+
+/// What `path` says for `input`, which `operation` reads there.
+fn in_path(operation: &Operation, path: &str, input: &str) -> String {
+    let held = format!("{{{input}}}");
+    let said = operation.path.split('/').zip(path.split('/')).find(|(part, _)| *part == held);
+    // A `+` is one in a path, unlike in a query string.
+    said.map(|(_, text)| transforms::decoded(&text.replace('+', "%2B"))).unwrap_or_default()
 }
 
 /// 403, with what the operation would do and where to sign in to do it.
@@ -90,5 +130,7 @@ fn too_many(wait: u64) -> Response {
     response
 }
 
+#[cfg(test)]
+mod samples_tests;
 #[cfg(test)]
 mod tests;

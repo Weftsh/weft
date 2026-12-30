@@ -1,6 +1,7 @@
 //! The agent beside `specs/tla/ServiceOps.tla`, on a clock of its own: one work at a time, each begun once, over by its
 //! end, and said to have failed only once nothing of it runs.
 
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::{Value, json};
@@ -9,6 +10,7 @@ use weft_contracts::ServiceWorkEnd;
 use weft_domain::FreeDisk;
 use weft_ports::{CommandOutcome, ObjectStore, Runtime};
 use weft_testkit::block_on;
+use weft_testkit::time_that_ran::Limit;
 use weft_testkit::traced::traced;
 
 use super::*;
@@ -41,6 +43,14 @@ fn object(id: &str) -> String {
 pub(crate) fn ends(code: Option<i32>, printed: &str) -> CommandOutcome {
     let (succeeded, output_tail) = (code == Some(0), printed.to_owned());
     CommandOutcome { succeeded, exit_code: code, timed_out: false, output_tail }
+}
+
+/// Leaves a folder at `path` that takes far longer to remove than a look takes.
+pub(crate) fn many_files(path: &Path) {
+    std::fs::create_dir(path).unwrap();
+    for file in 0..5_000 {
+        std::fs::write(path.join(file.to_string()), "").unwrap();
+    }
 }
 
 /// A server with a database that runs, whose dumps are `ROWS`, and the agent there now. The gate `command` holds up a
@@ -156,9 +166,9 @@ impl Backed {
 
     /// Looks until the work `id` is said to have ended.
     pub(crate) fn ended(&mut self, id: &str) -> ServiceWorkEnd {
-        let asked = Instant::now();
+        let limit = Limit::of(Duration::from_secs(20));
         while self.word()["ended"]["id"] != id {
-            assert!(asked.elapsed() < Duration::from_secs(20), "it does not end: {}", self.word());
+            assert!(!limit.is_over(), "it does not end: {}", self.word());
             self.looks(1);
             std::thread::sleep(Duration::from_millis(1));
         }
@@ -185,9 +195,9 @@ impl Backed {
 
     /// Waits until `seen`, with no look meanwhile.
     pub(crate) fn soon(&self, seen: impl Fn(&Self) -> bool) {
-        let asked = Instant::now();
+        let limit = Limit::of(Duration::from_secs(20));
         while !seen(self) {
-            assert!(asked.elapsed() < Duration::from_secs(20));
+            assert!(!limit.is_over());
             std::thread::sleep(Duration::from_millis(1));
         }
     }

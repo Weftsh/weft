@@ -4,12 +4,13 @@
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use weft_adapter_fakes::MemoryRuntime;
 use weft_ports::{CommandError, CommandOutcome, CommandRunner, CommandSpec};
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
 use super::Report;
 use crate::Agent;
@@ -277,7 +278,7 @@ fn an_agent_told_to_stop_still_says_what_its_last_job_did() {
 #[test]
 fn the_senders_leave_once_nobody_is_left_to_ask_though_the_turn_panicked() {
     let (_data, plane, agent) = server("agent-sending-panics", Plane::default());
-    let began = Instant::now();
+    let limit = Limit::of(SOON);
     let turn = std::panic::AssertUnwindSafe(|| {
         agent.with_senders(|| {
             agent.sending.ask(Report::States);
@@ -285,6 +286,6 @@ fn the_senders_leave_once_nobody_is_left_to_ask_though_the_turn_panicked() {
         });
     });
     assert!(std::panic::catch_unwind(turn).is_err());
-    assert!(began.elapsed() < SOON);
+    assert!(!limit.is_over());
     assert!(plane.sent(CLAIM).is_empty());
 }

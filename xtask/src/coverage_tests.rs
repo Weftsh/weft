@@ -67,10 +67,27 @@ fn counts_each_crates_lines_from_its_own_files_alone() {
     ]}]});
     let crates = gated(&architecture(), &workspace());
     let fs: Vec<&Gated> = crates.iter().filter(|c| c.name == "weft-adapter-fs").collect();
-    let shares = shares_of(&report, Path::new("/repo"), &fs);
+    let shares = shares_of(&report, Path::new("/repo"), &fs, &TestFiles::these(&[]));
     assert_eq!(shares.len(), 1);
     assert_eq!((shares[0].lines, shares[0].covered), (150, 120));
     assert!((shares[0].percent() - 80.0).abs() < 1e-9);
+}
+
+/// Counted as the crate's own, a stand-in with a branch no test takes lowers its share, and one that is all run lifts it.
+#[test]
+fn leaves_out_every_file_that_only_tests_build_whatever_it_is_called() {
+    let report = json!({ "data": [{ "files": [
+        file("/repo/crates/adapters/fs/src/lib.rs", 100, 80),
+        file("/repo/crates/adapters/fs/src/lib_tests.rs", 40, 40),
+        file("/repo/crates/adapters/fs/src/stand_in.rs", 60, 60),
+        file("/repo/crates/adapters/fs/src/ships_tests.rs", 10, 0),
+    ]}]});
+    let crates = gated(&architecture(), &workspace());
+    let fs: Vec<&Gated> = crates.iter().filter(|c| c.name == "weft-adapter-fs").collect();
+    let tests =
+        TestFiles::these(&["crates/adapters/fs/src/lib_tests.rs", "crates/adapters/fs/src/stand_in.rs"]);
+    let shares = shares_of(&report, Path::new("/repo"), &fs, &tests);
+    assert_eq!((shares[0].lines, shares[0].covered), (110, 80));
 }
 
 #[test]

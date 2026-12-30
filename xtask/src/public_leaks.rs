@@ -23,15 +23,16 @@ mod sha256;
 use ipv4::public_ipv4_literals;
 use ipv6::public_ipv6_literals;
 
+use crate::only_tests_build::TestFiles;
 use crate::security::only_tests;
 
 /// Finds public IPv4 literals and banned customer/internal domains in docs and tests.
-pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
+pub(crate) fn shape(root: &Path, files: &[String], tests: &TestFiles) -> Vec<String> {
     let mut problems = Vec::new();
     let banned = banned(&std::fs::read_to_string(root.join(PRIVATE_NAMES)).unwrap_or_default());
-    for file in files.iter().filter(|f| scanned(f)) {
+    for file in files.iter().filter(|file| scanned(file, tests)) {
         let Ok(text) = std::fs::read_to_string(root.join(file)) else { continue };
-        problems.extend(scan_file(file, &text, &banned));
+        problems.extend(scan_file(file, &text, tests, &banned));
     }
     problems
 }
@@ -47,9 +48,9 @@ fn banned(private: &str) -> Vec<[u8; 32]> {
 }
 
 /// Scan one file's text. `banned_hashes` is parameterized so tests can use a synthetic domain set.
-fn scan_file(file: &str, text: &str, banned_hashes: &[[u8; 32]]) -> Vec<String> {
+fn scan_file(file: &str, text: &str, tests: &TestFiles, banned_hashes: &[[u8; 32]]) -> Vec<String> {
     let mut problems = Vec::new();
-    for (idx, line) in docs_and_tests(file, text).lines().enumerate() {
+    for (idx, line) in docs_and_tests(file, text, tests).lines().enumerate() {
         let number = idx + 1;
         for ip in public_ipv4_literals(line) {
             problems.push(format!(
@@ -74,14 +75,14 @@ fn scan_file(file: &str, text: &str, banned_hashes: &[[u8; 32]]) -> Vec<String> 
     problems
 }
 
-fn scanned(file: &str) -> bool {
+fn scanned(file: &str, tests: &TestFiles) -> bool {
     // Full-file scans cover docs/tests trees; bins/crates production `.rs` are scanned only in their test items.
     // Fixtures in this module's `*_tests.rs` build rejected public IPv4s in memory (no contiguous literals).
-    full_file_scan(file)
+    full_file_scan(file, tests)
         || ((file.starts_with("bins/") || file.starts_with("crates/")) && file.ends_with(".rs"))
 }
 
-fn full_file_scan(file: &str) -> bool {
+fn full_file_scan(file: &str, tests: &TestFiles) -> bool {
     file.ends_with(".md")
         || file.ends_with(".feature")
         || ["docs/", ".github/", "install/", "tools/"].iter().any(|folder| file.starts_with(folder))
@@ -91,6 +92,7 @@ fn full_file_scan(file: &str) -> bool {
         || file.starts_with("tools/e2e/")
         || file.contains("/tests/")
         || rust_test_file(file)
+        || tests.has(file)
         || web_package_test(file)
 }
 
@@ -132,8 +134,8 @@ fn web_package_test(file: &str) -> bool {
 
 /// What of a file's `text` is scanned, each line where it was: all of it, or of production Rust under bins/crates only
 /// its test items.
-fn docs_and_tests<'a>(file: &str, text: &'a str) -> Cow<'a, str> {
-    if full_file_scan(file) { Cow::Borrowed(text) } else { Cow::Owned(only_tests(text)) }
+fn docs_and_tests<'a>(file: &str, text: &'a str, tests: &TestFiles) -> Cow<'a, str> {
+    if full_file_scan(file, tests) { Cow::Borrowed(text) } else { Cow::Owned(only_tests(text)) }
 }
 
 /// SHA-256 of six registrable domains that must not appear in docs or tests, known to whoever asks: a new one goes in

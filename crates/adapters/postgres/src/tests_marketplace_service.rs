@@ -348,3 +348,7 @@ fn a_linked_app_cannot_become_or_change_the_role_that_dumps() {
 mod password;
 #[path = "tests_marketplace_restore.rs"]
 mod restore;
+#[path = "tests_marketplace_served.rs"]
+mod served;
+#[path = "tests_marketplace_shut.rs"]
+mod shut;
