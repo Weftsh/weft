@@ -29,6 +29,14 @@ export interface MarketplaceService {
   readonly port: number | null;
   readonly projects: readonly string[];
   readonly has_backup_config: boolean;
+  /** The bucket its backups go to. */
+  readonly backup_bucket?: string;
+  /** Whether that is the team's own bucket, opened with the key the team has for it. */
+  readonly own_bucket?: boolean;
+  /** Whether the team has another bucket than that one now, or none: nothing is backed up until a bucket is chosen again. */
+  readonly bucket_changed?: boolean;
+  /** The cron it is backed up on. Without one it is backed up only when asked. */
+  readonly backup_schedule?: string;
   readonly detail: string | null;
 }
 

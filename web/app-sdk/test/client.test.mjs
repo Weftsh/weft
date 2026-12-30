@@ -75,9 +75,9 @@ test("calls only routes the contract has, with the inputs it names", () => {
   // `web/sdk/src/operations.ts` is generated from `weft_contracts::OPERATIONS`, and a test of the contract holds it so.
   const generated = readFileSync(new URL("../../sdk/src/operations.ts", import.meta.url), "utf8");
   for (const [id, route] of Object.entries(ROUTES)) {
-    const line = generated.split("\n").find((l) => l.trimStart().startsWith(`"${id}": ["`));
+    const line = generated.split("\n").find((l) => l.trimStart().startsWith(`"${id}": "`));
     assert.ok(line, `the contract has no route for ${id}`);
-    const listed = JSON.parse(line.slice(line.indexOf("["), line.lastIndexOf("]") + 1));
-    assert.deepEqual(route, listed, id);
+    const listed = JSON.parse(`{${line.trim().replace(/,$/, "")}}`)[id];
+    assert.equal(route.join(" "), listed, id);
   }
 });

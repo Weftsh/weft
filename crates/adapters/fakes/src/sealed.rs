@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::ops::Bound;
 
+use weft_domain::marketplace::BackupKey;
 use weft_ports::{SealedAt, SealedKind, SealedStoreError, SealedValue, SealedValues};
 
 use crate::{
@@ -184,13 +185,17 @@ impl SealedValues for MemoryMarketplace {
                 })
             }
             SealedKind::BackupSecrets => page(&lock(&self.backup_configs), after, limit, |id, config| {
+                let (access_key, sealed) = match &config.key {
+                    BackupKey::Own { access_key, sealed_secret } => (access_key.as_str(), sealed_secret),
+                    BackupKey::Teams { sealed_nothing } => ("", sealed_nothing),
+                };
                 let at = SealedAt::BackupSecret {
                     service: id.clone(),
                     team: config.team.clone(),
                     place: config.place.clone(),
-                    access_key: config.access_key.clone(),
+                    access_key: access_key.to_owned(),
                 };
-                Some(SealedValue { at, sealed: config.sealed_secret.clone() })
+                Some(SealedValue { at, sealed: sealed.clone() })
             }),
             _ => Vec::new(),
         })
@@ -205,7 +210,11 @@ impl SealedValues for MemoryMarketplace {
             }
             SealedAt::BackupSecret { service, .. } => {
                 let mut configs = lock(&self.backup_configs);
-                swap(configs.get_mut(service).map(|held| &mut held.sealed_secret), &value.sealed, now)
+                let held = configs.get_mut(service).map(|held| match &mut held.key {
+                    BackupKey::Own { sealed_secret, .. } => sealed_secret,
+                    BackupKey::Teams { sealed_nothing } => sealed_nothing,
+                });
+                swap(held, &value.sealed, now)
             }
             _ => false,
         })

@@ -195,3 +195,84 @@ async fn a_list_and_a_show_say_since_when_nothing_is_known_of_a_service() {
         clock.advance(std::time::Duration::from_secs(60));
     }
 }
+
+const BUCKET: &str = "/v1/marketplace/services/shop-db/backup";
+const TEAM_SECRET: &str = "made-up-team-secret";
+
+/// `body` as it is sent, all of another bucket's fields in it but `without`.
+fn another(without: &str) -> Value {
+    let mut body = json!({"endpoint": "https://s3.example.com", "region": "auto", "bucket": "another",
+        "access_key": "AKIAANOTHER", "secret": TEAM_SECRET});
+    body.as_object_mut().unwrap().remove(without);
+    body
+}
+
+#[tokio::test]
+async fn a_service_is_backed_up_to_the_teams_own_bucket_or_another_and_never_to_both_or_neither() {
+    let buckets = std::sync::Arc::new(weft_adapter_fakes::FakeBuckets::default());
+    buckets.make("shared", "AKIATEAM", TEAM_SECRET);
+    buckets.make("another", "AKIAANOTHER", TEAM_SECRET);
+    let state = state().with_buckets(buckets);
+    let app = router(state.clone());
+    keep_service(&state, "shop-db").await;
+    let own = json!({"own_bucket": true, "schedule": "0 4 * * *"});
+
+    let (status, refused) = authed(&app, Method::PUT, BUCKET, Some(own.clone())).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    assert!(refused.to_string().contains("connect one with `weft storage connect`"), "{refused}");
+
+    let place = weft_domain::BucketPlace::parse("https://s3.example.com", "auto", "shared", None).unwrap();
+    state
+        .storage(&TeamId::first())
+        .connect(&state.buckets, place.clone(), "AKIATEAM", TEAM_SECRET)
+        .await
+        .unwrap();
+    let mut both = another("prefix");
+    both["own_bucket"] = json!(true);
+    for (body, says) in [
+        (json!({}), "endpoint, region, bucket, access_key, secret too"),
+        (json!({"schedule": "0 4 * * *"}), "endpoint, region, bucket, access_key, secret too"),
+        (another("region"), "give another's region too"),
+        (another("secret"), "give another's secret too"),
+        (both, "leave out endpoint"),
+        (json!({"own_bucket": true, "prefix": "dumps"}), "leave out endpoint"),
+    ] {
+        let (status, refused) = authed(&app, Method::PUT, BUCKET, Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+        assert!(
+            refused.to_string().contains(says) && !refused.to_string().contains(TEAM_SECRET),
+            "{refused}"
+        );
+        let (_, shown) = authed(&app, Method::GET, "/v1/marketplace/services/shop-db", None).await;
+        assert_eq!((&shown["has_backup_config"], &shown["backup_bucket"]), (&json!(false), &Value::Null));
+    }
+
+    let (_, set) = authed(&app, Method::PUT, BUCKET, Some(own.clone())).await;
+    assert_eq!(
+        (&set["bucket_changed"], &set["backup_schedule"]),
+        (&Value::Null, &json!("0 4 * * *")),
+        "{set}"
+    );
+    assert!(state.storage(&TeamId::first()).disconnect().await.unwrap());
+    let (_, shown) = authed(&app, Method::GET, "/v1/marketplace/services/shop-db", None).await;
+    let (_, listed) = authed(&app, Method::GET, "/v1/marketplace/services", None).await;
+    for shown in [&shown, &listed[0]] {
+        assert_eq!((&shown["bucket_changed"], &shown["backup_bucket"]), (&json!(true), &json!("shared")));
+    }
+    state.storage(&TeamId::first()).connect(&state.buckets, place, "AKIATEAM", TEAM_SECRET).await.unwrap();
+
+    for (body, bucket, is_own) in [(own, "shared", json!(true)), (another("prefix"), "another", Value::Null)]
+    {
+        let (status, set) = authed(&app, Method::PUT, BUCKET, Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{set}");
+        let (_, listed) = authed(&app, Method::GET, "/v1/marketplace/services", None).await;
+        for shown in [&set, &listed[0]] {
+            assert_eq!((&shown["backup_bucket"], &shown["own_bucket"]), (&json!(bucket), &is_own), "{shown}");
+            assert_eq!(shown["bucket_changed"], Value::Null, "{shown}");
+            assert!(
+                !shown.to_string().contains("AKIA") && !shown.to_string().contains(TEAM_SECRET),
+                "{shown}"
+            );
+        }
+    }
+}

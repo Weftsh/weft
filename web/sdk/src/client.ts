@@ -13,7 +13,7 @@ import {
   mayRetryGet,
   type Sleep,
 } from "./get-retry.ts";
-import { ROUTES, type Inputs, type SessionOperationId } from "./operations.ts";
+import { type Inputs, type Method, ROUTES, type SessionOperationId } from "./operations.ts";
 import type { Outputs } from "./types.ts";
 
 /**
@@ -106,7 +106,7 @@ function tellSuccess(): void {
 export function request<Id extends SessionOperationId>(id: Id, inputs: Inputs[Id], base = "") {
   // `ROUTES`, not `OPERATIONS`: a page carries what a request needs, not every operation's summary. A route names
   // only the inputs its path does not hold: each `{name}` in the path is an input, and always given.
-  const [method, template, ...names] = ROUTES[id];
+  const [method, template, ...names] = ROUTES[id].split(" ") as [Method, string, ...string[]];
   const given = inputs as Readonly<Record<string, Value | undefined>>;
   const needs = (name: string) => new ApiError(0, "invalid_input", `${id} needs ${name}`);
   const path = template.replace(/\{(\w+)\}/g, (_, name: string) => {

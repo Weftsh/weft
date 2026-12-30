@@ -5,8 +5,8 @@
 use std::collections::BTreeSet;
 
 use weft_domain::marketplace::{
-    BackupRecord, BackupState, Deletion, MarketplaceBackupConfig, MarketplaceLink, MarketplaceService,
-    NewWork, ServiceChange, ServiceStatus, WORK_LASTS, WorkEnd,
+    BackupKey, BackupRecord, BackupState, Deletion, MarketplaceBackupConfig, MarketplaceLink,
+    MarketplaceService, NewWork, ServiceChange, ServiceStatus, WORK_LASTS, WorkEnd,
 };
 use weft_domain::{CronSchedule, EnvTarget, ServiceId, Timestamp};
 use weft_ports::{
@@ -34,8 +34,7 @@ fn bucket(of: &MarketplaceService, schedule: Option<&str>) -> MarketplaceBackupC
         service: of.id.clone(),
         team: ours(),
         place: backup("bak_any", DB, 1).place,
-        access_key: "AKIAEXAMPLE".into(),
-        sealed_secret: vec![1],
+        key: BackupKey::Own { access_key: "AKIAEXAMPLE".into(), sealed_secret: vec![1] },
         schedule: schedule.map(|schedule| CronSchedule::parse(schedule).unwrap()),
         connected_at: at(1),
     }

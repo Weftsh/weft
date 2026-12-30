@@ -50,12 +50,11 @@ pub fn typescript() -> String {
         "export type SessionOperationId = Exclude<OperationId, OperatorOperationId | TokenOperationId>;\n\n",
     );
     out.push_str(
-        "/** What a request needs: method, path, and the names of the inputs not in its path, `?` after one that may be \
-         left out. */\n",
+        "/** What a request needs, a space between each: method, path, and the names of the inputs not in its path, `?` after \
+         one that may be left out. One text and no list, as every page carries them all. */\n\
+         export type Route = `${Method} /${string}`;\n\n",
     );
-    out.push_str(
-        "export const ROUTES: { readonly [Id in SessionOperationId]: readonly [Method, string, ...string[]] } = {\n",
-    );
+    out.push_str("export const ROUTES: { readonly [Id in SessionOperationId]: Route } = {\n");
     let sent = |op: &&Operation| !operator_only(op) && !token_only(op) && !marketplace(op) && !webhooks(op);
     for op in OPERATIONS.iter().filter(sent) {
         out.push_str(&route(op));
@@ -74,7 +73,7 @@ pub fn marketplace_operations_typescript() -> String {
     let mut out = String::from(
         "// Generated from weft_contracts::OPERATIONS (marketplace.*): do not edit. After changing an operation, run\n\
          // `WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript` (a test fails until you do).\n\n\
-         import type { Method, OperationSpec } from \"./operations.ts\";\n\n",
+         import type { OperationSpec, Route } from \"./operations.ts\";\n\n",
     );
     out.push_str("/** What each marketplace operation takes. */\n");
     out.push_str("export interface MarketplaceInputs {\n");
@@ -83,8 +82,7 @@ pub fn marketplace_operations_typescript() -> String {
     }
     out.push_str("}\n\n");
     out.push_str(
-        "export const MARKETPLACE_ROUTES: {\n  readonly [Id in keyof MarketplaceInputs]: readonly [Method, string, \
-         ...string[]];\n} = {\n",
+        "export const MARKETPLACE_ROUTES: {\n  readonly [Id in keyof MarketplaceInputs]: Route;\n} = {\n",
     );
     for op in OPERATIONS.iter().filter(|op| marketplace(op)) {
         out.push_str(&route(op));
@@ -106,7 +104,7 @@ pub fn operator_routes_typescript() -> String {
     let mut out = String::from(
         "// Generated from weft_contracts::OPERATIONS: do not edit. After changing an operation, run\n\
          // `WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript` (a test fails until you do).\n\n\
-         import type { Method } from \"./operations.ts\";\n\n",
+         import type { Route } from \"./operations.ts\";\n\n",
     );
     let ids = |of: fn(&Operation) -> bool| {
         let ids: Vec<String> = OPERATIONS.iter().filter(|op| of(op)).map(|op| quoted(op.id)).collect();
@@ -119,14 +117,14 @@ pub fn operator_routes_typescript() -> String {
     out.push_str(
         "/** The routes of what only the operator's token may do: no browser's session is ever allowed it, so no page \
          sends it. */\n\
-         export const OPERATOR_ROUTES: { readonly [Id in OperatorOperationId]: readonly [Method, string, ...string[]] } = {\n",
+         export const OPERATOR_ROUTES: { readonly [Id in OperatorOperationId]: Route } = {\n",
     );
     for op in OPERATIONS.iter().filter(|op| operator_only(op)) {
         out.push_str(&route(op));
     }
     out.push_str(
         "};\n\n/** The routes of what is refused to every browser's session, so no page sends it. */\n\
-         export const TOKEN_ROUTES: { readonly [Id in TokenOperationId]: readonly [Method, string, ...string[]] } = {\n",
+         export const TOKEN_ROUTES: { readonly [Id in TokenOperationId]: Route } = {\n",
     );
     for op in OPERATIONS.iter().filter(|op| token_only(op)) {
         out.push_str(&route(op));
@@ -206,7 +204,7 @@ pub fn webhook_operations_typescript() -> String {
     let mut out = String::from(
         "// Generated from weft_contracts::OPERATIONS (webhooks.*): do not edit. After changing an operation, run\n\
          // `WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript` (a test fails until you do).\n\n\
-         import type { Method, OperationSpec } from \"./operations.ts\";\n\n",
+         import type { OperationSpec, Route } from \"./operations.ts\";\n\n",
     );
     out.push_str("/** What each webhook operation takes. */\n");
     out.push_str("export interface WebhookInputs {\n");
@@ -214,10 +212,7 @@ pub fn webhook_operations_typescript() -> String {
         let _ = writeln!(out, "  {}: {};", quoted(op.id), input_type(op.inputs));
     }
     out.push_str("}\n\n");
-    out.push_str(
-        "export const WEBHOOK_ROUTES: {\n  readonly [Id in keyof WebhookInputs]: readonly [Method, string, \
-         ...string[]];\n} = {\n",
-    );
+    out.push_str("export const WEBHOOK_ROUTES: {\n  readonly [Id in keyof WebhookInputs]: Route;\n} = {\n");
     for op in OPERATIONS.iter().filter(|op| webhooks(op)) {
         out.push_str(&route(op));
     }
@@ -237,14 +232,14 @@ fn in_path(op: &Operation, input: &Input) -> bool {
     op.path.contains(&format!("{{{}}}", input.name))
 }
 
-/// One operation's route on one line: `"logs.get": ["GET", "/v1/projects/{name}/logs", "after?"],`.
+/// One operation's route on one line: `"logs.get": "GET /v1/projects/{name}/logs after?",`.
 fn route(op: &Operation) -> String {
-    let mut parts = vec![quoted(op.method.as_str()), quoted(op.path)];
-    parts.extend(op.inputs.iter().filter(|input| !in_path(op, input)).map(|input| {
+    let mut words = vec![op.method.as_str().to_owned(), op.path.to_owned()];
+    words.extend(op.inputs.iter().filter(|input| !in_path(op, input)).map(|input| {
         let optional = if input.required { "" } else { "?" };
-        quoted(&format!("{}{optional}", input.name))
+        format!("{}{optional}", input.name)
     }));
-    format!("  {}: [{}],\n", quoted(op.id), parts.join(", "))
+    format!("  {}: {},\n", quoted(op.id), quoted(&words.join(" ")))
 }
 
 /// One operation on one line, so the file stays one line per operation however many there are.

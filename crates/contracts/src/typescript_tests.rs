@@ -39,9 +39,9 @@ fn types_each_input_as_text_or_a_flag_and_marks_what_may_be_left_out() {
 #[test]
 fn routes_carry_only_what_a_request_needs() {
     let ts = typescript();
-    assert!(ts.contains(r#""logs.get": ["GET", "/v1/projects/{name}/logs", "after?", "lines?"],"#), "{ts}");
-    assert!(ts.contains(r#""env.set": ["PUT", "/v1/projects/{name}/env/{key}", "value", "#), "{ts}");
-    assert!(ts.contains(r#""projects.list": ["GET", "/v1/projects"],"#), "an operation that takes nothing");
+    assert!(ts.contains(r#""logs.get": "GET /v1/projects/{name}/logs after? lines?","#), "{ts}");
+    assert!(ts.contains(r#""env.set": "PUT /v1/projects/{name}/env/{key} value "#), "{ts}");
+    assert!(ts.contains(r#""projects.list": "GET /v1/projects","#), "an operation that takes nothing");
     let routes =
         ts.split("export const ROUTES").nth(1).and_then(|t| t.split("};").next()).unwrap_or_default();
     assert!(!routes.contains("summary"), "no summaries in what every page carries");
@@ -58,7 +58,7 @@ fn a_page_carries_no_route_no_session_may_take() {
     let routes =
         ours.split("export const ROUTES:").nth(1).and_then(|t| t.split("};").next()).unwrap_or_default();
     for op in OPERATIONS {
-        let line = format!("  {}: [", quoted(op.id));
+        let line = format!("  {}: \"", quoted(op.id));
         if operator_only(op) || token_only(op) {
             assert!(operators.contains(&line) && !routes.contains(&line), "{} is no session's", op.id);
         } else if marketplace(op) {
@@ -75,7 +75,7 @@ fn a_page_carries_no_route_no_session_may_take() {
     }
     assert!(!ours.contains("OPERATOR_ROUTES"), "the operator's routes are a module of their own");
     assert!(
-        operators.contains(r#""abuse.takedown": ["POST", "/v1/abuse/takedowns/{project}", "reason"],"#),
+        operators.contains(r#""abuse.takedown": "POST /v1/abuse/takedowns/{project} reason","#),
         "{operators}"
     );
 }

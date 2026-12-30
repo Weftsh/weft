@@ -7,7 +7,7 @@ use std::path::Path;
 use crate::affected::web_reads::calls;
 use crate::scan::strip_all_ts_comments;
 
-/// Where the contract's routes are, generated: `"networks.delete": ["DELETE", "/v1/networks/{network}"],`.
+/// Where the contract's routes are, generated: `"networks.delete": "DELETE /v1/networks/{network}",`.
 const ROUTES: [&str; 2] = ["web/sdk/src/operations.ts", "web/sdk/src/marketplace-operations.ts"];
 
 /// Operations that take away what was there with another method.
@@ -16,13 +16,28 @@ const ALSO: [&str; 1] = ["marketplace.restore"];
 pub(super) fn shape(root: &Path, files: &[String]) -> Vec<String> {
     let read = |file: &str| std::fs::read_to_string(root.join(file)).unwrap_or_default();
     let taking = taking(&ROUTES.map(read).concat());
+    if let Some(blind) = blind(files, &taking) {
+        return vec![blind];
+    }
     let pages = files.iter().filter(|file| file.starts_with("web/dashboard/src/") && file.ends_with(".tsx"));
     pages.filter_map(|file| unasked(file, &read(file), &taking)).collect()
 }
 
+/// Routes written in a way this does not read would leave nothing to hold any page to, and every page would pass.
+fn blind(files: &[String], taking: &[String]) -> Option<String> {
+    let there = files.iter().any(|file| file == ROUTES[0]);
+    (there && taking.len() == ALSO.len()).then(|| {
+        format!(
+            "{}: no `DELETE` route can be read in it, so no page is held to asking first: have `taking` in \
+             xtask/src/security/asks_first.rs read routes as they are written now (decision 0042)",
+            ROUTES[0]
+        )
+    })
+}
+
 /// The operations whose route is a `DELETE`, and `ALSO`.
 fn taking(routes: &str) -> Vec<String> {
-    let deletes = routes.lines().filter(|line| line.contains(": [\"DELETE\","));
+    let deletes = routes.lines().filter(|line| line.contains(": \"DELETE /"));
     let ids = deletes.filter_map(|line| line.trim().strip_prefix('"')?.split('"').next());
     ids.chain(ALSO).map(str::to_owned).collect()
 }
@@ -94,7 +109,17 @@ mod tests {
     use crate::scan::in_every_layout;
 
     const ROUTED: &str =
-        "  \"marketplace.show\": [\"GET\", \"/v1/a\"],\n  \"marketplace.delete\": [\"DELETE\", \"/v1/a\"],\n";
+        "  \"marketplace.show\": \"GET /v1/a\",\n  \"marketplace.delete\": \"DELETE /v1/a\",\n";
+
+    #[test]
+    fn says_so_when_it_can_read_no_route_that_takes_away() {
+        let files = [ROUTES[0].to_owned()];
+        assert_eq!(blind(&files, &taking(ROUTED)), None);
+        let another_way = ROUTED.replace("\"DELETE /v1/a\"", "[\"DELETE\", \"/v1/a\"]");
+        let found = blind(&files, &taking(&another_way)).unwrap();
+        assert!(found.contains("no `DELETE` route can be read"), "{found}");
+        assert_eq!(blind(&[], &taking("")), None, "a tree without the SDK");
+    }
 
     #[test]
     fn finds_the_marketplace_card_as_it_was() {

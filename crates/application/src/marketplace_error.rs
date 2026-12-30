@@ -3,13 +3,13 @@
 use weft_domain::marketplace::{
     CannotRestore, MarketplaceName, MarketplaceNameError, ServiceStatus, TemplateIdError,
 };
-use weft_domain::{BucketError, CronError, EnvName, EnvTarget, ProjectSlug, ServerId};
+use weft_domain::{BucketError, BucketPlace, CronError, EnvName, EnvTarget, ProjectSlug, ServerId};
 use weft_ports::MarketplaceStoreError;
 
 use super::marketplace_placing::{none_takes, not_on};
 use super::{CannotRun, Lost};
-use crate::StorageCheckError;
 use crate::env_vars::EnvVarError;
+use crate::{StorageCheckError, StorageError};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum MarketplaceError {
@@ -66,6 +66,19 @@ pub enum MarketplaceError {
     NoBackup(String),
     #[error("configure BYO-S3 backup on `{0}` before backing up or restoring")]
     BackupNotConfigured(String),
+    #[error(
+        "the team has connected no bucket: connect one with `weft storage connect`, then configure this again"
+    )]
+    NoTeamBucket,
+    #[error(transparent)]
+    TeamBucket(#[from] StorageError),
+    /// The team's own, which the service was pointed at.
+    #[error(
+        "the team's bucket changed: the service's backups go to {}, which the team has connected no longer. Point them \
+         at a bucket again with `weft marketplace backup-config`",
+        named(.0)
+    )]
+    BucketChanged(BucketPlace),
     #[error("the team has no backup `{0}`")]
     NoBackupRecord(String),
     #[error("backup `{backup}` is of {of}, which the team still has: restore it into {of}")]
@@ -96,6 +109,11 @@ pub enum NoLastBackup {
     NotOfItsApp,
     #[error("it has no bucket for its backups. Give it one with `weft marketplace backup-config`")]
     NoBucket,
+    #[error(
+        "the team's bucket is not the one its backups went to any more. Point them at a bucket again with `weft \
+         marketplace backup-config`"
+    )]
+    BucketChanged,
     #[error("it is being backed up. Wait until that ends")]
     BackingUp,
     #[error("it is being restored. Wait until that ends")]
@@ -104,6 +122,16 @@ pub enum NoLastBackup {
     Stopped,
     #[error("it failed. Restore a backup into it first")]
     Failed,
+}
+
+/// `dumps/weft at https://s3.example.com`: a team may keep the bucket and change the prefix.
+fn named(place: &BucketPlace) -> String {
+    let BucketPlace { endpoint, bucket, prefix, .. } = place;
+    if prefix.is_empty() {
+        format!("{bucket} at {endpoint}")
+    } else {
+        format!("{bucket}/{prefix} at {endpoint}")
+    }
 }
 
 /// Why nothing can begin on a service that stands so, and what to do.

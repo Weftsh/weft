@@ -131,7 +131,8 @@ fn first_page_reads<'a>(preload: &str, routes: &'a str) -> Result<Vec<&'a str>, 
             .ok_or_else(|| {
                 format!("`{statement}`, for `/` in `preloadFor`, is no plain `preload(\"...\", ...)`")
             })?;
-        let path = between(routes, &format!("\"{id}\": [\"GET\", \""), "\"")
+        let path = between(routes, &format!("\"{id}\": \"GET "), "\"")
+            .and_then(|route| route.split(' ').next())
             .ok_or_else(|| format!("`{id}`, read for `/`, has no GET address in {}", ROUTES.join(", ")))?;
         reads.push(path);
     }

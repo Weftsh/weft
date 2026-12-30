@@ -133,7 +133,7 @@ fn a_service_made_beside_another_control_planes_waits_and_is_counted_after_it() 
 /// backup in the same moment: one of the three begins, and the minute is taken (`specs/tla/ServiceOps.tla`).
 #[test]
 fn of_two_looks_and_a_person_at_the_same_time_one_begins_a_backup() {
-    use weft_domain::marketplace::{MarketplaceBackupConfig, NewWork};
+    use weft_domain::marketplace::{BackupKey, MarketplaceBackupConfig, NewWork};
     use weft_domain::{BackupId, BucketPlace, CronSchedule, ServiceWorkId, Timestamp};
     use weft_ports::ScheduledBackups;
 
@@ -144,8 +144,7 @@ fn of_two_looks_and_a_person_at_the_same_time_one_begins_a_backup() {
             service: service.id.clone(),
             team: team(),
             place: BucketPlace::parse("https://s3.example.com", "auto", "backups", None).unwrap(),
-            access_key: "AKIAEXAMPLE".into(),
-            sealed_secret: vec![1],
+            key: BackupKey::Own { access_key: "AKIAEXAMPLE".into(), sealed_secret: vec![1] },
             schedule: Some(CronSchedule::parse("* * * * *").unwrap()),
             connected_at: Timestamp::from_millis(1),
         };

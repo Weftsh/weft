@@ -3,7 +3,15 @@ import { test } from "node:test";
 
 import type { MarketplaceBackup, MarketplaceService } from "@weft/sdk";
 
-import { afterRewiring, deleting, restoring, standing, unlinking } from "./marketplace-words.ts";
+import {
+  afterRewiring,
+  backedUpTo,
+  backedUpWhen,
+  deleting,
+  restoring,
+  standing,
+  unlinking,
+} from "./marketplace-words.ts";
 
 const service = (more: Partial<MarketplaceService> = {}): MarketplaceService => ({
   id: "svc_1",
@@ -34,6 +42,19 @@ const backup = (serviceName: string): MarketplaceBackup => ({
 test("says where a service stands, and why when it failed", () => {
   assert.equal(standing(service()), "Running");
   assert.equal(standing(service({ status: "failed", detail: "no such object" })), "Failed: no such object");
+});
+
+test("says where a service is backed up and when, and that nothing is once the team's bucket changed", () => {
+  assert.equal(backedUpTo(service({ has_backup_config: false })), "None chosen, so nothing is backed up");
+  assert.equal(backedUpTo(service({ backup_bucket: "dumps" })), "dumps, a bucket you chose");
+  const teams = service({ backup_bucket: "acme-weft", own_bucket: true, backup_schedule: "0 4 * * *" });
+  assert.equal(backedUpTo(teams), "The team's bucket, acme-weft");
+  assert.equal(
+    backedUpTo({ ...teams, bucket_changed: true }),
+    "Nothing is backed up: acme-weft is not the team's bucket any more. Choose a bucket again.",
+  );
+  assert.equal(backedUpWhen(teams), "On the schedule 0 4 * * *, and when asked");
+  assert.equal(backedUpWhen(service()), "Only when asked: it has no schedule");
 });
 
 test("says what a link changed and what is deployed again for it", () => {

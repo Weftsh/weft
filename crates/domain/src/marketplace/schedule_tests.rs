@@ -1,5 +1,5 @@
-use super::super::ServiceStatus;
 use super::super::work::tests::{at, dump, place, record, service, work};
+use super::super::{BackupKey, ServiceStatus};
 use super::*;
 
 /// 2026-12-29 00:00 UTC.
@@ -16,8 +16,7 @@ fn config(schedule: Option<&str>, connected_at: Timestamp) -> MarketplaceBackupC
         service: of.id,
         team: of.team,
         place: place("backups"),
-        access_key: "AKIAEXAMPLE".into(),
-        sealed_secret: vec![1],
+        key: BackupKey::Own { access_key: "AKIAEXAMPLE".into(), sealed_secret: vec![1] },
         schedule: schedule.map(cron),
         connected_at,
     }

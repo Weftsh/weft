@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use weft_adapter_fakes::{
     FakeBuckets, ManualClock, MemoryActivity, MemoryEnv, MemoryMarketplace, MemoryProjects, MemoryServers,
-    SequentialIds, TestSealer, TestTokens,
+    MemoryStorage, SequentialIds, TestSealer, TestTokens,
 };
 use weft_domain::marketplace::{
     MarketplaceName, MarketplaceService, ServiceStatus, TemplateId, catalog_entry,
@@ -13,12 +13,17 @@ use weft_testkit::block_on;
 
 use crate::projects::{NewProject, Projects};
 
-use super::{ConfigureBackup, Marketplace, MarketplaceError, TeamMarketplace, password_context};
+use super::{
+    BackupBucket, ConfigureBackup, GivenBucket, Marketplace, MarketplaceError, TeamMarketplace,
+    password_context,
+};
 
 #[path = "marketplace_backups_tests.rs"]
 mod backups;
 #[path = "marketplace_deleting_tests.rs"]
 mod deleting;
+#[path = "marketplace_own_bucket_tests.rs"]
+mod own_bucket;
 #[path = "marketplace_placing_tests.rs"]
 mod placing;
 #[path = "marketplace_schedule_tests.rs"]
@@ -36,6 +41,7 @@ pub(super) struct World {
     projects: MemoryProjects,
     env: MemoryEnv,
     servers: MemoryServers,
+    storage: MemoryStorage,
     sealer: TestSealer,
     clock: ManualClock,
     ids: SequentialIds,
@@ -57,6 +63,7 @@ impl World {
             projects,
             env,
             servers,
+            storage: MemoryStorage::default(),
             sealer: TestSealer::default(),
             clock: ManualClock::at(1_000),
             ids: SequentialIds::default(),
@@ -67,12 +74,13 @@ impl World {
 
     pub(super) fn marketplace(
         &self,
-    ) -> TeamMarketplace<'_, MemoryMarketplace, MemoryProjects, MemoryEnv, MemoryServers> {
+    ) -> TeamMarketplace<'_, MemoryMarketplace, MemoryProjects, MemoryEnv, MemoryServers, MemoryStorage> {
         Marketplace {
             services: &self.services,
             projects: &self.projects,
             env: &self.env,
             servers: &self.servers,
+            storage: &self.storage,
             sealer: &self.sealer,
             clock: &self.clock,
             ids: &self.ids,
@@ -162,15 +170,15 @@ fn keeps_no_bucket_that_does_not_open_and_no_schedule_that_is_none() {
     world.seed_neon_service("shop-db");
     let m = world.marketplace();
     let set = |secret: &str, schedule: &str| {
-        let input = ConfigureBackup {
+        let given = GivenBucket {
             endpoint: "https://s3.example.com".into(),
             region: "auto".into(),
             bucket: "backups".into(),
             prefix: None,
             access_key: "AKIAEXAMPLE".into(),
             secret: secret.into(),
-            schedule: Some(schedule.into()),
         };
+        let input = ConfigureBackup { bucket: BackupBucket::Given(given), schedule: Some(schedule.into()) };
         block_on(m.configure_backup(&world.buckets, &team(), "shop-db", input))
     };
     let store = world.buckets.make("backups", "AKIAEXAMPLE", "secret-key-value");
@@ -178,14 +186,14 @@ fn keeps_no_bucket_that_does_not_open_and_no_schedule_that_is_none() {
     assert!(matches!(refused, MarketplaceError::Check(_)), "{refused}");
     let refused = set("secret-key-value", "whenever").unwrap_err().to_string();
     assert!(refused.contains("`whenever` is not a cron schedule"), "{refused}");
-    assert!(!block_on(m.show(&team(), "shop-db")).unwrap().has_backup_config);
+    assert_eq!(block_on(m.show(&team(), "shop-db")).unwrap().backups_to, None);
 
     store.deny(weft_ports::StoreOperation::Delete);
     let refused = set("secret-key-value", "").unwrap_err().to_string();
     assert!(refused.contains("cannot delete objects"), "{refused}");
     store.allow(weft_ports::StoreOperation::Delete);
-    assert!(set("secret-key-value", " 0 4 * * * ").unwrap().has_backup_config);
-    assert!(set("secret-key-value", " ").unwrap().has_backup_config, "left empty, on demand alone");
+    assert!(set("secret-key-value", " 0 4 * * * ").unwrap().backups_to.is_some());
+    assert!(set("secret-key-value", " ").unwrap().backups_to.is_some(), "left empty, on demand alone");
 }
 
 #[test]

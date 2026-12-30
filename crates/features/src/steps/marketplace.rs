@@ -2,7 +2,9 @@
 //! catalog can be provisioned yet (decision 0214).
 
 use cucumber::given;
-use weft_domain::marketplace::{MarketplaceService, ServiceStatus};
+use weft_domain::marketplace::{
+    Dump, MarketplaceName, MarketplaceService, ServiceStatus, Sha256Hex, WorkEnd,
+};
 use weft_domain::{AgentReport, ServerId, TeamId};
 use weft_ports::{Clock, MarketplaceStore, ServerStore};
 use weft_testkit::marketplace_store::service;
@@ -31,4 +33,15 @@ async fn there_is(world: &Weft, name: &str, on: &str, status: ServiceStatus, det
     let made = service(team.as_str(), name, "svc_1");
     let made = MarketplaceService { status, server: Some(server), detail, ..made };
     state.marketplace.create(made).await.unwrap();
+}
+
+/// Its server says that the backup in hand is made.
+#[given(expr = "the service {string} is done with its backup")]
+async fn is_done_with_its_backup(world: &mut Weft, name: String) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let (team, parsed) = (TeamId::first(), MarketplaceName::parse(&name).unwrap());
+    let found = state.marketplace.find(&team, &parsed).await.unwrap().expect("no such service");
+    let work = found.work.expect("no backup in hand").id;
+    let made = WorkEnd::BackedUp(Dump { bytes: 42, sha256: Sha256Hex::parse(&"a".repeat(64)).unwrap() });
+    state.marketplace().work_ended(&team, &name, &work, made).await.unwrap().expect("it is over already");
 }

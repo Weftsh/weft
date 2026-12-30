@@ -2,30 +2,52 @@
 
 use std::fmt;
 
-use weft_domain::marketplace::{BackupCapability, ListedService, ServiceTemplate};
-use weft_domain::{Connection, Project, ProjectSlug, Timestamp};
+use weft_domain::marketplace::{BackupCapability, BackupsTo, ListedService, ServiceTemplate};
+use weft_domain::{BucketError, BucketPlace, Connection, Project, ProjectSlug, Timestamp, check_bucket_keys};
 
-/// BYO-S3 backup credentials and options for [`super::marketplace::Marketplace::configure_backup`].
-/// Debug omits `access_key` and `secret` so a log or failed assertion never prints them.
-#[derive(Clone, PartialEq, Eq)]
+use crate::BucketAccess;
+
+/// Where a service is to be backed up to, and when, for [`super::marketplace::Marketplace::configure_backup`].
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigureBackup {
+    pub bucket: BackupBucket,
+    pub schedule: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BackupBucket {
+    /// The one the team has connected, opened with the key it has there.
+    Teams,
+    Given(GivenBucket),
+}
+
+/// A bucket with a key of its own. Debug omits `access_key` and `secret` so a log or failed assertion never prints them.
+#[derive(Clone, PartialEq, Eq)]
+pub struct GivenBucket {
     pub endpoint: String,
     pub region: String,
     pub bucket: String,
     pub prefix: Option<String>,
     pub access_key: String,
     pub secret: String,
-    pub schedule: Option<String>,
 }
 
-impl fmt::Debug for ConfigureBackup {
+impl GivenBucket {
+    pub(super) fn access(self) -> Result<BucketAccess, BucketError> {
+        check_bucket_keys(&self.access_key, &self.secret)?;
+        let place = BucketPlace::parse(&self.endpoint, &self.region, &self.bucket, self.prefix.as_deref())?;
+        let (access_key, secret) = (self.access_key.trim().to_owned(), self.secret.trim().to_owned());
+        Ok(BucketAccess { place, access_key, secret })
+    }
+}
+
+impl fmt::Debug for GivenBucket {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ConfigureBackup")
+        f.debug_struct("GivenBucket")
             .field("endpoint", &self.endpoint)
             .field("region", &self.region)
             .field("bucket", &self.bucket)
             .field("prefix", &self.prefix)
-            .field("schedule", &self.schedule)
             .finish_non_exhaustive()
     }
 }
@@ -65,18 +87,22 @@ impl From<&ServiceTemplate> for CatalogItem {
 pub struct ShownService {
     pub service: ListedService,
     pub projects: Vec<ProjectSlug>,
-    pub has_backup_config: bool,
+    /// The bucket its backups go to, if it has one.
+    pub backups_to: Option<BackupsTo>,
+    /// Whether nothing goes there any more, as the team has another bucket than the one it was.
+    pub bucket_changed: bool,
     /// When its server last called, while that is offline: nothing is known of the service since.
     pub server_silent_since: Option<Timestamp>,
 }
 
 impl ShownService {
-    /// `service` as shown at `now`, with the names of those of its team's `projects` it is linked to. `server_called` is
-    /// when its server last did.
+    /// `service` as shown at `now`, with the names of those of its team's `projects` it is linked to. `team_bucket` is
+    /// the one its team has connected, and `server_called` when its server last did.
     pub fn of(
         service: ListedService,
         projects: &[Project],
-        has_backup_config: bool,
+        backups_to: Option<BackupsTo>,
+        team_bucket: Option<&BucketPlace>,
         server_called: Option<Timestamp>,
         now: Timestamp,
     ) -> Self {
@@ -88,6 +114,7 @@ impl ShownService {
         names.sort();
         names.dedup();
         let server_silent_since = server_called.filter(|at| Connection::by(*at, now) == Connection::Offline);
-        Self { service, projects: names, has_backup_config, server_silent_since }
+        let bucket_changed = backups_to.as_ref().is_some_and(|to| to.changed(team_bucket));
+        Self { service, projects: names, backups_to, bucket_changed, server_silent_since }
     }
 }

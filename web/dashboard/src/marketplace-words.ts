@@ -24,6 +24,20 @@ export function standing(service: MarketplaceService): string {
   return service.detail ? `${words}: ${service.detail}` : words;
 }
 
+/** Where the backups of `service` go now; or, once the team has another bucket than the one they went to, that none do. */
+export function backedUpTo(service: MarketplaceService): string {
+  const { has_backup_config: kept, backup_bucket: bucket, own_bucket: teams, bucket_changed: changed } = service;
+  if (!kept) return "None chosen, so nothing is backed up";
+  if (changed) return `Nothing is backed up: ${bucket} is not the team's bucket any more. Choose a bucket again.`;
+  if (teams) return `The team's bucket, ${bucket}`;
+  return bucket ? `${bucket}, a bucket you chose` : "A bucket you chose";
+}
+
+/** When `service` is backed up. */
+export function backedUpWhen({ backup_schedule: schedule }: MarketplaceService): string {
+  return schedule ? `On the schedule ${schedule}, and when asked` : "Only when asked: it has no schedule";
+}
+
 /** What a link or an unlink changed, and what is deployed again to take it, then a line for each that is not, with why. */
 export function afterRewiring(did: MarketplaceRewired, verb: "Linked" | "Unlinked"): string {
   const where = verb === "Linked" ? "set in" : "taken out of";

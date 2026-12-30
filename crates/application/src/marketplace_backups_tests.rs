@@ -1,26 +1,26 @@
 use std::time::Duration;
 
 use weft_domain::marketplace::{
-    BackupRecord, BackupState, Deletion, Dump, MarketplaceBackupConfig, MarketplaceName, MarketplaceService,
-    NewWork, ServiceChange, ServiceStatus, Sha256Hex, WORK_LASTS, WorkEnd,
+    BackupKey, BackupRecord, BackupState, Deletion, Dump, MarketplaceBackupConfig, MarketplaceName,
+    MarketplaceService, NewWork, ServiceChange, ServiceStatus, Sha256Hex, WORK_LASTS, WorkEnd,
 };
 use weft_domain::{BackupId, ServerId, ServiceWorkId, TeamId};
 use weft_ports::{Clock, MarketplaceStore};
 use weft_testkit::block_on;
 
-use super::super::{ConfigureBackup, MarketplaceError, WorkToRun};
+use super::super::{BackupBucket, ConfigureBackup, GivenBucket, MarketplaceError, WorkToRun};
 use super::{World, team};
 
 pub(super) fn bucket(name: &str) -> ConfigureBackup {
-    ConfigureBackup {
+    let given = GivenBucket {
         endpoint: "https://s3.example.com".into(),
         region: "auto".into(),
         bucket: name.into(),
         prefix: Some("weft".into()),
         access_key: "AKIAEXAMPLE".into(),
         secret: "secret-key-value".into(),
-        schedule: None,
-    }
+    };
+    ConfigureBackup { bucket: BackupBucket::Given(given), schedule: None }
 }
 
 /// A world with `shop-db` running, its backups going to `backups`.
@@ -54,7 +54,7 @@ pub(super) fn back_up(world: &World, name: &str) -> BackupRecord {
     begun
 }
 
-fn status(world: &World, name: &str) -> ServiceStatus {
+pub(super) fn status(world: &World, name: &str) -> ServiceStatus {
     block_on(world.marketplace().show(&team(), name)).unwrap().service.status
 }
 
@@ -147,7 +147,7 @@ fn no_other_team_reads_restores_or_ends_a_backup() {
 }
 
 /// What `srv_1` is told is in hand on `shop-db`.
-fn told(world: &World) -> Option<WorkToRun> {
+pub(super) fn told(world: &World) -> Option<WorkToRun> {
     let srv_1 = ServerId::parse("srv_1").unwrap();
     let mut told = block_on(world.marketplace().on_server(&team(), &srv_1)).unwrap();
     assert!(!format!("{told:?}").contains("secret-key-value"), "{told:?}");
@@ -190,7 +190,12 @@ type Breaks = fn(&World);
 /// `GiveUp` in `specs/tla/ServiceOps.tla`.
 #[test]
 fn a_backup_that_cannot_be_handed_out_has_failed_at_once_with_why() {
-    let no_key: Breaks = |world| change_config(world, |config| config.sealed_secret = vec![9, 9, 9]);
+    let no_key: Breaks = |world| {
+        change_config(world, |config| {
+            let access_key = "AKIAEXAMPLE".to_owned();
+            config.key = BackupKey::Own { access_key, sealed_secret: vec![9, 9, 9] };
+        });
+    };
     let elsewhere: Breaks = |world| change_config(world, |config| config.place.bucket = "elsewhere".into());
     let no_bucket: Breaks = |world| {
         block_on(world.services.clear_backup_config(&team(), &found(world, "shop-db").id)).map(drop).unwrap();

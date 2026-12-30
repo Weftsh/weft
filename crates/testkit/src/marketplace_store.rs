@@ -1,8 +1,8 @@
 //! The `MarketplaceStore` contract: `weft_testkit::marketplace_store_contract!((store, guard))`.
 
 use weft_domain::marketplace::{
-    MAX_SERVICES, MarketplaceBackupConfig, MarketplaceName, MarketplaceService, ServiceChange, ServiceStatus,
-    TemplateId,
+    BackupKey, BackupsTo, MAX_SERVICES, MarketplaceBackupConfig, MarketplaceName, MarketplaceService,
+    ServiceChange, ServiceStatus, TemplateId,
 };
 use weft_domain::{BucketPlace, CronSchedule, ServiceId, Standing, TeamId, Timestamp};
 use weft_ports::{Deletes, GoneServices, MarketplaceStore, MarketplaceStoreError, ServerStore};
@@ -122,8 +122,7 @@ pub async fn keeps_a_services_id_and_bucket_to_its_team(store: &impl Marketplace
         service: id.clone(),
         team: ours.clone(),
         place: BucketPlace::parse("https://s3.example.com", "eu-central-1", bucket, None).unwrap(),
-        access_key: "AKIAEXAMPLE".to_owned(),
-        sealed_secret: vec![1, 2, 3],
+        key: BackupKey::Own { access_key: "AKIAEXAMPLE".to_owned(), sealed_secret: vec![1, 2, 3] },
         schedule: Some(CronSchedule::parse("0 4 * * *").unwrap()),
         connected_at: Timestamp::from_millis(2),
     };
@@ -134,17 +133,37 @@ pub async fn keeps_a_services_id_and_bucket_to_its_team(store: &impl Marketplace
         Ok(Some(config("second"))),
         "one a service, the last one set"
     );
-    assert_eq!(store.backup_configured_ids(&ours).await, Ok([id.clone()].into()));
+    assert_eq!(store.backups_to(&ours).await, Ok([(id.clone(), BackupsTo::from(&config("second")))].into()));
+
+    goes_by_the_teams_key_and_by_its_own_again(store, config("third")).await;
 
     no_backup_config_for(store, &theirs, &id).await;
     assert_eq!(store.clear_backup_config(&ours, &id).await, Ok(true));
     assert_eq!(store.backup_config(&ours, &id).await, Ok(None));
 }
 
+async fn goes_by_the_teams_key_and_by_its_own_again(
+    store: &impl MarketplaceStore,
+    own: MarketplaceBackupConfig,
+) {
+    let (team, id) = (&own.team, &own.service);
+    let teams = MarketplaceBackupConfig {
+        key: BackupKey::Teams { sealed_nothing: vec![4, 5] },
+        schedule: None,
+        ..own.clone()
+    };
+    store.set_backup_config(teams.clone()).await.unwrap();
+    assert_eq!(store.backup_config(team, id).await, Ok(Some(teams)));
+    let to = BackupsTo { place: own.place.clone(), own_bucket: true, schedule: None };
+    assert_eq!(store.backups_to(team).await, Ok([(id.clone(), to)].into()));
+    store.set_backup_config(own.clone()).await.unwrap();
+    assert_eq!(store.backup_config(team, id).await, Ok(Some(own.clone())));
+}
+
 /// What a team is told of the bucket of a service that is not its own: that there is none, to read or to take away.
 async fn no_backup_config_for(store: &impl MarketplaceStore, theirs: &TeamId, id: &ServiceId) {
     assert_eq!(store.backup_config(theirs, id).await, Ok(None));
-    assert_eq!(store.backup_configured_ids(theirs).await, Ok(Default::default()));
+    assert_eq!(store.backups_to(theirs).await, Ok(Default::default()));
     assert_eq!(store.clear_backup_config(theirs, id).await, Ok(false));
 }
 
@@ -171,8 +190,7 @@ pub async fn another_teams_backup_config_does_not_take_over_the_services(store: 
             bucket: bucket.to_owned(),
             prefix: String::new(),
         },
-        access_key: "AKIA".to_owned(),
-        sealed_secret: vec![1, 2, 3],
+        key: BackupKey::Own { access_key: "AKIA".to_owned(), sealed_secret: vec![1, 2, 3] },
         schedule: None,
         connected_at: Timestamp::from_millis(1),
     };
@@ -180,7 +198,7 @@ pub async fn another_teams_backup_config_does_not_take_over_the_services(store: 
     store.set_backup_config(config("team_b", "theirs")).await.unwrap();
     let service = ServiceId::parse("svc_a1").unwrap();
     assert_eq!(store.backup_config(&team("team_a"), &service).await.unwrap(), Some(config("team_a", "ours")));
-    assert!(store.backup_configured_ids(&team("team_b")).await.unwrap().is_empty());
+    assert!(store.backups_to(&team("team_b")).await.unwrap().is_empty());
     store.set_backup_config(config("team_a", "moved")).await.unwrap();
     assert_eq!(
         store.backup_config(&team("team_a"), &service).await.unwrap(),
