@@ -9,6 +9,7 @@ use weft_application::ServiceKnown;
 use weft_domain::{InvalidId, ServiceId};
 use weft_folders::Folder;
 
+const SERVICES: &str = "services";
 /// There once the service has listened: its data is then somebody's, and no agent gives it up.
 const LISTENED: &str = "listened";
 /// Why the service was given up, there once it was: no agent starts it again.
@@ -21,7 +22,14 @@ pub(crate) struct ServiceFolder(PathBuf);
 
 impl ServiceFolder {
     pub(crate) fn of(data_dir: &Path, id: &str) -> Result<Self, InvalidId> {
-        Ok(Self(data_dir.join("services").join(ServiceId::parse(id)?.as_str())))
+        Ok(Self(data_dir.join(SERVICES).join(ServiceId::parse(id)?.as_str())))
+    }
+
+    /// The ids of the services that have a folder here.
+    pub(crate) fn all(data_dir: &Path) -> Vec<String> {
+        let entries = std::fs::read_dir(data_dir.join(SERVICES)).into_iter().flatten().flatten();
+        let names = entries.filter_map(|entry| entry.file_name().into_string().ok());
+        names.filter(|name| ServiceId::parse(name).is_ok()).collect()
     }
 
     pub(crate) fn path(&self) -> &Path {
@@ -91,7 +99,6 @@ impl ServiceFolder {
 
     /// Removes the service's whole folder, its data with it: only for a service that was deleted (decision 2051), once
     /// its container is gone. It answers once nothing of it is left, also after a power cut; nothing there is no error.
-    #[cfg_attr(not(test), expect(dead_code, reason = "nothing removes a service yet (#2067)"))]
     pub(crate) fn remove(&self) -> Result<(), String> {
         let gone =
             weft_folders::remove(&self.0).and_then(|()| match self.0.parent().map(std::fs::File::open) {

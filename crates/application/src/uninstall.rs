@@ -9,7 +9,8 @@
 //! pasta while it is still Weft's own (decision 0166), CRIU's PPA where it added it (decision 0168), where buildah looks
 //! for images, the open-file limits the runtime service added to the units (decision 0204), the binaries, the command
 //! that turns SSH passwords off (decision 2034; its setting stays, and is named), the one for the SSH guard, the user
-//! and itself. Nothing else: one-command self-host keeps the control plane's own settings in `/etc/weft`
+//! and itself. The team's marketplace services go with the containers and their data with the agent's folder, and it says
+//! how many there were (decision 2051). Nothing else: one-command self-host keeps the control plane's own settings in `/etc/weft`
 //! (decision 0060), so that folder goes only when nothing else is left in it.
 //!
 //! When a control plane is co-located (`/etc/weft/control-plane.env` or `weft-control-plane.service`), the `weft`
@@ -70,6 +71,9 @@ for unit in weft-agent weft-runtime weft-router; do
   rm -f "$root/etc/systemd/system/$unit.service.d/99-weft-nofile.conf"
   rmdir "$root/etc/systemd/system/$unit.service.d" 2>/dev/null || true
 done
+# The team's marketplace services (decision 2051), counted while they are there: their data goes with the rest.
+services=0
+for service in "$root/var/lib/weft/services"/*/; do [ -d "$service" ] && services=$((services + 1)); done
 # Only what the install made: a self-hosted or hosted control plane keeps its own settings in /etc/weft
 # (decisions 0060 and 0205). Never remove control-plane.env, token, github-app.pem or the control-plane unit.
 rm -rf "$root/var/lib/weft" "$root/var/lib/weft-runtime" "$root/etc/weft/agent.env" "$root/etc/weft/router.env" \
@@ -97,6 +101,9 @@ else
   rmdir "$root/etc/weft" 2>/dev/null || chgrp root "$root/etc/weft" 2>/dev/null || true
   rm -f "$root/usr/local/bin/weft-uninstall"
   echo "Weft is off this server: its agent, router and apps are stopped, and what they kept is gone"
+fi
+if [ "$services" -gt 0 ]; then
+  echo "Marketplace services taken off with it, and their data: $services. What was backed up is still in your bucket."
 fi
 # SSH stays as root set it (decision 2034): taking that off would let passwords in again without anybody asking.
 if [ -e "$root/etc/ssh/sshd_config.d/00-weft-keys-only.conf" ]; then

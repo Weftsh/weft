@@ -11,7 +11,8 @@ the disk and what runs, while a start the last one asked for still comes; a cont
 leaves out any of what it should name; the server is silent and comes back. The agent's side is held to it by
 `bins/agent/src/services/running_tests.rs`: a start, with the agent stopped after each step of it; and by
 `restarting_tests.rs` beside it: a start again, with the service ending and the agent stopped at each step, and giving a
-service up. Removing one is not built yet. Backups and restores are `ServiceOps`
+service up; and by `stopping_tests.rs`: stopping one that is not named, and removing one that is named as deleted, with the
+agent stopped after each step and a start that comes late. Backups and restores are `ServiceOps`
 
 ## What was checked
 
@@ -55,7 +56,8 @@ What it asks of the code, each a rule whose loss breaks a claim:
 - The runtime's start leaves a container that is there, and does nothing where there is no folder.
 - The runtime takes one call at a time for each service, and a look at whether it runs is one: it waits for a start under
   way, also one an earlier agent asked for. Otherwise the agent finds nothing, says "removed", and the container appears
-  after that. The runtime service's `Processes` waits for no start today.
+  after that. The runtime service's `Processes` waits for no start, and its `Stop` does: so the agent has a service that is
+  to go stopped again where the model has it look.
 - The agent's steps on one service run one after another, each judged on what it was told last. So a fetch under way when the
   delete arrives makes no folder after "removed".
 - The agent looks at what runs once more after the folder is gone, and only then says "removed".

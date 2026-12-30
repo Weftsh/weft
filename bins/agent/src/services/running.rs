@@ -16,6 +16,7 @@ use super::folders::ServiceFolder;
 use super::image::ServiceImage;
 use super::restarting::{Printed, Upkeep};
 use super::saying::Stands;
+use super::stopping::Going;
 use super::work::Works;
 use super::{Services, health};
 use crate::Agent;
@@ -40,11 +41,13 @@ impl Threads {
 }
 
 impl Agent {
-    /// Gives each service it was told to run a thread, unless it has one. Each lasts until its service is no longer
-    /// named, or `on` is dropped; one that panicked is made again at the next look.
+    /// Gives each service it was told to run a thread, unless it has one, and each that is here and not to run
+    /// (`stopping`). Each lasts until its service is not to run and that is done, or `on` is dropped; one that panicked
+    /// is made again at the next look.
     pub(crate) fn run_services(&self, on: &Arc<()>) {
-        let told = self.services.told.last();
-        for AgentService { id, .. } in told.iter().flat_map(|told| &told.services) {
+        let Some(told) = self.services.told.last() else { return };
+        let to_run = told.services.iter().map(|service| service.id.clone());
+        for id in &to_run.chain(self.to_put_away(&told)).collect::<Vec<_>>() {
             if !self.services.threads.held().insert(id.clone()) {
                 continue;
             }
@@ -52,7 +55,7 @@ impl Agent {
                 Ok(running) => running,
                 Err(reason) => {
                     // It keeps its place among the threads, so this is said once.
-                    tracing::error!(service = id, %reason, "a service is not run: its id is none");
+                    tracing::error!(service = id, %reason, "a service is left as it is: its id is none");
                     continue;
                 }
             };
@@ -92,6 +95,7 @@ pub(super) struct Running {
     /// What it had printed when it was first said to have stopped while it runs.
     pub(super) quoted: Option<String>,
     pub(super) works: Works,
+    pub(super) going: Going,
     /// Opens the bucket a backup goes to.
     pub(super) buckets: Opener,
     pub(super) beside: Beside,
@@ -116,6 +120,7 @@ impl Running {
             said: None,
             quoted: None,
             works: Works::default(),
+            going: Going::default(),
             buckets: Arc::clone(&agent.buckets),
             beside: agent.threads_beside(),
         })
@@ -128,11 +133,13 @@ impl Running {
         }
     }
 
-    /// Does the one thing that is next for the service. False when the server is not told to run it.
+    /// Does the one thing that is next for the service. False when the server was told nothing yet, or not to run it and
+    /// that is done.
     pub(super) fn step(&mut self, clock: impl Fn() -> Instant) -> bool {
-        let told = self.services.told.last();
-        let service = told.iter().flat_map(|told| &told.services).find(|service| service.id == self.id);
-        let Some(service) = service else { return false };
+        let Some(told) = self.services.told.last() else { return false };
+        let Some(service) = told.services.iter().find(|service| service.id == self.id) else {
+            return self.put_away(told.deleted.contains(&self.id), clock);
+        };
         // While the runtime cannot say what runs, it may run.
         let Ok(listed) = self.apps.runtime().processes() else { return true };
         let is = listed.into_iter().find_map(|(id, is)| (id == self.id).then_some(is));

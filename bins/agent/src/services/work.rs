@@ -157,6 +157,12 @@ impl Works {
     pub(super) fn ended(&self) -> Option<(&str, WorkEnd)> {
         self.ended.as_ref().map(|(id, end)| (id.as_str(), end.clone()))
     }
+
+    /// Lets go of the work under way, for a service that is not to run: a command that is yet to begin never does.
+    /// Whether no command of it is left.
+    pub(super) fn let_go(&self) -> bool {
+        self.under_way.as_ref().is_none_or(|work| !work.command.let_go())
+    }
 }
 
 impl Running {

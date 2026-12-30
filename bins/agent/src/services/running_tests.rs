@@ -370,5 +370,5 @@ fn a_service_has_one_thread_until_it_is_no_longer_named_and_another_after_a_pani
     assert!(died.load(Ordering::SeqCst));
     tell(&agent, &json!([]));
     until(&|| agent.services.threads.held().is_empty());
-    assert_eq!((server.made(), server.runtime.processes().unwrap().len()), (1, 1), "it runs on");
+    assert_eq!((server.made(), server.runtime.processes().unwrap().len()), (1, 0), "it is stopped");
 }

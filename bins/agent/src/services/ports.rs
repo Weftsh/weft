@@ -140,7 +140,6 @@ impl Ports {
     }
 
     /// It was removed from this server, and runs no more: its port is anyone's.
-    #[cfg_attr(not(test), expect(dead_code, reason = "said by what removes a service, #2067"))]
     pub(crate) fn removed(&self, id: &str) -> Result<(), String> {
         let mut state = self.state();
         state.take_out(id);

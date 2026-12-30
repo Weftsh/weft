@@ -1,7 +1,8 @@
 //! A team's marketplace services on this server (decisions 0214 and 2051). One thread asks what is to run here when
 //! the routing table says that it changed (`told`), and says how each service stands until that is heard (`saying`).
 //! Whoever runs a service (`running`, a thread for each) waits for neither call, and starts it again as one rule says
-//! (`restarting`). Beside that it backs the service up, or restores it, when it is asked to (`work`).
+//! (`restarting`). Beside that it backs the service up, or restores it, when it is asked to (`work`), and once it is not to
+//! run any more it stops it, and removes a deleted one (`stopping`).
 
 mod backing_up;
 mod folders;
@@ -14,6 +15,7 @@ mod restarting;
 mod restoring;
 mod running;
 pub(crate) mod saying;
+mod stopping;
 pub(crate) mod told;
 mod work;
 
@@ -32,6 +34,7 @@ pub(crate) struct Services {
     pub(crate) told: told::Told,
     pub(crate) saying: saying::Saying,
     threads: running::Threads,
+    put_away: stopping::PutAway,
 }
 
 /// Whether this server can run services, asked of its runtime each time: an update of the runtime service changes it.
@@ -88,11 +91,15 @@ impl Agent {
     /// One look, as the agent takes every second on a thread of its own: makes each of the two calls that is due. It reads
     /// `clock` again after a call, which may take long: a wait begins once the call is over.
     pub(crate) fn tend_services(&self, clock: impl Fn() -> Instant) {
-        let Services { told, saying, .. } = &*self.services;
+        let Services { told, saying, put_away, .. } = &*self.services;
         let to_run = self.asked_routes().and_then(|table| table.services?.to_run);
         if let Some(to_run) = to_run.filter(|to_run| told.is_due(to_run, clock())) {
             match self.client.services() {
-                Ok(services) => told.heard(to_run, services),
+                Ok(services) => {
+                    stopping::say_named_as_both(&services);
+                    told.heard(to_run, services);
+                    put_away.told_again();
+                }
                 Err(error) => {
                     told.failed(clock());
                     tracing::warn!(error = %error.message, "which services to run was not answered, asking again within a minute");

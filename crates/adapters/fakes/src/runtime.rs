@@ -10,7 +10,7 @@ use weft_domain::AppLimits;
 use weft_ports::{HeldTo, MemoryStops, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
 
 use crate::lock;
-use crate::runtime_services::{Ended, Services};
+use crate::runtime_services::{AsStarted, Ended, Services};
 
 #[derive(Debug, Default)]
 pub struct MemoryRuntime {
@@ -53,14 +53,6 @@ pub struct MemoryRuntime {
     /// What a test does each time a process was started.
     as_started: OnceLock<AsStarted>,
     pub(crate) services: Services,
-}
-
-struct AsStarted(Box<dyn Fn(&str) + Send + Sync>);
-
-impl std::fmt::Debug for AsStarted {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("AsStarted")
-    }
 }
 
 impl MemoryRuntime {
@@ -216,11 +208,13 @@ impl Runtime for MemoryRuntime {
     }
 
     fn stop(&self, id: &str) -> Result<(), RuntimeError> {
+        self.services.may_stop(id)?;
         lock(&self.processes).remove(id);
         lock(&self.output).remove(id);
         lock(&self.usage).remove(id);
         lock(&self.used_mb).remove(id);
         lock(&self.memory).remove(id);
+        self.services.stopped(id);
         Ok(())
     }
 
