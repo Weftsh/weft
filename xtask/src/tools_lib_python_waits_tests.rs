@@ -143,6 +143,11 @@ fn spellings() -> Vec<String> {
             "began = time.monotonic()\nwhile time.monotonic() < began + {n} and not up(): time.sleep(0.5)"
         ));
         all.push(format!("end = time.monotonic()\nend += {n}\n{until}"));
+        all.push(format!(
+            "app.began = time.monotonic()\nwhile time.monotonic() < app.began + {n} and not up(): time.sleep(0.5)"
+        ));
+        all.push(format!("app.end = time.monotonic()\napp.end += {n}\nend = app.end\n{until}"));
+        all.push(format!("app.tick = time.monotonic\nend = app.tick() + {n}\n{until}"));
         all.push(format!("from time import monotonic\nend = monotonic() + {n}\n{until}"));
         all.push(format!("from time import monotonic as now\nend = now() + {n}\n{until}"));
         all.push(format!("SLEEP, CLOCK = time.sleep, time.monotonic\nend = CLOCK() + {n}\n{until}"));

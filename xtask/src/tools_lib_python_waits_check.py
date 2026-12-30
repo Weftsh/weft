@@ -64,13 +64,13 @@ def of(source: str) -> list[tuple[int, str]]:
 
 
 def deadlines(tree: list[ast.AST]):
-    """`time.monotonic() + N`, and the same of a name that holds what the clock said. A lambda that is only such a sum is a
+    """`time.monotonic() + N`, and the same of a name or an attribute that holds what the clock said. A lambda that is only such a sum is a
     clock itself, set forward."""
     clocks = called(tree, "monotonic")
     said = {name for name, value in bound(tree) if is_call(value, clocks)}
 
     def is_clock(node: ast.AST) -> bool:
-        return is_call(node, clocks) or (isinstance(node, ast.Name) and node.id in said)
+        return is_call(node, clocks) or name_of(node) in said
 
     within, moved = set(), {node.body for node in tree if isinstance(node, ast.Lambda)}
     for node in tree:  # A whole sum comes before the sums in it.
@@ -136,7 +136,7 @@ def inside(body: list, but: tuple):
 
 
 def bound(tree: list[ast.AST]):
-    """Each name that is given a value, with the value."""
+    """Each name that is given a value, with the value. An attribute counts by its own name, whatever it is of."""
     for node in tree:
         if isinstance(node, (ast.AnnAssign, ast.NamedExpr)):
             pairs = [(node.target, node.value)]
@@ -147,8 +147,12 @@ def bound(tree: list[ast.AST]):
         for target, value in pairs:
             both = isinstance(target, ast.Tuple) and isinstance(value, ast.Tuple)
             for name, one in zip(target.elts, value.elts) if both else [(target, value)]:
-                if isinstance(name, ast.Name):
-                    yield name.id, one
+                if name_of(name):
+                    yield name_of(name), one
+
+
+def name_of(node: ast.AST) -> str | None:
+    return getattr(node, "id", None) or getattr(node, "attr", None)
 
 
 def called(tree: list[ast.AST], function: str) -> set[str]:
@@ -164,7 +168,7 @@ def called(tree: list[ast.AST], function: str) -> set[str]:
 def is_call(node: ast.AST | None, names: set[str]) -> bool:
     if not isinstance(node, ast.Call):
         return False
-    return getattr(node.func, "id", None) in names or getattr(node.func, "attr", None) in names
+    return name_of(node.func) in names
 
 
 def numbers(node: ast.AST) -> list[float] | None:

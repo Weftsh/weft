@@ -7,7 +7,10 @@
 //!
 //! It does not see any other `timeout=` (#2381), how long a `while` goes on that compares the clock without a sum
 //! (`time.monotonic() - began < 5`), a loop over anything but `range`, another clock (`time.time()`), a clock or a sleep
-//! that another file has given a name of its own, nor a `wait` that is called by another name.
+//! that another file has given a name of its own, nor a `wait` that is called by another name. What a clock said is followed
+//! into a name or an attribute, not into an argument, a list or a dictionary. A lambda that is only a clock plus something
+//! passes, as a stand-in clock. Nor does it see whether what is waited for ends by itself within the wait, and so passes
+//! on a broken script: a stand-in outlasts the wait by far, or the test looks at more than its end (#2388).
 
 use std::path::Path;
 
