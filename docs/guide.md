@@ -18,6 +18,12 @@ curl -fsSL https://github.com/Weftsh/weft/releases/latest/download/install.sh | 
 Point it at your control plane with `WEFT_API_URL` (or `--api`): `https://app.weft.sh` for the hosted one, or your
 own control plane's address. Then `weft login`.
 
+Behind a proxy that shows a certificate of its own, as some companies have, set `SSL_CERT_FILE` in your shell to a PEM file
+with that proxy's authority. Every `weft` command goes by it where the public authorities refuse a certificate, and one it
+still cannot trust ends with why. Whoever runs that proxy can then read and change what your commands send and get: your
+token, variables' values, the folders and files you upload, and logs (decision 2231). Name only an authority you trust with
+that. A project's `.env` cannot set it for the command.
+
 ## Servers
 
 ### Connect a server over SSH

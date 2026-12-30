@@ -27,7 +27,7 @@ fn answers(answer: &'static str) -> SignedBlob {
 /// Fetches it into a folder of its own, and says what was then in that folder.
 fn got(answer: &'static str, most: u64) -> (Result<Moved, ApiError>, Vec<String>) {
     let dir = TempDir::new("blobs-get");
-    let got = get("shop", &answers(answer), &dir.path().join("a.bin"), most);
+    let got = get(&Trust::default(), "shop", &answers(answer), &dir.path().join("a.bin"), most);
     let left = std::fs::read_dir(dir.path()).unwrap();
     (got, left.map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect())
 }

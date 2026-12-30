@@ -1,10 +1,12 @@
 // `weft` on a person's own machine, beside their keys: what a folder, a repository, a teammate's setting or a stray
 // file there may not have it do.
 // Covers: bins/cli/src/{dev,dev_command,link,folder,git,credentials,within,screen}
+// Covers: crates/reach
 // Covers: crates/domain/src/{local_env,local_path,dotenv,one_line}
 import { spawn } from "node:child_process";
 import fs from "node:fs";
-import { area, ask, built, check, CP, deploy, done, equal, git, includes, lacks, operator, put, quietly, repo, run, SCRATCH, step, until, W, weft, write } from "../lib.mjs";
+import { area, ask, built, check, CP, deploy, done, E, equal, git, includes, lacks, operator, put, quietly, repo, run, SCRATCH, step, until, W, weft, write } from "../lib.mjs";
+import { behindItsOwnCertificate, handsOnTo } from "../own-certificate.mjs";
 
 area("laptop", "The weft command on a person's own machine");
 const home = `${SCRATCH}/person`;
@@ -178,6 +180,22 @@ await step("what a repository names is said briefly, however often it repeats", 
 });
 await step("and without what would steer the terminal it is read in", async () => {
   equal(/[\u0000-\u0008\u000b-\u001f\u007f]/.test(shown.out), false, "whether weft deployments list prints a control character");
+});
+await step("behind a proxy with its own certificate the command works once SSL_CERT_FILE names that authority, and without it sends nothing", async () => {
+  const [through, hand, ca] = [[], handsOnTo(4700, () => {}, "127.0.0.1"), `${E}/ca/ca.pem`];
+  const api = await behindItsOwnCertificate(4802, (asked, answer) => (through.push(`${asked.method} ${asked.url}`), hand(asked, answer)), "127.0.0.1");
+  // A project's own .env names it too, which is not the command's to read.
+  const cwd = `${home}/proxied`;
+  put(cwd, { ...site, ".env": `SSL_CERT_FILE=${ca}\n` });
+  for (const named of ["", `${home}/missing.pem`]) {
+    const refused = await weft("whoami", { api, cwd, code: 7, env: { ...env, SSL_CERT_FILE: named } });
+    includes(refused.err, "invalid peer certificate: UnknownIssuer", "why");
+    includes(refused.err, named, "the file it went by");
+  }
+  equal(through, [], "what the control plane was asked");
+  const who = await weft("--json whoami", { api, cwd, code: 0, env: { ...env, SSL_CERT_FILE: ca } });
+  equal([who.json().operator, who.err], [true, ""], "who it says it is, and what else it says");
+  equal(through, ["GET /v1/me"], "what the control plane was asked");
 });
 await repo(P, site);
 await quietly(() => deploy(P));
