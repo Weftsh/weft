@@ -183,6 +183,12 @@ class Keeper(http.server.BaseHTTPRequestHandler):
     def log_message(self, *said): pass
 http.server.ThreadingHTTPServer(("", int(os.environ["PORT"])), Keeper).serve_forever()
 `;
+/** Swaps what two paths name in one call (RENAME_EXCHANGE, which node has not): at no moment is either not there. */
+const EXCHANGE = `import ctypes, os, sys
+libc = ctypes.CDLL(None, use_errno=True)
+one, other = map(os.fsencode, sys.argv[1:])
+sys.exit(libc.renameat2(-100, one, -100, other, 2) and os.strerror(ctypes.get_errno()))
+`;
 await step("on a nearly full disk, an app that wrote nothing runs on after its server could not look at its folder once, and is stopped when it writes", async () => {
   // Of the two servers with the most room, the one whose disk is its own is to take the app.
   await nora.weft(["servers", "drain", shut.id], { code: 0 });
@@ -199,16 +205,18 @@ await step("on a nearly full disk, an app that wrote nothing runs on after its s
   const { blocks, bavail, bsize } = fs.statfsSync(DISK);
   const filled = await quietly(() => run("fallocate", ["-l", String((bavail - Math.floor(blocks * 0.05)) * bsize), `${DISK}/filled`]));
   equal(filled.code, 0, `fallocate (${filled.out})`);
-  await kept.starts();
+  // A look that finds no folder counts nothing, and what is there at the next is growth: none may come upon it half
+  // swapped. So it is taken away while no agent looks, and put back in one call.
   const [project] = fs.readdirSync(`${DISK}/builds`);
   const [build] = fs.readdirSync(`${DISK}/builds/${project}`, { withFileTypes: true }).filter((one) => one.isDirectory());
   const folder = `${DISK}/builds/${project}/${build.name}`;
   // A file in its place cannot be opened as a folder, as on an I/O error; the app has its own open all along.
   fs.renameSync(folder, `${DISK}/away`);
   fs.writeFileSync(folder, "no folder");
+  await kept.starts();
   await until("its agent to say that a look failed", async () => kept.said().includes("cannot tell what an app wrote in its folder"), { timeout: 60_000 });
-  fs.rmSync(folder);
-  fs.renameSync(`${DISK}/away`, folder);
+  const back = await quietly(() => run("python3", ["-c", EXCHANGE, `${DISK}/away`, folder]));
+  equal(back.code, 0, `the folder put back (${back.out})`);
   // Time for a look or two, which must not stop it: on a slow machine there may be none yet, and that fails nothing.
   await sleep(2500);
   equal(await answers(), 200, "the app, which wrote nothing since");
