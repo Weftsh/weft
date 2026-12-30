@@ -5,7 +5,7 @@
 //! and closed once the same request would be turned away. A stream of events is one way to answer with no end, and an
 //! app may name any other, so every answer that does not say its length is judged: most are pages that end first. A
 //! session is judged as it was when it let them in, by the policy and the members as they are: a browser renews it every
-//! hour without the page knowing (decision 0072).
+//! hour without the page knowing (decision 0072). What came through a service's door is judged so too, by its password.
 
 use std::pin::Pin;
 use std::sync::Arc;
@@ -22,6 +22,7 @@ use weft_domain::{Decision, Timestamp};
 
 use super::{Asked, By, bypass, decision, session, shared};
 use crate::cookies::{cookie, own};
+use crate::service_hosts::ServiceHost;
 use crate::state::RouterState;
 
 /// How the type of a stream of events begins, in either case.
@@ -33,6 +34,20 @@ pub(crate) struct LetIn(Arc<Kept>);
 
 struct Kept {
     state: Arc<RouterState>,
+    by: Judge,
+    /// The rounds since before it was judged.
+    rounds: watch::Receiver<()>,
+}
+
+/// What let it in, by which it is judged again.
+enum Judge {
+    Gate(Visit),
+    /// The door of a service, by the password that opened it.
+    Door(ServiceHost),
+}
+
+/// A visit to an app, as the gate let it in.
+struct Visit {
     /// The route it came in on.
     route: HostRoute,
     /// The request's own credentials, and nothing else of it.
@@ -40,8 +55,6 @@ struct Kept {
     /// Whether the gate judged it by them: not a call a private network let in, nor the server's own.
     a_visitor: bool,
     at: Timestamp,
-    /// The rounds since before the gate judged it.
-    rounds: watch::Receiver<()>,
 }
 
 impl LetIn {
@@ -50,14 +63,22 @@ impl LetIn {
     pub(crate) fn of(state: &Arc<RouterState>, route: &HostRoute, asked: &Asked<'_>) -> Self {
         let credentials =
             asked.headers.iter().filter(|(name, _)| *name == header::COOKIE || *name == BYPASS_HEADER);
-        Self(Arc::new(Kept {
-            state: Arc::clone(state),
+        let visit = Visit {
             route: route.clone(),
             headers: credentials.map(|(name, value)| (name.clone(), value.clone())).collect(),
             a_visitor: !asked.this_server && asked.internal.is_none(),
             at: state.clock.now(),
-            rounds: state.rounds.again.subscribe(),
-        }))
+        };
+        Self::by(state, Judge::Gate(visit))
+    }
+
+    /// What came through the door of `service`. Taken before the table is asked for the last time whether it stands.
+    pub(crate) fn through_the_door(state: &Arc<RouterState>, service: &ServiceHost) -> Self {
+        Self::by(state, Judge::Door(service.clone()))
+    }
+
+    fn by(state: &Arc<RouterState>, by: Judge) -> Self {
+        Self(Arc::new(Kept { state: Arc::clone(state), by, rounds: state.rounds.again.subscribe() }))
     }
 
     /// Goes with `request` to the app if it asks to switch to another protocol, for `proxy` to judge the connection by.
@@ -71,7 +92,11 @@ impl LetIn {
     /// answer that may well end by itself (not `endless`) is not cut for that alone, only once its own route would no
     /// longer open: the agent lets an app finish what it is answering before it stops one nothing routes to.
     fn still(&self, endless: bool) -> bool {
-        let Kept { state, route, headers, a_visitor, at, .. } = &*self.0;
+        let Kept { state, by, .. } = &*self.0;
+        let Visit { route, headers, a_visitor, at } = match by {
+            Judge::Gate(visit) => visit,
+            Judge::Door(service) => return state.table(|table| service.stands(table)),
+        };
         state.table(|table| {
             let mut routes = table.routes.iter().chain(&table.private);
             let same =
@@ -112,13 +137,23 @@ impl LetIn {
         let mut rounds = self.0.rounds.clone();
         while rounds.changed().await.is_ok() {
             if !self.still(endless) {
-                let HostRoute { host, project, revision, .. } = &self.0.route;
-                tracing::info!(
-                    host,
-                    project,
-                    revision,
-                    "closed a connection whose visitor is no longer let in"
-                );
+                match &self.0.by {
+                    Judge::Gate(Visit { route: HostRoute { host, project, revision, .. }, .. }) => {
+                        tracing::info!(
+                            host,
+                            project,
+                            revision,
+                            "closed a connection whose visitor is no longer let in"
+                        );
+                    }
+                    Judge::Door(service) => {
+                        let service = service.id();
+                        tracing::info!(
+                            service,
+                            "closed a connection to a service that its password no longer opens"
+                        );
+                    }
+                }
                 return;
             }
         }

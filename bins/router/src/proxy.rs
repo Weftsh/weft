@@ -47,6 +47,8 @@ enum Via<'a> {
     /// The router of another of the team's servers, over the channel between them, for a call to an app it runs
     /// (decision 0167), connected.
     Crossing(Sender),
+    /// A service on this server that people open at an address (`service_hosts`), connected.
+    Service(Sender),
 }
 
 /// Who a request was sent on to, once `Via` is used up: for what the log and the visitor are told of no answer.
@@ -54,6 +56,7 @@ enum Asked<'a> {
     App { at: &'a str, route: &'a HostRoute },
     MovedTo,
     RunsOn,
+    Service,
 }
 
 /// What `forward` holds while an answer is on its way, told when the answer has started to come back.
@@ -83,6 +86,17 @@ pub(crate) async fn to_app<H: Held>(
     held: H,
 ) -> Response {
     forward(Via::App(client, upstream, route), path_and_query, host, request.into_request(), held).await
+}
+
+/// Sends `request`, which the door let in, to the service `sender` is connected to. `held` is kept as an app's is.
+pub(crate) async fn to_service<H: Held>(
+    sender: Sender,
+    path_and_query: &str,
+    host: &str,
+    request: Admitted,
+    held: H,
+) -> Response {
+    forward(Via::Service(sender), path_and_query, host, request.into_request(), held).await
 }
 
 /// Sends a visitor's `request` on whole to the router its app moved to, saying who asked, and whether over HTTPS, in
@@ -142,10 +156,11 @@ async fn forward<H: Held>(
         Via::App(_, at, route) => Asked::App { at, route },
         Via::Router(_) => Asked::MovedTo,
         Via::Crossing(_) => Asked::RunsOn,
+        Via::Service(_) => Asked::Service,
     };
     let uri = OriginForm::new(path_and_query).and_then(|form| match &via {
         Via::App(_, upstream, _) => form.at(upstream),
-        Via::Router(_) | Via::Crossing(_) => Some(form.alone()),
+        Via::Router(_) | Via::Crossing(_) | Via::Service(_) => Some(form.alone()),
     });
     let (Some(uri), Ok(host_header)) = (uri, HeaderValue::from_str(host)) else {
         return plain(StatusCode::BAD_REQUEST, "That path cannot be passed on.");
@@ -169,7 +184,7 @@ async fn forward<H: Held>(
     let let_in = request.extensions().get::<LetIn>().cloned();
     let answered = match via {
         Via::App(client, ..) => crate::again::send(client, request).await.map_err(|error| why(&error)),
-        Via::Router(mut sender) | Via::Crossing(mut sender) => {
+        Via::Router(mut sender) | Via::Crossing(mut sender) | Via::Service(mut sender) => {
             sender.send_request(request).await.map_err(|error| why(&error))
         }
     };
@@ -221,7 +236,7 @@ fn why(error: &dyn std::error::Error) -> String {
     said
 }
 
-/// A 502 for a visitor whose request whoever was `asked` did not answer, and why in the router's log.
+/// A 502 (503 from a service) for a visitor whose request whoever was `asked` did not answer, and why in the router's log.
 fn not_answering(host: &str, asked: &Asked<'_>, error: &str) -> Response {
     let said = match asked {
         Asked::App { at, route } => {
@@ -236,8 +251,16 @@ fn not_answering(host: &str, asked: &Asked<'_>, error: &str) -> Response {
             tracing::error!(host, error, "the router of the server an app runs on did not answer");
             "The server this app runs on did not take the call: try again."
         }
+        Asked::Service => {
+            service_did_not_answer(host, error);
+            return plain(StatusCode::SERVICE_UNAVAILABLE, crate::service_hosts::NOT_ANSWERING);
+        }
     };
     plain(StatusCode::BAD_GATEWAY, said)
+}
+
+fn service_did_not_answer(host: &str, error: &str) {
+    tracing::warn!(host, error, "a service did not answer at its address");
 }
 
 fn app_did_not_answer(host: &str, HostRoute { project, revision, .. }: &HostRoute, at: &str, error: &str) {

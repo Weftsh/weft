@@ -18,6 +18,9 @@
 //! Idle previews are frozen and woken through the agent beside it (`lifecycle`, decision 0017): a request for
 //! a frozen app is held while it starts, and a browser is shown a waking page after two seconds.
 //!
+//! A service that people open in a browser is answered at its address (`service_hosts`), for whoever brings its password
+//! (`service_door`, decision 2492).
+//!
 //! An app moving between the team's servers (`moving`, decision 0071) is held as it leaves, then sent on to the
 //! router at its new server (`forward`), which decides who may open it; until then, it serves nothing of it.
 //!
@@ -88,8 +91,8 @@ mod route_vars;
 mod routed;
 mod screenshots;
 mod serve;
-#[cfg_attr(not(test), expect(dead_code, reason = "no host has a door until #2493"))]
 mod service_door;
+mod service_hosts;
 mod services;
 mod services_across;
 pub mod serving;

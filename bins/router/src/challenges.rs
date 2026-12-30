@@ -106,7 +106,12 @@ pub(crate) async fn first(state: &RouterState, request: Request, host: &str) -> 
     {
         return First::Carry(request);
     }
+    First::Answered(to_https(host, &request))
+}
+
+/// Sends whoever asks for `request` over plain HTTP to the same address over HTTPS.
+pub(crate) fn to_https(host: &str, request: &Request) -> Response {
     let path = request.uri().path_and_query().map_or("/", |p| p.as_str());
     let to = format!("https://{host}{path}");
-    First::Answered((StatusCode::PERMANENT_REDIRECT, [(header::LOCATION, to)]).into_response())
+    (StatusCode::PERMANENT_REDIRECT, [(header::LOCATION, to)]).into_response()
 }

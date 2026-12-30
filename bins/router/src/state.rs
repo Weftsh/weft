@@ -93,6 +93,8 @@ pub struct RouterState {
     pub(crate) connections: crate::connections::Connections,
     /// Who reads the projects' whole logs now (decision 0085).
     pub(crate) whole_logs: crate::whole_log::Readers,
+    /// What it knows of the services here that people open at an address.
+    pub(crate) service_hosts: crate::service_hosts::ServiceHosts,
 }
 
 impl std::fmt::Debug for RouterState {
@@ -135,6 +137,7 @@ impl RouterState {
             rounds: crate::rounds::Rounds::default(),
             connections: crate::connections::Connections::of_this_process(),
             whole_logs: crate::whole_log::Readers::default(),
+            service_hosts: crate::service_hosts::ServiceHosts::default(),
         }
     }
 

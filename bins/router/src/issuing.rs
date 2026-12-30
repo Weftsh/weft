@@ -67,12 +67,16 @@ fn published(table: &RoutingTable) -> HashMap<String, BTreeSet<IpAddr>> {
     for route in table.routes.iter().filter(|route| !route.published.is_empty()) {
         published.entry(route.host.to_ascii_lowercase()).or_default().extend(&route.published);
     }
+    for address in crate::service_hosts::addresses(table).filter(|address| !address.published.is_empty()) {
+        published.entry(address.host.to_ascii_lowercase()).or_default().extend(&address.published);
+    }
     published
 }
 
 /// The hosts of `table` this router has certificates for: of `routes`, those it serves, and those it forwards on, which
 /// may reach it by this server's address for as long as it is the team's (decision 0071), whatever build they run now.
 /// An app arriving is not reached here yet. A stopped app's keep theirs, so that it answers at once when it is started.
+/// So has the address of each service here, whether or not it runs.
 fn tls_hosts_of<'a>(table: &RoutingTable, routes: impl Iterator<Item = &'a HostRoute>) -> Vec<String> {
     let mut hosts: Vec<String> = routes
         .filter(|route| match route.moving {
@@ -81,6 +85,7 @@ fn tls_hosts_of<'a>(table: &RoutingTable, routes: impl Iterator<Item = &'a HostR
         })
         .map(|route| &route.host)
         .chain(crate::stopped::hosts(table))
+        .chain(crate::service_hosts::addresses(table).map(|address| &address.host))
         .map(|host| host.to_ascii_lowercase())
         .collect();
     hosts.sort();
