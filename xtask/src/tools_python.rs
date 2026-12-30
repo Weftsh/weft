@@ -16,9 +16,14 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
         Ok(files) => files,
         Err(error) => return vec![error],
     };
+    found_by("tools_python_check.py", CHECKER, root, &files)
+}
+
+/// What the program `checker`, whose file is `name`, prints of `files`: a problem on each line.
+pub(crate) fn found_by(name: &str, checker: &str, root: &Path, files: &[PathBuf]) -> Vec<String> {
     let relative: Vec<String> =
         files.iter().map(|path| path.strip_prefix(root).unwrap_or(path).display().to_string()).collect();
-    match Command::new("python3").args(["-B", "-c", CHECKER]).args(&relative).current_dir(root).output() {
+    match Command::new("python3").args(["-B", "-c", checker]).args(&relative).current_dir(root).output() {
         Ok(output) => {
             let stdout = String::from_utf8_lossy(&output.stdout);
             let stderr = String::from_utf8_lossy(&output.stderr);
@@ -27,19 +32,19 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
             if !output.status.success() && problems.is_empty() {
                 let detail = stderr.trim();
                 problems.push(if detail.is_empty() {
-                    format!("python3 -c tools_python_check.py failed with {}", output.status)
+                    format!("python3 -c {name} failed with {}", output.status)
                 } else {
-                    format!("python3 -c tools_python_check.py failed: {detail}")
+                    format!("python3 -c {name} failed: {detail}")
                 });
             }
             problems
         }
-        Err(error) => vec![format!("could not run python3 for the tools/ Python 3.9 check: {error}")],
+        Err(error) => vec![format!("could not run python3 for {name}: {error}")],
     }
 }
 
 /// Every `*.py` under `tools/`, sorted by path.
-fn list_python(root: &Path) -> Result<Vec<PathBuf>, String> {
+pub(crate) fn list_python(root: &Path) -> Result<Vec<PathBuf>, String> {
     let dir = root.join("tools");
     if !dir.is_dir() {
         return Ok(Vec::new());
