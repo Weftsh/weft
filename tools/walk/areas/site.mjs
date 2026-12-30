@@ -10,6 +10,7 @@
 import zlib from "node:zlib";
 import { area, ask, check, deploy, done, E, equal, hostOf, includes, lacks, repo, serves, step, until, visit, weft, write, put, commit, push, ZONE } from "../lib.mjs";
 import fs from "node:fs";
+import { Server } from "../team.mjs";
 
 area("site", "A static site: what its visitors get", { told: true });
 const long = Array.from({ length: 400 }, (_, i) => `<p>line ${i} of a page worth compressing</p>`).join("\n");
@@ -197,6 +198,36 @@ await step("a deploy whose vercel.json cannot be read fails, says why, and leave
   const failed = await deploy("pages", [], { status: "failed" });
   write(`failed: ${failed.error ?? JSON.stringify(failed.failure ?? "")}`);
   includes((await visit(host, "/")).text, "v2", "production");
+});
+await step("a rewrite is not followed while its server cannot read the variable it fills, and is once it can", async () => {
+  await repo("fills", { "vercel.json": { outputDirectory: "public", rewrites: [{ source: "/read/:page", destination: "/$SECTION/:page", env: ["SECTION"] }] }, "public/handbook/one.html": "<h1>page one</h1>\n" });
+  await weft("projects create fills --repo acme/fills", { code: 0 });
+  await weft("env set fills SECTION handbook", { code: 0 });
+  const { id } = await deploy("fills");
+  const at = hostOf((await weft("--json projects get fills", { code: 0 })).json().url);
+  includes((await serves(at, "/read/one.html", (a) => a.status === 200)).text, "page one");
+  // srv_a's router has read them and keeps them, and other areas' visitors use it: one more is started, on a copy.
+  const beside = new Server({ name: "fills", address: "127.0.0.56", plain: true });
+  const project = fs.readdirSync(`${E}/data-a/builds`).find((one) => fs.existsSync(`${E}/data-a/builds/${one}/${id}.deploy.json`));
+  fs.cpSync(`${E}/data-a/builds/${project}`, `${beside.data}/builds/${project}`, { recursive: true, verbatimSymlinks: true });
+  fs.copyFileSync(`${E}/data-a/routes.json`, `${beside.data}/routes.json`);
+  const kept = `${beside.data}/builds/${project}/${id}.route-env.json`;
+  fs.renameSync(kept, `${kept}.away`);
+  // A link that points to itself: there, and no read of it works.
+  fs.symlinkSync(kept, kept);
+  beside.router();
+  try {
+    const refused = await until("the second router to answer", () => beside.visit(at, "/read/one.html").catch(() => false), { timeout: 20_000 });
+    equal([refused.status, refused.text.trim()], [503, "This app is not ready on this server yet. Try again in a moment."], "what a visitor is answered");
+    const said = beside.said("router").split("\n").find((line) => line.includes("cannot be served") && line.includes(id));
+    for (const word of [project, id, kept]) includes(said ?? "", word, "the router's log");
+    lacks(beside.said("router"), "handbook", "the router's log");
+    fs.renameSync(`${kept}.away`, kept);
+    includes((await beside.visit(at, "/read/one.html")).text, "page one", "the first visitor once it can be read");
+  } finally {
+    await beside.stop();
+  }
+  await weft("projects delete fills", { code: 0 });
 });
 await step("the repository of flow 1 (docs/e2e.md): clean URLs, a redirect, a header, an image", async () => {
   await weft("projects create site --repo acme/site", { code: 0 });
