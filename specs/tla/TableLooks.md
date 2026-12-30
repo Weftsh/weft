@@ -40,7 +40,8 @@ away has no rule for, and taking whether a header's sender is listed from one ta
   So whoever the first look does not find is looked for again, waiting for that change, before they are turned away. The
   look for whom an `X-Forwarded-For` is believed from is one look that waits. So is the one for whether an app's project
   is linked to the service it connects to (decision 2051, `services.rs`), and, where another server's router brought the
-  connection, may call it from there, which is no kind of its own here.
+  connection, may call it from there, which is no kind of its own here. And so is the one for a service at a host no route
+  has, and for the password it opens with (`service_hosts.rs`).
 - `StrangersClosed`: nobody is let in whom neither the table the router had as they came nor any newer one lists.
   `TableLooksMC.must-fail-trusts.cfg` lets in whoever comes while a change is read. A change may also take the project
   away, with its policy and its firewall: `TableLooksMC.must-fail-gone.cfg` takes that for a project that keeps nobody
@@ -71,7 +72,9 @@ The router is held to it by tests in `bins/router/src`: in `edge_looks_tests.rs`
 `a_link_that_a_change_another_caller_is_reading_adds_is_waited_for_and_one_it_takes_away_is_gone` and
 `an_app_that_neither_the_table_nor_the_change_being_read_links_is_closed` in `services_tests.rs`; and
 `a_server_that_a_change_another_caller_is_reading_adds_is_waited_for_and_one_it_takes_away_is_gone` in
-`services_across_tests.rs`. Not modelled: a table that cannot be read or parsed, which leaves the one before it
+`services_across_tests.rs`; and
+`a_service_a_change_another_caller_is_reading_adds_is_waited_for_and_its_old_password_opens_nothing` in
+`service_hosts_tests.rs`. Not modelled: a table that cannot be read or parsed, which leaves the one before it
 standing; how a header's signature is checked (`signed_pass.rs`), and a listed key that another takes the place of, or
 that is taken away: a header is judged by the key of the table before until the change is read; and a host whose route
 the change takes away as it begins to pass the host on, which is answered by the route until the change is read.

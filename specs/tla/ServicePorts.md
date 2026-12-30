@@ -34,4 +34,6 @@ Taken as given: that a port is on disk before it counts, and that some agent liv
 Not modelled: a runtime that cannot say what runs, for which nothing is done; a second service, which is to the first what
 the app is; an app's port held by a frozen one (`AppTurns.tla`); and the router, which reads the file a moment after it is
 written: a removed service's port may be given to an app while the router still has the old file, and what keeps it from
-sending anything there is its table, which names no link to that service any more (#2069).
+sending anything there is its table, which names no link to that service any more (#2069). So it is at a
+service's own address: `another_program_with_the_port_of_a_service_that_went_meanwhile_is_sent_nothing` in
+`bins/router/src/service_hosts_tests.rs`.
