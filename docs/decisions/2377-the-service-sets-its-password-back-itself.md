@@ -25,8 +25,12 @@ Postgres keeps another, or none.
   transaction open around a long `SELECT`, kept the others out for good. The other projects' sessions end too, as nothing
   tells one project's from another's. They connect again, with the password that leads in by then, and a linked app could
   end them already, as each role may end its own sessions.
-- **It ends none where it was not an app's change.** A restore signs in on the container's own socket and goes on. The first
-  try after a start ends none either: the apps have just come back. Where that one fails, the next one does.
+- **It ends none but for what an app did.** A restore signs in on the container's own socket and goes on. The first try
+  after a start ends none either: the apps have just come back. Where an app holds the role's row, that try's statement
+  fails and the next try ends the sessions. One whose connection is cut off, as by a Postgres that repairs itself, says
+  nothing of an app, and the next one is as the first. `psql` tells the two apart by how it ends (3 and 2).
+- **It begins once Postgres answers over the network.** The first start has a server of its own, on the container's socket
+  alone, which is stopped at any moment.
 - **A try waits 10 seconds at most** for a transaction that has the role's row, and the next look, 30 seconds on, tries again.
 - **It never ends with an error.** Postgres is its parent, and takes a child that does for a crash of its own: it ends
   every session and repairs itself.

@@ -16,7 +16,10 @@
 (* knows of nothing it wrote, so nothing says that an app changed it. A    *)
 (* write waits for a transaction that has the role's row; it fails where   *)
 (* that one commits, and goes through where that one is undone. A try may  *)
-(* also fail by itself, or be told that it did once it had been committed. *)
+(* also fail by itself, as where its connection is cut off (the server of  *)
+(* the first start is stopped, say), or be told that it did once it had    *)
+(* been committed. That says nothing of the app; a try that had to wait    *)
+(* for its transaction does, and the next one ends its sessions.           *)
 (* The service stops and starts, which ends all sessions, and the loop has *)
 (* then forgotten what it wrote.                                           *)
 (*                                                                         *)
@@ -27,7 +30,9 @@
 (*   "exits"   lets the failure of a try out of the loop, whose parent is  *)
 (*             Postgres: it takes that for a crash of its own;             *)
 (*   "spares"  ends no session of the app's;                               *)
-(*   "forgets" takes a try after a first one that failed for a first one.  *)
+(*   "forgets" takes a try after a first one that had to wait for a first  *)
+(*             one;                                                        *)
+(*   "blames"  holds every try that failed against the app.                *)
 (***************************************************************************)
 EXTENDS Naturals
 
@@ -44,13 +49,14 @@ VARIABLES
     up,         \* Postgres runs
     step,       \* where the loop is
     wrote,      \* what the loop knows Postgres kept once it had written, None, or Again
+    acted,      \* the app changed the password, or began to, since the service started or the loop last wrote
     crashed,    \* a try made Postgres start anew
     fails, stops
 
-vars == <<password, open, linked, inside, up, step, wrote, crashed, fails, stops>>
+vars == <<password, open, linked, inside, up, step, wrote, acted, crashed, fails, stops>>
 
 None == "none"
-Again == "again"        \* nothing is known to be written, and a try has failed
+Again == "again"        \* nothing is known to be written, and the app was in the way of a try
 First == "first"        \* the password in `DATABASE_URL`
 Others == {"theirs", "taken away"}
 
@@ -62,6 +68,7 @@ Init ==
     /\ up = TRUE
     /\ step = "rests"
     /\ wrote = None
+    /\ acted = FALSE
     /\ crashed = FALSE
     /\ fails = 0
     /\ stops = 0
@@ -71,22 +78,24 @@ Init ==
 SignIn ==
     /\ linked /\ up /\ ~inside
     /\ inside' = TRUE
-    /\ UNCHANGED <<password, open, linked, up, step, wrote, crashed, fails, stops>>
+    /\ UNCHANGED <<password, open, linked, up, step, wrote, acted, crashed, fails, stops>>
 
 MayChange == inside /\ open = None /\ step # "written"
 
 Change(to) ==
     /\ MayChange
     /\ password' = to
+    /\ acted' = TRUE
     /\ UNCHANGED <<open, linked, inside, up, step, wrote, crashed, fails, stops>>
 
 Begin(to) ==
     /\ MayChange
     /\ open' = to
+    /\ acted' = TRUE
     /\ UNCHANGED <<password, linked, inside, up, step, wrote, crashed, fails, stops>>
 
-\* What the loop knows once a try has failed.
-AfterFailure == IF wrote = None /\ Naive # "forgets" THEN Again ELSE wrote
+\* What the loop knows once a try has failed that had to wait for the app.
+AfterWaiting == IF wrote = None /\ Naive # "forgets" THEN Again ELSE wrote
 
 \* A try that failed leaves the loop with nothing to do but to look again.
 Over == IF Naive = "ends" THEN "over" ELSE "rests"
@@ -97,9 +106,9 @@ Commit ==
     /\ password' = open
     /\ open' = None
     /\ step' = IF step = "waits" THEN Over ELSE step
-    /\ wrote' = IF step = "waits" THEN AfterFailure ELSE wrote
+    /\ wrote' = IF step = "waits" THEN AfterWaiting ELSE wrote
     /\ crashed' = (crashed \/ (step = "waits" /\ Naive = "exits"))
-    /\ UNCHANGED <<linked, inside, up, fails, stops>>
+    /\ UNCHANGED <<linked, inside, up, acted, fails, stops>>
 
 \* A write that waited for this goes through.
 Undone ==
@@ -109,20 +118,20 @@ Undone ==
 RollBack ==
     /\ open # None
     /\ Undone
-    /\ UNCHANGED <<password, linked, inside, up, wrote, crashed, fails, stops>>
+    /\ UNCHANGED <<password, linked, inside, up, wrote, acted, crashed, fails, stops>>
 
 \* Its session ends by itself. Nothing says that it ever does.
 SignOut ==
     /\ inside
     /\ inside' = FALSE
     /\ Undone
-    /\ UNCHANGED <<password, linked, up, wrote, crashed, fails, stops>>
+    /\ UNCHANGED <<password, linked, up, wrote, acted, crashed, fails, stops>>
 
 \* What it runs inside Postgres goes on.
 Unlink ==
     /\ linked
     /\ linked' = FALSE
-    /\ UNCHANGED <<password, open, inside, up, step, wrote, crashed, fails, stops>>
+    /\ UNCHANGED <<password, open, inside, up, step, wrote, acted, crashed, fails, stops>>
 
 -----------------------------------------------------------------------------
 \* The loop.
@@ -132,7 +141,7 @@ Look ==
     /\ password # wrote
     /\ Naive = "start" => wrote = None
     /\ step' = IF wrote = None \/ Naive = "spares" THEN "writes" ELSE "ends"
-    /\ UNCHANGED <<password, open, linked, inside, up, wrote, crashed, fails, stops>>
+    /\ UNCHANGED <<password, open, linked, inside, up, wrote, acted, crashed, fails, stops>>
 
 \* An app that is still linked may be back before the write.
 EndSessions ==
@@ -140,13 +149,13 @@ EndSessions ==
     /\ inside' = FALSE
     /\ open' = None
     /\ step' = "writes"
-    /\ UNCHANGED <<password, linked, up, wrote, crashed, fails, stops>>
+    /\ UNCHANGED <<password, linked, up, wrote, acted, crashed, fails, stops>>
 
 \* The app may have changed the password since the look: this writes over what is there by then.
 Write ==
     /\ step = "writes"
     /\ step' = IF open = None THEN "written" ELSE "waits"
-    /\ UNCHANGED <<password, open, linked, inside, up, wrote, crashed, fails, stops>>
+    /\ UNCHANGED <<password, open, linked, inside, up, wrote, acted, crashed, fails, stops>>
 
 \* The transaction ends, and with it what the loop read in it is what it knows.
 End ==
@@ -155,33 +164,36 @@ End ==
     /\ IF Naive = "later"
        THEN step' = "reads" /\ UNCHANGED wrote
        ELSE step' = "rests" /\ wrote' = First
+    /\ acted' = FALSE
     /\ UNCHANGED <<open, linked, inside, up, crashed, fails, stops>>
 
 ReadLater ==
     /\ step = "reads"
     /\ wrote' = password
     /\ step' = "rests"
-    /\ UNCHANGED <<password, open, linked, inside, up, crashed, fails, stops>>
+    /\ UNCHANGED <<password, open, linked, inside, up, acted, crashed, fails, stops>>
 
 Failed ==
     /\ step' = Over
-    /\ wrote' = AfterFailure
     /\ crashed' = (crashed \/ Naive = "exits")
-    /\ UNCHANGED <<open, linked, inside, up, stops>>
+    /\ UNCHANGED <<open, linked, inside, up, acted, stops>>
 
 \* A write waits only so long.
 GivesUpWaiting ==
     /\ step = "waits"
     /\ Failed
+    /\ wrote' = AfterWaiting
     /\ UNCHANGED <<password, fails>>
 
-\* A try fails by itself; one that had written may have been committed all the same.
+\* A try fails by itself, as where its connection is cut off: that says nothing of the app. One that had written may have
+\* been committed all the same.
 Fails ==
     /\ step \in {"ends", "writes", "waits", "written"}
     /\ fails < MaxFails
     /\ fails' = fails + 1
     /\ password' \in IF step = "written" THEN {password, First} ELSE {password}
     /\ Failed
+    /\ wrote' = IF Naive = "blames" THEN AfterWaiting ELSE wrote
 
 -----------------------------------------------------------------------------
 Stop ==
@@ -193,13 +205,14 @@ Stop ==
     /\ open' = None
     /\ step' = "off"
     /\ wrote' = None
+    /\ acted' = FALSE
     /\ UNCHANGED <<password, linked, crashed, fails>>
 
 Start ==
     /\ ~up
     /\ up' = TRUE
     /\ step' = "rests"
-    /\ UNCHANGED <<password, open, linked, inside, wrote, crashed, fails, stops>>
+    /\ UNCHANGED <<password, open, linked, inside, wrote, acted, crashed, fails, stops>>
 
 \* Nothing is left to do but to look again.
 Rest == up /\ step = "rests" /\ password = wrote /\ UNCHANGED vars
@@ -225,13 +238,17 @@ Spec ==
 TypeOK ==
     /\ password \in {First} \cup Others
     /\ open \in {None} \cup Others
-    /\ linked \in BOOLEAN /\ inside \in BOOLEAN /\ up \in BOOLEAN /\ crashed \in BOOLEAN
+    /\ linked \in BOOLEAN /\ inside \in BOOLEAN /\ up \in BOOLEAN
+    /\ acted \in BOOLEAN /\ crashed \in BOOLEAN
     /\ step \in {"off", "rests", "ends", "writes", "waits", "written", "reads", "over"}
     /\ wrote \in {None, Again, First} \cup Others
     /\ fails \in 0..MaxFails /\ stops \in 0..MaxStops
 
 \* The loop never takes a password of the app's for the one it wrote.
 KnowsOnlyItsOwn == wrote \in {None, Again, First}
+
+\* The loop ends sessions for what the app did, and for nothing else.
+EndsNoneForNothing == step = "ends" => acted
 
 \* No try makes Postgres start anew.
 NoTryEndsPostgres == ~crashed

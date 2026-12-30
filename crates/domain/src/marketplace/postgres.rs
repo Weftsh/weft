@@ -82,10 +82,14 @@ exec docker-entrypoint.sh postgres "$@"
 /// Postgres goes on with a statement whose client is gone, so an app that was unlinked could go on changing the password, or
 /// hold the role's row. A restore's sessions are on the container's own socket and go on, and a try waits for one that has
 /// the row only so long. The first try after a start ends none, as the apps have just come back and nothing says that one
-/// changed the password; `again` stands for what is kept once that try has failed.
+/// changed the password; `again` stands for what is kept once an app was in the way of that try.
 ///
 /// Postgres takes a child that ends with an error for a crash of its own and ends every session, so this ends with none,
 /// also where the shell cannot start a program and gives up.
+///
+/// It ends sessions only for what an app did: `psql` ends with 3 where a statement failed, as one does that waited for the
+/// role's row, and with 2 where the connection was cut off. The first start's own server listens on no port, so asking over
+/// the network waits for the one that stays.
 const KEEP_PASSWORD: &str = r#"# Sets the password of `weft` back when a linked app changed it. Written by Weft.
 trap 'exit 0' EXIT
 kept=
@@ -113,15 +117,15 @@ COMMIT;
 \endif
 SQL
 }
-until [ -e "$PGDATA/weft-first-start-done" ] && pg_isready --quiet --username=postgres --dbname=postgres; do
+until pg_isready --quiet --host=127.0.0.1 --username=weft --dbname=neondb; do
     sleep 1
 done
 while :; do
-    if now=$(set_back); then
-        kept=${now:-$kept}
-    else
-        kept=${kept:-again}
-    fi
+    now=$(set_back)
+    case $? in
+        0) kept=${now:-$kept} ;;
+        3) kept=${kept:-again} ;;
+    esac
     sleep 30
 done
 "#;
