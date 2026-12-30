@@ -5210,6 +5210,7 @@ dependencies = [
  "hyper-util",
  "serde_json",
  "tokio",
+ "weft-testkit",
 ]
 
 [[package]]
