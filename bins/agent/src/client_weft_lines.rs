@@ -31,11 +31,9 @@ impl Client {
         };
         let (path, body) = (WEFT_LINES_ROUTE.1, json(&batch)?);
         let url = format!("{}{path}", self.base);
-        let taken: LinesTaken = self.read(self.reach.call(|agent| {
-            let request = self.signed(agent.post(&url), "POST", path, &body);
-            let request = request.config().timeout_global(Some(WITHIN)).build();
-            request.content_type(JSON).send(&body)
-        }))?;
+        let request = self.signed(self.http.post(&url), "POST", path, &body);
+        let request = request.config().timeout_global(Some(WITHIN)).build();
+        let taken: LinesTaken = self.read(request.content_type(JSON).send(&body))?;
         Ok(taken.lines_from)
     }
 
