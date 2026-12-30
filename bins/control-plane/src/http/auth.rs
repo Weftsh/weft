@@ -220,4 +220,11 @@ mod tests {
         assert!(!from_here(&with_origin("null"), "https://cp.example.com"));
         assert!(!from_here(&HeaderMap::new(), "https://cp.example.com"));
     }
+
+    #[test]
+    fn compares_tokens_without_short_circuiting_on_length_alone() {
+        assert!(same(b"abc", b"abc"));
+        assert!(!same(b"abc", b"abd"));
+        assert!(!same(b"abc", b"abcd"));
+    }
 }

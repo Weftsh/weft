@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use weft_ports::{DnsError, MOST_ANSWER, text_at_most};
+use weft_reach::Trust;
 
 use crate::sigv4::{self, Credentials, Request, encode};
 use crate::xml::{self, Element};
@@ -36,20 +37,18 @@ impl std::fmt::Debug for Api {
 
 impl Api {
     /// `base` is a scheme and an authority, with no path: what follows it is signed as Route 53's own path.
-    pub(crate) fn at(base: &str, credentials: Credentials) -> Self {
+    pub(crate) fn at(base: &str, credentials: Credentials, trust: &Trust) -> Self {
         let base = base.trim_end_matches('/').to_owned();
         let host = base.split_once("://").map_or(base.as_str(), |(_, rest)| rest).to_owned();
-        let http = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .timeout_global(Some(CALL_LIMIT))
-            // Its own host alone: a redirect is never followed (decision 0111).
-            .max_redirects(0)
-            // Each call on a connection of its own: Route 53 may close one kept for the next just as that call is
-            // written on it (#2234).
-            .max_idle_connections(0)
-            .user_agent("weft-control-plane")
-            .build()
-            .into();
+        // Each call on a connection of its own (#2234), to a server whose certificate `trust` takes (decision 2228).
+        let http = trust.agent(|config| {
+            config
+                .http_status_as_error(false)
+                .timeout_global(Some(CALL_LIMIT))
+                // Its own host alone: a redirect is never followed (decision 0111).
+                .max_redirects(0)
+                .user_agent("weft-control-plane")
+        });
         Self { base, host, credentials, http, made: AtomicU32::new(0) }
     }
 

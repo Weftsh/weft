@@ -17,11 +17,12 @@
 use std::future::Future;
 
 use weft_ports::ComputeProvider;
+use weft_reach::Trust;
 use weft_testkit::compute_provider::Account;
 use weft_testkit::real::{random_hex, setting};
 
 use super::leftovers::Leftovers;
-use super::{DigitalOcean, Hetzner, Vultr};
+use super::{DIGITALOCEAN_API, DigitalOcean, HETZNER_API, Hetzner, VULTR_API, Vultr};
 
 /// A tag no other case and no other run has.
 fn own_tag() -> String {
@@ -49,7 +50,7 @@ mod on_real_digitalocean {
     use super::*;
 
     async fn make() -> (Account<DigitalOcean>, Leftovers<DigitalOcean>) {
-        account(DigitalOcean::default(), "DIGITALOCEAN")
+        account(DigitalOcean::at(DIGITALOCEAN_API, &Trust::default()), "DIGITALOCEAN")
     }
 
     weft_testkit::compute_provider_contract!(async make(), run);
@@ -59,7 +60,7 @@ mod on_real_hetzner {
     use super::*;
 
     async fn make() -> (Account<Hetzner>, Leftovers<Hetzner>) {
-        account(Hetzner::default(), "HETZNER")
+        account(Hetzner::at(HETZNER_API, &Trust::default()), "HETZNER")
     }
 
     weft_testkit::compute_provider_contract!(async make(), run);
@@ -69,7 +70,7 @@ mod on_real_vultr {
     use super::*;
 
     async fn make() -> (Account<Vultr>, Leftovers<Vultr>) {
-        account(Vultr::default(), "VULTR")
+        account(Vultr::at(VULTR_API, &Trust::default()), "VULTR")
     }
 
     weft_testkit::compute_provider_contract!(async make(), run);

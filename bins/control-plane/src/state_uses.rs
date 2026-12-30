@@ -69,7 +69,7 @@ impl<S: Stores> AppState<S> {
 
     /// The provider for `kind`.
     pub(crate) fn provider(&self, kind: CloudKind) -> Option<&Cloud> {
-        self.providers.iter().find(|(k, _)| *k == kind).map(|(_, p)| p)
+        self.vendors.clouds.iter().find(|(k, _)| *k == kind).map(|(_, p)| p)
     }
 
     /// `team`'s cloud accounts and the servers Weft made in them (decision 0041).

@@ -305,11 +305,16 @@ further. Those reached over HTTPS go through the proxy in `HTTPS_PROXY` where on
 
 ### Behind a proxy with a certificate of its own
 
-Some networks open every HTTPS connection and show a certificate of their own. The control plane then takes GitHub's
-certificate from that proxy's authority, for sign-in, Weft's GitHub App and pull request comments, once you name it
-(decision 2228). **Name only an authority you trust with every team on this control plane.** Whoever runs that proxy can
-read the codes people sign in with, the GitHub app's secret and people's and the App's tokens, and can change GitHub's
-answers, so who it says is signing in.
+Some networks open every HTTPS connection and show a certificate of their own. Once you name that proxy's authority
+(decision 2228), the control plane takes these vendors' certificates from it:
+
+- GitHub's, for sign-in, Weft's GitHub App and pull request comments
+- Cloudflare's, Route 53's or DigitalOcean's, where it publishes Weft's names in DNS
+- DigitalOcean's, Hetzner's and Vultr's, for servers in a team's own cloud account
+
+**Name only an authority you trust with every team on this control plane.** Whoever runs that proxy can read the codes
+people sign in with, the GitHub app's secret, people's and the App's tokens, your DNS key and teams' cloud tokens. They can
+change the answers too, so who GitHub says is signing in.
 
 Put the authority behind a copy of the system's bundle (Debian's and Ubuntu's is below), in a file that the
 `weft-control-plane` user can read and only root can write. Not in `/etc/weft`, which that user cannot enter once this
@@ -323,14 +328,14 @@ echo SSL_CERT_FILE=/etc/weft-control-plane/authorities.pem | sudo tee -a /etc/we
 sudo systemctl restart weft-control-plane
 ```
 
-The public authorities have to be in it: calls to GitHub try Mozilla's first and the file only where those refuse, but
-webhooks, uptime checks and custom domains' certificates are checked against the file alone. Make it again when the
+The public authorities have to be in it: calls to these vendors try Mozilla's first and the file only where those refuse,
+but webhooks, uptime checks and custom domains' certificates are checked against the file alone. Make it again when the
 system's bundle changes. A file that yields no certificate stops the control plane's start. It logs the file as it starts,
-and warns once when a call to GitHub first needed it.
+and warns once when a call to a vendor first needed it.
 
-The other vendors do not go by the file yet, so the proxy must leave their certificates as they are: DigitalOcean, Hetzner,
-Vultr, Cloudflare, Route 53, Stripe, Vercel, Web Risk and PostHog. So must it for teams' buckets. The mail relay's authority
-goes in `WEFT_SMTP_CA`, and a server's agent has [a line of its own](#releases-and-agent-updates).
+The other vendors do not go by the file yet, so the proxy must leave their certificates as they are: Stripe, Vercel, Web
+Risk and PostHog. So must it for teams' buckets. The mail relay's authority goes in `WEFT_SMTP_CA`, and a server's agent
+has [a line of its own](#releases-and-agent-updates).
 
 The addresses teams name (their buckets' endpoints, their servers over SSH, their productions, which it checks from
 outside once a minute, and their custom domains, whose certificates it checks) are reached only at public addresses,

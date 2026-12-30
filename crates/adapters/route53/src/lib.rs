@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use weft_domain::RECORD_TTL_SECONDS;
 use weft_ports::{Allowance, Dns, DnsError, DnsListing, MOST_PAGES};
+use weft_reach::Trust;
 
 use api::{Api, NEEDS, blocking};
 use xml::{Element, escape};
@@ -61,16 +62,17 @@ type Sets = BTreeMap<String, RecordSet>;
 
 impl Route53 {
     /// Publishes names under `domains` with `credentials`, at Route 53's own API.
-    pub fn new(credentials: Credentials, domains: &[&str]) -> Self {
-        Self::at(API, credentials, domains)
+    pub fn new(credentials: Credentials, domains: &[&str], trust: &Trust) -> Self {
+        Self::at(API, credentials, domains, trust)
     }
 
     /// The same, at the API at `base` (a scheme and an authority: a proxy, or a stand-in).
-    pub fn at(base: &str, credentials: Credentials, domains: &[&str]) -> Self {
+    pub fn at(base: &str, credentials: Credentials, domains: &[&str], trust: &Trust) -> Self {
         let mut domains: Vec<String> = domains.iter().map(|d| lowercase(d)).collect();
         domains.sort_by_key(|d| std::cmp::Reverse(d.len()));
         domains.dedup();
-        Self { inner: Arc::new(Inner { api: Api::at(base, credentials), domains, zones: Mutex::default() }) }
+        let inner = Inner { api: Api::at(base, credentials, trust), domains, zones: Mutex::default() };
+        Self { inner: Arc::new(inner) }
     }
 }
 
@@ -339,6 +341,9 @@ mod stand_in;
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "trust_tests.rs"]
+mod trust_tests;
 #[cfg(test)]
 #[cfg(feature = "route53")]
 #[path = "zone_tests.rs"]

@@ -8,6 +8,7 @@ use std::sync::Arc;
 use weft_adapter_postgres::without_a_place;
 use weft_domain::{CloudKind, MachineId, MonthlyPrice};
 use weft_ports::{ComputeProvider, FloatingAddress, Machine, NewMachine, ProviderError};
+use weft_reach::Trust;
 
 type Pending<'a, T> = Pin<Box<dyn Future<Output = Result<T, ProviderError>> + Send + 'a>>;
 
@@ -106,10 +107,10 @@ impl<T: ComputeProvider> RunCompute for T {
 /// One provider, shared by every request. Whoever asks it holds none of the database's connections until it has answered
 /// (decision 1288).
 #[derive(Clone)]
-pub struct Cloud(Arc<dyn RunCompute>);
+pub(crate) struct Cloud(Arc<dyn RunCompute>);
 
 impl Cloud {
-    pub fn new(provider: impl ComputeProvider + 'static) -> Self {
+    pub(crate) fn new(provider: impl ComputeProvider + 'static) -> Self {
         Self(Arc::new(provider))
     }
 }
@@ -225,15 +226,27 @@ pub struct CloudApis {
     pub vultr: Option<String>,
 }
 
-/// The real providers, one per kind, each at its own API or the one `apis` names.
-pub(crate) fn providers(apis: &CloudApis) -> Vec<(CloudKind, Cloud)> {
-    use weft_adapter_cloud::{DigitalOcean, Hetzner, Vultr};
-    let digitalocean = apis.digitalocean.as_deref().map_or_else(DigitalOcean::default, DigitalOcean::at);
-    let hetzner = apis.hetzner.as_deref().map_or_else(Hetzner::default, Hetzner::at);
-    let vultr = apis.vultr.as_deref().map_or_else(Vultr::default, Vultr::at);
-    vec![
-        (CloudKind::DigitalOcean, Cloud::new(digitalocean)),
-        (CloudKind::Hetzner, Cloud::new(hetzner)),
-        (CloudKind::Vultr, Cloud::new(vultr)),
-    ]
+/// What a vendor is called with: the clouds, and whose word a client takes for a vendor's certificate.
+#[derive(Debug, Clone)]
+pub(crate) struct Vendors {
+    /// The providers servers are created with, one per kind.
+    pub(crate) clouds: Vec<(CloudKind, Cloud)>,
+    /// The control plane's one `Trust` (decision 2228): the clouds are made with it, and what publishes names in DNS.
+    pub(crate) trust: Trust,
+}
+
+impl Vendors {
+    /// The real providers, each at its own API or the one `apis` names.
+    pub(crate) fn new(apis: &CloudApis, trust: &Trust) -> Self {
+        use weft_adapter_cloud::{DIGITALOCEAN_API, DigitalOcean, HETZNER_API, Hetzner, VULTR_API, Vultr};
+        let digitalocean = DigitalOcean::at(apis.digitalocean.as_deref().unwrap_or(DIGITALOCEAN_API), trust);
+        let hetzner = Hetzner::at(apis.hetzner.as_deref().unwrap_or(HETZNER_API), trust);
+        let vultr = Vultr::at(apis.vultr.as_deref().unwrap_or(VULTR_API), trust);
+        let clouds = vec![
+            (CloudKind::DigitalOcean, Cloud::new(digitalocean)),
+            (CloudKind::Hetzner, Cloud::new(hetzner)),
+            (CloudKind::Vultr, Cloud::new(vultr)),
+        ];
+        Self { clouds, trust: trust.clone() }
+    }
 }

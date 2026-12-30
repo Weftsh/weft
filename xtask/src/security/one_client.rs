@@ -38,15 +38,6 @@ const LISTED: &[Listed] = &[
     ),
     ("not moved yet: #2230", &["bins/agent/src/client_roots.rs", "bins/agent/src/release_check.rs"]),
     (
-        "not moved yet: #2232",
-        &[
-            "crates/adapters/cloud/src/lib.rs",
-            "crates/adapters/cloudflare/src/api.rs",
-            "crates/adapters/digitalocean-dns/src/api.rs",
-            "crates/adapters/route53/src/api.rs",
-        ],
-    ),
-    (
         "not moved yet: #2233",
         &[
             "crates/adapters/posthog/src/lib.rs",

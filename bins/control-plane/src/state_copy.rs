@@ -46,7 +46,7 @@ impl<S: Stores> Clone for Parts<S> {
             visitors: Arc::clone(&self.visitors),
             stripe: self.stripe.clone(),
             buckets: self.buckets.clone(),
-            providers: self.providers.clone(),
+            vendors: self.vendors.clone(),
             tokens: Arc::clone(&self.tokens),
             sealer: Arc::clone(&self.sealer),
             github_webhook: self.github_webhook.clone(),

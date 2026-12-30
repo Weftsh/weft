@@ -53,7 +53,12 @@ pub async fn publish_names<S: Stores>(
             say_published(&under, private, "Route 53");
             loops.start(
                 "names",
-                names::run(state.clone(), Route53::at(&api, credentials, &domains), private, settle),
+                names::run(
+                    state.clone(),
+                    Route53::at(&api, credentials, &domains, &state.vendors.trust),
+                    private,
+                    settle,
+                ),
             );
             Ok(Loops::default())
         }
@@ -61,7 +66,12 @@ pub async fn publish_names<S: Stores>(
             say_published(&under, private, "Cloudflare");
             loops.start(
                 "names",
-                names::run(state.clone(), Cloudflare::at(&api, &token, &domains), private, settle),
+                names::run(
+                    state.clone(),
+                    Cloudflare::at(&api, &token, &domains, &state.vendors.trust),
+                    private,
+                    settle,
+                ),
             );
             Ok(Loops::default())
         }
@@ -69,7 +79,12 @@ pub async fn publish_names<S: Stores>(
             say_published(&under, private, "DigitalOcean");
             loops.start(
                 "names",
-                names::run(state.clone(), DigitalOcean::at(&api, &token, &domains), private, settle),
+                names::run(
+                    state.clone(),
+                    DigitalOcean::at(&api, &token, &domains, &state.vendors.trust),
+                    private,
+                    settle,
+                ),
             );
             Ok(Loops::default())
         }

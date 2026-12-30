@@ -32,7 +32,7 @@ mod under_a_domain_deep_in_its_zone {
 
     async fn contract() -> (weft_testkit::dns::Domain<Route53>, super::super::stand_in::Shared) {
         let account = account(&[("ZWEFT", "weft.test.", false), ("ZOTHER", "other.test.", false)]);
-        let dns = Route53::at(&serve(Arc::clone(&account)).await, key(KEY_ID), &[NESTED]);
+        let dns = Route53::at(&serve(Arc::clone(&account)).await, key(KEY_ID), &[NESTED], &Trust::default());
         (weft_testkit::dns::Domain::new(dns, NESTED), account)
     }
 
@@ -43,7 +43,12 @@ mod under_a_domain_deep_in_its_zone {
     fn a_cases_guard_removes_what_it_left_under_its_domain_alone() {
         run(async {
             let (domain, account) = contract().await;
-            let beside = Route53::at(&serve(Arc::clone(&account)).await, key(KEY_ID), &["weft.test"]);
+            let beside = Route53::at(
+                &serve(Arc::clone(&account)).await,
+                key(KEY_ID),
+                &["weft.test"],
+                &Trust::default(),
+            );
             beside.publish("shop.weft.test", &at(&["198.51.100.8"])).await.unwrap();
             domain.dns.publish(&domain.under("shop"), &at(&["198.51.100.7"])).await.unwrap();
             let proved = domain.under("_acme-challenge");
@@ -145,7 +150,12 @@ fn finds_the_public_zone_that_holds_each_domain_and_reads_a_shared_zone_once() {
         let account =
             account(&[("ZPRIVATE", "apps.example.test.", true), ("ZEXAMPLE", "example.test.", false)]);
         let base = serve(Arc::clone(&account)).await;
-        let dns = Route53::at(&base, key(KEY_ID), &["apps.example.test", "preview.apps.example.test"]);
+        let dns = Route53::at(
+            &base,
+            key(KEY_ID),
+            &["apps.example.test", "preview.apps.example.test"],
+            &Trust::default(),
+        );
         dns.publish("shop.apps.example.test", &at(&["198.51.100.7"])).await.unwrap();
         dns.publish("main--shop.preview.apps.example.test", &at(&["198.51.100.8"])).await.unwrap();
         let private: Vec<String> = account
@@ -194,7 +204,8 @@ fn gives_up_on_a_zone_that_always_has_another_page() {
 fn says_the_key_was_refused_and_what_it_needs() {
     run(async {
         let (_, account) = make().await;
-        let dns = Route53::at(&serve(account).await, key("AKIDSOMEONEELSE"), &["weft.test"]);
+        let dns =
+            Route53::at(&serve(account).await, key("AKIDSOMEONEELSE"), &["weft.test"], &Trust::default());
         let Err(DnsError::Refused(why)) = dns.published().await else { panic!("another key is refused") };
         assert!(
             why.contains("InvalidClientTokenId") && why.contains("route53:ChangeResourceRecordSets"),
@@ -207,7 +218,7 @@ fn says_the_key_was_refused_and_what_it_needs() {
 fn says_when_no_public_zone_holds_a_domain() {
     run(async {
         let account = account(&[("ZPRIVATE", "weft.test.", true)]);
-        let dns = Route53::at(&serve(account).await, key(KEY_ID), &["weft.test"]);
+        let dns = Route53::at(&serve(account).await, key(KEY_ID), &["weft.test"], &Trust::default());
         let Err(DnsError::Refused(why)) = dns.published().await else {
             panic!("only a private zone holds it")
         };
@@ -252,7 +263,7 @@ fn is_unavailable_when_route_53_cannot_be_reached() {
     run(async {
         let held = weft_testkit::closed_port();
         let closed = format!("http://{}", held.address());
-        let dns = Route53::at(&closed, key(KEY_ID), &["weft.test"]);
+        let dns = Route53::at(&closed, key(KEY_ID), &["weft.test"], &Trust::default());
         assert!(matches!(dns.published().await, Err(DnsError::Unavailable(_))));
     });
 }
@@ -325,7 +336,7 @@ fn never_follows_a_redirect_off_its_api_and_so_never_hands_a_session_token_there
     run(async {
         let vendor = weft_testkit::redirect::Redirecting::start();
         let credentials = Credentials { session_token: Some("the-session-token".into()), ..key(KEY_ID) };
-        let dns = Route53::at(&vendor.url, credentials, &["weft.test"]);
+        let dns = Route53::at(&vendor.url, credentials, &["weft.test"], &Trust::default());
         assert!(dns.publish("shop.weft.test", &at(&["203.0.113.7"])).await.is_err());
         vendor.assert_nothing_followed();
     });
@@ -355,7 +366,7 @@ fn a_pass_lists_its_zone_once_for_the_names_and_the_challenges_both() {
 fn reads_no_more_of_an_answer_without_end_than_its_most() {
     run(async {
         let vendor = weft_testkit::endless::Endless::start();
-        let dns = Route53::at(&vendor.url, key(KEY_ID), &["weft.test"]);
+        let dns = Route53::at(&vendor.url, key(KEY_ID), &["weft.test"], &Trust::default());
         assert!(dns.publish("shop.weft.test", &at(&["203.0.113.7"])).await.is_err());
         vendor.assert_cut_off_at(weft_ports::MOST_ANSWER);
     });
