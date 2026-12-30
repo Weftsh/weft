@@ -32,6 +32,7 @@ mod config;
 mod connect;
 mod crons;
 mod crossing;
+mod demo;
 mod deployments;
 pub(crate) mod disk_floor;
 mod disk_writes;

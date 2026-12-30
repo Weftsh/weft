@@ -101,6 +101,8 @@ fn limit(
 pub(crate) struct Counted {
     pub(crate) calls: ApiCounts,
     pub(crate) refusals: ApiCounts,
+    /// The refusals at preview sign-in logged this minute (decision 0059).
+    pub(crate) kept_out: crate::refusals::Refusals,
     /// What each caller, team and visitor has had it do this minute, beside its calls.
     pub(crate) quotas: crate::quotas::Quotas,
 }

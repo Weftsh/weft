@@ -153,6 +153,8 @@ pub struct Parts<S: Stores> {
     pub freeze_previews_after: Option<u64>,
     /// Whether someone who signs in with GitHub on no team gets a team of their own (decision 0041).
     pub open_sign_up: bool,
+    /// Whether anyone may look around the demo team (decision 2431).
+    pub demo: bool,
     /// Where browsers reach this control plane, without a trailing slash.
     pub public_url: String,
     /// Public MCP host (`WEFT_MCP_URL`), when set: same `/v1/mcp`, Host-aware OAuth (decision 0213).
@@ -177,8 +179,6 @@ pub struct Parts<S: Stores> {
     pub build_policy: BuildPolicy,
     /// What held claims wait on, and how a change is made known (decision 0043).
     pub changes: crate::changes::Changes,
-    /// The refusals at preview sign-in logged this minute (decision 0059).
-    pub(crate) refusals: Arc<crate::refusals::Refusals>,
     /// Whether this control plane publishes Weft's names in DNS: set once the loop that keeps them starts, and
     /// what decides the record a custom domain is told to make (decision 0064).
     pub(crate) names_published: Arc<AtomicBool>,
@@ -263,6 +263,7 @@ impl<S: Stores> AppState<S> {
             release_version: config.release_version.clone(),
             freeze_previews_after: config.freeze_previews_after,
             open_sign_up: config.open_sign_up,
+            demo: crate::demo::turned_on(config),
             public_url: config.public_url.clone(),
             mcp_url: config.mcp_url.clone(),
             dashboard: config.dashboard_dir.clone(),
@@ -277,7 +278,6 @@ impl<S: Stores> AppState<S> {
             secret_keys: None,
             build_policy: BuildPolicy::default(),
             changes: crate::changes::Changes::default(),
-            refusals: Arc::default(),
             names_published: Arc::default(),
             preview_wildcard: config.preview_wildcard,
             challenges_published: Arc::new(tokio::sync::watch::Sender::new(weft_domain::Challenges::new())),

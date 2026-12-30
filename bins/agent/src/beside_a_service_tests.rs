@@ -146,7 +146,7 @@ fn the_disk_floor_counts_and_stops_the_app_alone() {
     let server = Server::new();
     server.runtime.print(DATABASE, "ready\n");
     let counted = server.apps.running_outputs().unwrap();
-    assert_eq!(counted.into_iter().collect::<Vec<_>>(), [(APP.to_owned(), vec![0, 0])]);
+    assert_eq!(counted.into_iter().collect::<Vec<_>>(), [(APP.to_owned(), Some(vec![0, 0]))]);
     assert_eq!(server.apps.running_apps().unwrap().into_iter().collect::<Vec<_>>(), [APP]);
     server.apps.stop_for_disk(APP, "this server's disk is nearly full").unwrap();
     server.turn();

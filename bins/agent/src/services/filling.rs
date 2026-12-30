@@ -94,8 +94,11 @@ fn stopped(apps: &Apps, id: &str) -> Result<(), String> {
 impl Agent {
     /// What each service running here takes of the disk, its output with it; `None` when the runtime cannot tell what
     /// runs. One that is to be stopped and still runs is not counted, and is stopped again. One that cannot be measured
-    /// is left out, so that it is judged by looks that worked alone.
-    pub(crate) fn services_written(&self) -> Option<BTreeMap<String, Written>> {
+    /// keeps what it had in `before`, its last good look, and is left out where it had none.
+    pub(crate) fn services_written(
+        &self,
+        before: &BTreeMap<String, Written>,
+    ) -> Option<BTreeMap<String, Written>> {
         let mut found = BTreeMap::new();
         for (id, status) in self.apps.runtime().processes().ok()? {
             let Ok(folder) = ServiceFolder::of(&self.config.data_dir, &id) else { continue };
@@ -115,6 +118,9 @@ impl Agent {
                 }
                 Err(error) => {
                     tracing::warn!(service = id, %error, "cannot tell what a service takes of the disk");
+                    if let Some(was) = before.get(&id) {
+                        found.insert(id, *was);
+                    }
                 }
             }
         }

@@ -1,10 +1,12 @@
+use std::io::{Error, ErrorKind};
 use std::time::{Duration, SystemTime};
 
+use rustix::io::Errno;
 use weft_contracts::{HostRoute, RouteEnvironment, RoutingTable};
 use weft_domain::{ConfigKind, DeploySpec, DiskWrites, ImageConfig};
 use weft_testkit::TempDir;
 
-use super::{DiskWatch, measure, walk};
+use super::{DiskWatch, graver, is_the_apps_doing, measure, walk};
 
 /// Writes `path` under `root`, changed at `at`.
 fn file(root: &std::path::Path, path: &str, bytes: usize, at: SystemTime) {
@@ -107,6 +109,22 @@ fn stops_looking_at_its_most_entries() {
     };
     assert_eq!(files(4), 4);
     assert_eq!(files(100), 10);
+}
+
+#[test]
+fn an_error_of_the_systems_leaves_an_app_out_and_none_the_app_can_bring_about() {
+    let folders_own = || Error::other("it holds more folders than Weft goes through");
+    for error in [Errno::NOENT.into(), Errno::ACCESS.into(), Errno::PERM.into(), folders_own()] {
+        assert!(is_the_apps_doing(&error), "{error}");
+    }
+    for system in [Errno::IO, Errno::MFILE, Errno::NFILE, Errno::NOMEM, Errno::NOTDIR, Errno::STALE] {
+        assert!(!is_the_apps_doing(&system.into()), "{system}");
+        // Whichever came first, the app's own error does not hide it.
+        for kept in [graver(system.into(), folders_own()), graver(folders_own(), system.into())] {
+            assert_eq!(kept.raw_os_error(), Some(system.raw_os_error()));
+        }
+    }
+    assert_eq!(graver(folders_own(), Errno::NOENT.into()).kind(), ErrorKind::NotFound);
 }
 
 #[test]

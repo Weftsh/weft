@@ -329,6 +329,8 @@ fn takes_its_reserve_again_only_where_that_leaves_the_disk_above_its_floor() {
 
 #[path = "image_prune_tests.rs"]
 mod image_prune_tests;
+#[path = "disk_floor_unread_tests.rs"]
+mod unread_tests;
 
 #[test]
 fn says_how_full_the_disk_of_its_data_folder_is_for_the_hygiene_report() {

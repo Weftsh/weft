@@ -10,9 +10,10 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 use std::process::Command;
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use weft_ports::ProcessSpec;
+use weft_testkit::time_that_ran::Limit;
 
 use super::{Explained, fixture_with};
 use crate::check::{ANYWHERE, CHECK, GRACE};
@@ -46,8 +47,8 @@ fn says_its_word(engine: &Engine) -> bool {
     let check = spec("weft-check", CHECK, &build(&fixture, "check"));
     let Ok(_removed) = start_as_nobody(&fixture, &check, None) else { return false };
     let said = || weft_os::output::read(&fixture.runtime().log(&check.id), 0).0.contains("weft-check");
-    let started = Instant::now();
-    while !said() && started.elapsed() < GRACE {
+    let limit = Limit::of(GRACE);
+    while !said() && !limit.is_over() {
         std::thread::sleep(Duration::from_millis(50));
     }
     said()

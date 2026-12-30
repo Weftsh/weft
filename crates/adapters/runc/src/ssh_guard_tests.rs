@@ -6,12 +6,13 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, TcpStream};
 use std::process::{Child, Command};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use weft_domain::ssh::guard_rules::{
     SSH_GUARD_TABLE, guard_block, guard_removal, guard_rules, guard_unblock, guard_unblock_all,
 };
 use weft_domain::{LOCKDOWN_TABLE, lockdown_rules};
+use weft_testkit::time_that_ran::Limit;
 
 use crate::lockdown_tests::{Namespace, run};
 
@@ -228,9 +229,9 @@ fn lets_an_address_in_again_by_itself() {
     server.block(server.ns.outside, LONG);
     assert_eq!(server.visit(server.ns.outside, &[22]), "silent");
     server.block(server.ns.outside, Duration::from_secs(1));
-    let blocked = Instant::now();
+    let limit = Limit::of(Duration::from_secs(30));
     while server.visit(server.ns.outside, &[22]) != "answered" {
-        assert!(blocked.elapsed() < Duration::from_secs(30), "still blocked: {}", server.listed());
+        assert!(!limit.is_over(), "still blocked: {}", server.listed());
     }
 }
 
