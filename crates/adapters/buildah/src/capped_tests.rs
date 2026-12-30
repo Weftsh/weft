@@ -230,6 +230,7 @@ fn heartbeat_keeps_ticking_while_wrapped_cpu_burners_run() {
     }
     let ticks = AtomicU64::new(0);
     let started = Instant::now();
+    // ast-grep-ignore: test-limit-counts-a-halt -- how long it ticks, no limit.
     while started.elapsed() < Duration::from_millis(400) {
         ticks.fetch_add(1, Ordering::Relaxed);
         std::thread::sleep(Duration::from_millis(1));
@@ -301,6 +302,7 @@ fn delegated_cgroup_caps_a_cpu_burner_without_systemd_run() {
     }
     let ticks = AtomicU64::new(0);
     let started = Instant::now();
+    // ast-grep-ignore: test-limit-counts-a-halt -- how long it ticks, no limit.
     while started.elapsed() < Duration::from_millis(500) {
         ticks.fetch_add(1, Ordering::Relaxed);
         std::thread::sleep(Duration::from_millis(1));

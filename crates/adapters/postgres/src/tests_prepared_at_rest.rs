@@ -9,7 +9,8 @@ use std::time::Duration;
 
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{Connection, PgConnection, Row as _};
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::sleep;
+use weft_testkit::time_that_ran::Limit;
 use weft_testkit::traced_through;
 
 use crate::connections::Connections;
@@ -75,7 +76,7 @@ async fn all_rested(stores: &PgStores, many: u32) {
             sleep(Duration::from_millis(50)).await;
         }
     };
-    timeout(SOON, rested).await.expect("an idle connection stays without a statement");
+    Limit::of(SOON).wait_for(rested).await.expect("an idle connection stays without a statement");
 }
 
 #[test]
@@ -195,9 +196,9 @@ fn a_locked_table_keeps_a_connection_from_callers_for_one_short_wait_a_turn() {
         let mut refused = Mutex::new(Refused::default());
         let mut more = true;
         while more {
-            let (began, before) = (Instant::now(), refused.get_mut().unwrap().failed.len());
+            let (limit, before) = (Limit::of(minute / 3), refused.get_mut().unwrap().failed.len());
             more = turn(&mut connection, minute, keeps, &refused).await.unwrap();
-            assert!(began.elapsed() < minute / 3, "a turn waited as long as a call does");
+            assert!(!limit.is_over(), "a turn waited as long as a call does");
             let failed = &refused.get_mut().unwrap().failed;
             assert!(failed.len() <= before + 1, "a turn waited more than once: {failed:?}");
             assert_eq!(waits(&mut connection).await, "1min", "its callers wait for a lock as long as ever");
@@ -237,7 +238,7 @@ fn as_many_statements_are_kept_as_the_address_says_and_none_prepared_that_would_
             quiet(&stores, shares.kept()).await;
             if prepares == 0 {
                 let ends = look_after(stores.pool.clone(), stores.keeps, TIMES.lives / 60);
-                timeout(SOON, ends).await.expect("it goes on with nothing to prepare");
+                Limit::of(SOON).wait_for(ends).await.expect("it goes on with nothing to prepare");
             } else {
                 round(&stores.pool, stores.keeps, &mut BTreeSet::new()).await;
             }

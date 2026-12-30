@@ -3,6 +3,7 @@ use std::sync::mpsc;
 
 use super::*;
 use weft_domain::{Outside, Property};
+use weft_testkit::time_that_ran::Limit;
 
 fn run(test: impl std::future::Future<Output = ()>) {
     tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(test);
@@ -83,10 +84,10 @@ fn gives_up_on_a_posthog_that_takes_the_batch_and_never_answers() {
         let address = silent.local_addr().unwrap();
         let posthog = PostHog::new(&format!("http://{address}"), "phc_test", &Trust::default())
             .with_limit(Duration::from_millis(300));
-        let started = std::time::Instant::now();
+        let limit = Limit::of(Duration::from_secs(5));
         let refused = posthog.capture(vec![weft_testkit::analytics::event("x")]).await;
         assert!(matches!(refused, Err(AnalyticsError::Unavailable(_))), "{refused:?}");
-        assert!(started.elapsed() < Duration::from_secs(5), "waited {:?}", started.elapsed());
+        assert!(!limit.is_over(), "waited {:?}", limit.ran());
         drop(silent);
     });
 }

@@ -255,6 +255,8 @@ pub(crate) mod code_tests;
 
 #[cfg(test)]
 mod tests {
+    use weft_testkit::time_that_ran::Limit;
+
     use super::*;
 
     fn send(port: u16, path: &str) -> String {
@@ -294,7 +296,7 @@ mod tests {
         write!(idle, "GET /callback").unwrap();
         let browser =
             std::thread::spawn(move || send(port, "/callback?state=the-state&login=octocat&token=wbt_1"));
-        let answer = answers.recv_timeout(Duration::from_secs(5)).expect("the browser was heard");
+        let answer = Limit::of(Duration::from_secs(5)).recv(&answers).expect("the browser was heard");
         assert!(matches!(answer, Answer::Token { login, .. } if login == "octocat"));
         assert!(browser.join().unwrap().contains("Signed in as octocat"));
         drop(idle);

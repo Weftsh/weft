@@ -4,6 +4,7 @@ use std::net::IpAddr;
 use hickory_proto::op::{Message, Query};
 use hickory_proto::rr::{Name, RecordType};
 use weft_ports::Dns;
+use weft_testkit::time_that_ran::Limit;
 
 use tokio::net::TcpSocket;
 
@@ -109,9 +110,9 @@ async fn answers_a_resolver_while_another_host_holds_all_the_connections_it_can(
     // One it lets go of is one it may have again.
     drop(held);
     let within = Duration::from_secs(60);
-    let deadline = tokio::time::Instant::now() + within;
+    let limit = Limit::of(within);
     loop {
-        let last = tokio::time::Instant::now() >= deadline;
+        let last = limit.is_over();
         let socket = TcpSocket::new_v4().unwrap();
         socket.bind(([127, 0, 0, 2], 0).into()).unwrap();
         let mut again = socket.connect(serving.address).await.unwrap();
@@ -136,7 +137,8 @@ async fn closes_a_connection_held_too_long_however_much_is_asked_on_it() {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     };
-    assert!(timeout(IDLE / 2, asking).await.is_ok(), "closed long before it would be for being quiet");
+    let closed = Limit::of(IDLE / 2).wait_for(asking).await;
+    assert!(closed.is_ok(), "closed long before it would be for being quiet");
 }
 
 #[test]

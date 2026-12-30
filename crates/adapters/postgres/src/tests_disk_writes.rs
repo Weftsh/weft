@@ -7,6 +7,7 @@ use std::time::Duration;
 use tokio::sync::Barrier;
 use weft_domain::{DiskWrites, ProjectId};
 use weft_ports::DiskWriteStore;
+use weft_testkit::time_that_ran::Limit;
 
 use super::{PgStores, fresh, run};
 
@@ -37,7 +38,7 @@ async fn at_once(stores: &PgStores, reports: [(&'static str, Report); 2]) {
         })
     });
     for one in sent {
-        let kept = tokio::time::timeout(Duration::from_secs(30), one).await.expect("neither waits for ever");
+        let kept = Limit::of(Duration::from_secs(30)).wait_for(one).await.expect("neither waits for ever");
         assert_eq!(kept.unwrap(), Ok(()));
     }
 }
