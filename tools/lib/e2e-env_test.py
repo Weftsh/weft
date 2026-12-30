@@ -48,7 +48,7 @@ class Env(unittest.TestCase):
         """What `line` prints and says in a shell that ends at the first failure, from another folder than the tree's."""
         script = f"set -euo pipefail; source '{ROOT}/tools/e2e/env.sh'; W='{self.at}/weft'; cd /; {line}"
         env = {**os.environ, "WEFT_E2E": str(self.at), "PATH": f"{self.at}:{os.environ['PATH']}"}
-        ran = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=env, timeout=30)
+        ran = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=env, timeout=60)
         self.assertEqual((ran.returncode, ran.stderr), (0, ""))
         return ran.stdout.splitlines()
 

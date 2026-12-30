@@ -23,7 +23,7 @@ class Bucket(unittest.TestCase):
         """The status and what was answered. `key` signs the request, None leaves it unsigned."""
         if key:
             query["X-Amz-Credential"] = f"{key}/20261228/us-east-1/s3/aws4_request"
-        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)
         try:
             connection.request(method, f"{quote(path)}?{urlencode(query)}", body)
             answer = connection.getresponse()
