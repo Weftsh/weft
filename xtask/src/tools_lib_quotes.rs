@@ -3,9 +3,11 @@
 //! `shell_commands.rs` splits one line into its commands; here a quote may go on over lines, and every place in the text
 //! stays where it was.
 //!
-//! What a quoted text runs in a `$(...)` is code, and so is what a shell (`sh -c`, `su -c`, `"$BASH" -c`), `eval` and
-//! `trap` are given in quotes. Another command line in quotes passes for text: that of `ssh host '...'`, one that a pipe or
-//! a variable takes to a shell.
+//! What stands in quotes or in a `${...}` is text only where a command is given it that does no more than say it or look
+//! for it (`ONLY_SAY`: `echo`, `grep`, `[`). Everywhere else it is code, whatever the quotes are: any other command may run
+//! it, as `sh -c`, `eval`, `trap` and `ssh` do, and a variable may be run later. So a command that nobody thought of here is
+//! refused too often, never too seldom. What a `$(...)` in such a text runs is code as well. Unseen stays what is said to a
+//! shell: `echo '...' | sh`, `sh -c "$(echo '...')"`.
 //!
 //! A script that it cannot read to its end, where a quote or a bracket is left over, it gives back as it was, without its
 //! comments: a check then says too much, which somebody sees, never too little.
@@ -20,15 +22,13 @@ use parts::{Command, cuts, document_end};
 /// What was opened and is not closed yet.
 #[derive(Clone, Copy, PartialEq)]
 enum Open {
-    /// `'...'`.
-    Single,
+    /// `'...'`, and what it is, as with the next three.
+    Single(Kind),
     /// `$'...'`, in which a `\` counts.
-    Escaping,
-    Double,
-    /// `"..."` or `'...'` that a shell is given to run.
-    Run(char),
+    Escaping(Kind),
+    Double(Kind),
     /// `${...}`, and whether it cuts or replaces: a `'` in it is then a quote in double quotes too.
-    Braces(bool),
+    Braces(Kind, bool),
     /// `(...)` and `$(...)`, and whether the command goes on behind it, as behind the second and `<(...)`.
     Brackets(bool),
     /// `((...))`, in which `<<` begins no here-document. Each of its two brackets is one.
@@ -36,6 +36,18 @@ enum Open {
     Backticks,
     /// From `case` to `esac`, where a `)` stands behind each pattern.
     Case,
+}
+
+impl Open {
+    /// What stands in it, if it is part of a word whatever it is.
+    fn in_a_word(self) -> Option<Kind> {
+        match self {
+            Self::Single(kind) | Self::Escaping(kind) | Self::Double(kind) | Self::Braces(kind, _) => {
+                Some(kind)
+            }
+            Self::Brackets(_) | Self::Sum | Self::Backticks | Self::Case => None,
+        }
+    }
 }
 
 /// What a piece of a script is.
@@ -49,8 +61,8 @@ enum Kind {
 /// A script without its comments, and what is code in it, both as long as the script itself.
 pub(super) struct Script {
     pub(super) bare: String,
-    /// It has `_` for all that is only text in quotes or in a `${...}`, but for the last word of a quoted text, which may be
-    /// a program's name (`"$dir/flock"`). A here-document stays, as it may be a script.
+    /// It has `_` for all that is only text in quotes or in a `${...}`. A here-document stays, as it may be a script. For the
+    /// `\n` and `\t` of a `$'...'` that is code it has what they are to a shell: the end of a command, and a blank.
     pub(super) code: String,
 }
 
@@ -100,7 +112,7 @@ struct Reader<'a> {
     rest: &'a str,
     before: char,
     open: Vec<Open>,
-    /// The commands that wait for one in a `Brackets`, `Backticks` or `Run` to end.
+    /// The commands that wait for one in a `Brackets` or `Backticks` to end.
     outer: Vec<Command>,
     command: Command,
     /// What stands behind each `<<` whose here-document has not begun.
@@ -159,10 +171,11 @@ impl<'a> Reader<'a> {
             blank(&mut self.code, taken, ' ', |_| true);
         } else {
             self.bare.push_str(taken);
-            if kind == Kind::Code {
-                self.code.push_str(taken);
-            } else {
-                blank(&mut self.code, taken, '_', |c| c != '\n');
+            match (kind, self.open.last(), taken) {
+                (Kind::Code, Some(Open::Escaping(_)), "\\n") => self.code.push_str("; "),
+                (Kind::Code, Some(Open::Escaping(_)), "\\t") => self.code.push_str("  "),
+                (Kind::Code, ..) => self.code.push_str(taken),
+                _ => blank(&mut self.code, taken, '_', |c| c != '\n'),
             }
         }
         if self.loops.is_some() {
@@ -172,7 +185,7 @@ impl<'a> Reader<'a> {
                 kind == Kind::Comment || in_a_word && "()'\"`\\;&|<> \t\r\n".contains(c)
             });
         }
-        if kind != Kind::Code || matches!(self.open.last(), Some(Open::Sum | Open::Run(_))) {
+        if kind != Kind::Code || self.in_a_text() || self.open.last() == Some(&Open::Sum) {
             return;
         }
         if taken == "<<" {
@@ -195,18 +208,20 @@ impl<'a> Reader<'a> {
 
     /// Whether what comes next is part of a word whatever it is.
     fn in_a_word(&self) -> bool {
-        let is_word = |open: &Open| {
-            matches!(open, Open::Single | Open::Escaping | Open::Double | Open::Run(_) | Open::Braces(_))
-        };
-        self.open.iter().any(is_word)
+        self.open.iter().any(|open| open.in_a_word().is_some())
+    }
+
+    /// Whether what comes next stands in quotes or in a `${...}` itself, and not in a `$(...)` there.
+    fn in_a_text(&self) -> bool {
+        self.open.last().is_some_and(|open| open.in_a_word().is_some())
     }
 
     /// How much of `rest` to take at once, and what it is.
     fn step(&mut self, rest: &str) -> (usize, Kind) {
         let c = rest.chars().next().unwrap_or_default();
         let now = self.open.last().copied();
-        let is_text = matches!(now, Some(Open::Single | Open::Escaping | Open::Double | Open::Braces(_)));
-        let kind = if is_text { Kind::Text } else { Kind::Code };
+        let is_text = self.in_a_text();
+        let kind = now.and_then(Open::in_a_word).unwrap_or(Kind::Code);
         // These open and close nothing.
         let ends_it = |byte: u8| match byte {
             b'"' | b'\'' | b'\\' | b'$' | b'`' | b'}' => true,
@@ -220,24 +235,23 @@ impl<'a> Reader<'a> {
         }
         let long = c.len_utf8();
         let closes = match now {
-            Some(Open::Single | Open::Escaping) => c == '\'',
-            Some(Open::Double) => c == '"',
-            Some(Open::Run(quote)) => c == quote,
-            Some(Open::Braces(_)) => c == '}',
+            Some(Open::Single(_) | Open::Escaping(_)) => c == '\'',
+            Some(Open::Double(_)) => c == '"',
+            Some(Open::Braces(..)) => c == '}',
             _ => false,
         };
         if closes {
-            self.close_text(now);
+            self.open.pop();
             return (long, Kind::Code);
         }
-        if c == '\\' && !matches!(now, Some(Open::Single | Open::Run('\''))) {
+        if c == '\\' && !matches!(now, Some(Open::Single(_))) {
             let next = rest.chars().nth(1);
             if next != Some('\n') {
                 self.add(next.map_or("", |next| rest.get(1..=next.len_utf8()).unwrap_or_default()));
             }
             return (long + next.map_or(0, char::len_utf8), kind);
         }
-        if matches!(now, Some(Open::Single | Open::Escaping | Open::Run('\''))) {
+        if matches!(now, Some(Open::Single(_) | Open::Escaping(_))) {
             self.add(rest.get(..long).unwrap_or_default());
             return (long, kind);
         }
@@ -245,7 +259,7 @@ impl<'a> Reader<'a> {
             return (long, Kind::Code);
         }
         match now {
-            Some(Open::Double | Open::Run(_) | Open::Braces(_)) => {
+            Some(Open::Double(_) | Open::Braces(..)) => {
                 self.add(rest.get(..long).unwrap_or_default());
                 (long, kind)
             }
@@ -261,46 +275,32 @@ impl<'a> Reader<'a> {
             self.end_word(false);
         }
         // In double quotes a `'` is one like any other, and mostly in a `${...}` there too.
-        let outer = self.open.iter().rev().find(|open| !matches!(open, Open::Braces(_)));
-        let in_double = matches!(outer, Some(Open::Double | Open::Run(_)));
-        let is_quote = !in_double || now == Some(Open::Braces(true));
-        let is_code = !in_double && !matches!(now, Some(Open::Braces(_) | Open::Sum));
+        let outer = self.open.iter().rev().find(|open| !matches!(open, Open::Braces(..)));
+        let in_double = matches!(outer, Some(Open::Double(_)));
+        let is_quote = !in_double || matches!(now, Some(Open::Braces(_, true)));
+        let kind = if self.command.only_says { Kind::Text } else { Kind::Code };
         let (opens, long) = match c {
             '$' if rest.starts_with("$((") => {
                 self.open.push(Open::Sum);
                 (Open::Sum, 3)
             }
             '$' if rest.starts_with("$(") => (Open::Brackets(true), 2),
-            '$' if rest.starts_with("${") => (Open::Braces(cuts(rest)), 2),
-            '$' if rest.starts_with("$'") && is_quote => (Open::Escaping, 2),
+            '$' if rest.starts_with("${") => (Open::Braces(kind, cuts(rest)), 2),
+            '$' if rest.starts_with("$'") && is_quote => (Open::Escaping(kind), 2),
             '`' if !self.open.contains(&Open::Backticks) => (Open::Backticks, 1),
-            '"' | '\'' if is_code && self.command.runs_a_quote() => (Open::Run(c), 1),
-            '"' => (Open::Double, 1),
-            '\'' if is_quote => (Open::Single, 1),
+            '"' => (Open::Double(kind), 1),
+            '\'' if is_quote => (Open::Single(kind), 1),
             _ => return None,
         };
         self.command.in_a_word = true;
-        if c == '$' {
+        if "$`".contains(c) {
             self.command.word.push('$');
         }
         self.open.push(opens);
-        if matches!(opens, Open::Brackets(_) | Open::Backticks | Open::Run(_)) {
+        if matches!(opens, Open::Brackets(_) | Open::Backticks) {
             self.outer.push(std::mem::take(&mut self.command));
         }
         Some(long)
-    }
-
-    /// Closes a quoted text or a `${...}`. The last word of a text comes back into the code.
-    fn close_text(&mut self, now: Option<Open>) {
-        self.open.pop();
-        if matches!(now, Some(Open::Run(_))) {
-            self.command = self.outer.pop().unwrap_or_default();
-        } else if !matches!(now, Some(Open::Braces(_))) {
-            let ends_it = |c: char| c.is_whitespace() || "'\"`\\;&|()<>".contains(c);
-            let last = self.bare.rsplit(ends_it).next().unwrap_or_default();
-            self.code.truncate(self.code.len().saturating_sub(last.len()));
-            self.code.push_str(last);
-        }
     }
 
     /// A character between the brackets of a `((...))`. What closes the first of them without the second was two brackets.
@@ -355,12 +355,12 @@ impl<'a> Reader<'a> {
                 self.command = self.outer.pop().unwrap_or_default();
             }
             '`' => self.is_lost = !self.is_done,
-            '<' if rest.starts_with("<<<") => {
-                self.command.runs |= self.command.shell;
-                return (3, Kind::Code);
+            '<' | '>' => {
+                self.command.redirects = true;
+                let long =
+                    ["<<<", "<<"].iter().find(|begins| rest.starts_with(**begins)).map_or(1, |it| it.len());
+                return (long, Kind::Code);
             }
-            '<' if rest.starts_with("<<") => return (2, Kind::Code),
-            '<' | '>' => {}
             ' ' => return (rest.len() - rest.trim_start_matches(' ').len(), Kind::Code),
             _ if c.is_whitespace() => {}
             _ => self.add(rest.get(..c.len_utf8()).unwrap_or_default()),

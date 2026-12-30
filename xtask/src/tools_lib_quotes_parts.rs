@@ -1,5 +1,5 @@
-//! What `tools_lib_quotes.rs` reads by itself: the command so far, to know a keyword and what is run of a quoted text, the
-//! beginning of a `${...}`, and the end of a here-document.
+//! What `tools_lib_quotes.rs` reads by itself: the command so far, to know a keyword and whether a quoted text is only
+//! text, the beginning of a `${...}`, and the end of a here-document.
 
 /// The command that is being read.
 #[derive(Default)]
@@ -9,10 +9,17 @@ pub(super) struct Command {
     pub(super) in_a_word: bool,
     /// Whether a word that is no keyword stood in it.
     pub(super) named: bool,
-    /// Whether a word of it is a shell, and whether what it is given in quotes is run.
-    pub(super) shell: bool,
-    pub(super) runs: bool,
+    /// Whether a `<` or `>` stood right before the word: it names a file.
+    pub(super) redirects: bool,
+    /// Whether the word came that says what is run, and whether that is one of `ONLY_SAY`.
+    knows_its_program: bool,
+    pub(super) only_says: bool,
 }
+
+/// What runs nothing of what it is given, but says it or looks for it. The last four are functions of our own scripts.
+/// Nothing that may run a part of it belongs here: what stands in quotes behind these goes unseen.
+const ONLY_SAY: [&str; 12] =
+    ["echo", "printf", "grep", "egrep", "[", "[[", "test", ":", "say", "fail", "die", "refuse"];
 
 impl Command {
     /// The word that ends here, and whether a command begins with it.
@@ -22,29 +29,20 @@ impl Command {
         if !std::mem::take(&mut self.in_a_word) {
             return None;
         }
-        self.runs = self.runs_a_quote() || matches!(self.word.as_str(), "eval" | "trap");
-        self.shell |= is_shell(&self.word);
         let word = std::mem::take(&mut self.word);
         let begins = !self.named;
-        self.named |= !BEFORE_A_COMMAND.contains(&word.as_str());
+        let is_keyword = BEFORE_A_COMMAND.contains(&word.as_str());
+        self.named |= !is_keyword;
+        // Before the program's name stand what it reads and writes (`2>&1`) and its variables (`LC_ALL=C`).
+        let is_number = word.bytes().all(|byte| byte.is_ascii_digit());
+        let is_file = std::mem::take(&mut self.redirects);
+        let is_before = is_keyword || is_file || is_number || word.contains('=');
+        if !self.knows_its_program && !is_before {
+            self.knows_its_program = true;
+            self.only_says = ONLY_SAY.contains(&word.as_str());
+        }
         Some((word, begins))
     }
-
-    /// Whether a quoted text that comes next is run: `eval` and `trap` run each, and a shell what comes behind its `-c`.
-    pub(super) fn runs_a_quote(&self) -> bool {
-        let is_option = self.word.starts_with("--c")
-            || self.word.starts_with('-') && !self.word.starts_with("--") && self.word.contains('c');
-        self.runs || self.shell && is_option
-    }
-}
-
-/// Whether `word` names what runs a command line behind its `-c`. A variable may (`"$BASH"`).
-fn is_shell(word: &str) -> bool {
-    const SHELLS: [&str; 10] =
-        ["sh", "bash", "dash", "ash", "zsh", "ksh", "su", "runuser", "script", "flock"];
-    let name = word.rsplit('/').next().unwrap_or_default();
-    let name = name.trim_end_matches(|c: char| c.is_ascii_digit() || matches!(c, '.' | '-'));
-    word.starts_with('$') || SHELLS.contains(&name)
 }
 
 /// Whether the `${...}` that `text` begins with cuts or replaces: `#`, `%`, `/`, `^` or `,` stands behind the name.

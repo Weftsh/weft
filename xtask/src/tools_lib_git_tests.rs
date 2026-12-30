@@ -74,6 +74,9 @@ fn lets_by_what_only_names_a_write() {
         r#"say "$(date): git clone failed""#,
         "echo \"next:\n  git commit -m x\"",
         r#"echo "${1:-git init}""#,
+        r#">&2 echo "run git commit""#,
+        r#"LC_ALL=C grep -q 'git commit' "$tmp/calls""#,
+        r#"[ "$said" = "run git commit" ] || fail "no git commit""#,
     ] {
         assert_eq!(refused("tools/a.sh", line), None, "{line}");
     }
@@ -91,6 +94,14 @@ fn refuses_a_write_that_quotes_stand_around_or_before() {
         "trap 'git commit' EXIT",
         "trap -- 'git commit' EXIT",
         "\"$BASH\" -c \"git commit -m x\"",
+        "bash -c $'git commit -m x'",
+        "sh -c $'cd /tmp && git commit -m x'",
+        r"eval $'cd x\ngit add -A'",
+        r"eval $'cd x\n\tgit add \'a b\''",
+        "trap $'git commit -m x' EXIT",
+        "watch 'git commit -m x'",
+        "ssh host 'git commit -m x'",
+        "x='git commit -m x'; $x",
         // As `tools/pin-actions.sh` has it.
         "version=${named##* # }\ngit commit -m x",
         "x=\"a\nb.\" # don't\ngit commit",

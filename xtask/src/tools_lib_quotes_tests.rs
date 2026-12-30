@@ -5,50 +5,54 @@ fn code(text: &str) -> String {
     read(text).code
 }
 
-/// A script, what is code in it, and its words.
-const READ: [(&str, &str, &str); 24] = [
-    // The last word of a quoted text stays, as it may be a program's name.
-    (r#"a 'b;c' "d;e" f"#, r#"a '__c' "__e" f"#, r#"a 'b_c' "d_e" f"#),
-    (r#""$b/c" "d e/f" 'g h;'"#, r#""$b/c" "__e/f" '____'"#, r#""$b/c" "d_e/f" 'g_h_'"#),
-    (r#"a "b $(c "d;e") f" g"#, r#"a "__$(c "__e")_f" g"#, r#"a "b_$_c__d_e___f" g"#),
-    ("a \"`b 'c d'`;\" d", "a \"`b '__d'`_\" d", "a \"_b__c_d___\" d"),
-    ("a ${b#(} ${c:-\"d e\"} f", "a ${___} ${___\"__e\"} f", "a ${b#_} ${c:-_d_e_} f"),
-    (r#"a "${b:-don't} " (c)"#, r#"a "${________}_" (c)"#, r#"a "${b:-don_t}_" (c)"#),
+/// A script, what is code in it, and its words. `:` only says what it is given; `a` may run it.
+const READ: [(&str, &str, &str); 27] = [
+    (r#": 'b;c' "d;e" f"#, r#": '___' "___" f"#, r#": 'b_c' "d_e" f"#),
+    (r#": "$b/c" "d e/f" 'g h;'"#, r#": "____" "_____" '____'"#, r#": "$b/c" "d_e/f" 'g_h_'"#),
+    (r#": "b $(: "d;e") f" g"#, r#": "__$(: "___")__" g"#, r#": "b_$_:__d_e___f" g"#),
+    (": \"`: 'c d'`;\" d", ": \"`: '___'`_\" d", ": \"_:__c_d___\" d"),
+    (": ${b#(} ${c:-\"d e\"} f", ": ${___} ${___\"___\"} f", ": ${b#_} ${c:-_d_e_} f"),
+    (r#": "${b:-don't} " (c)"#, r#": "${________}_" (c)"#, r#": "${b:-don_t}_" (c)"#),
     // A `'` in a `${...}` that cuts is a quote, in double quotes too.
-    (r#"a "${b#*'"'} " (c)"#, r#"a "${___'_'}_" (c)"#, r#"a "${b#*___}_" (c)"#),
-    (r#"a \" \' b"#, r#"a \" \' b"#, r#"a \" \' b"#),
-    (r#"a "b\"c;" d"#, r#"a "_____" d"#, r#"a "b__c_" d"#),
-    (r"a $'b\'c;' d", r"a $'_____' d", r"a $'b__c_' d"),
-    (r"a 'b\' c", r"a '__' c", r"a 'b_' c"),
-    ("a 'é;' b", "a '___' b", "a 'é_' b"),
-    ("a 'b\nc;' d", "a '_\n__' d", "a 'b_c_' d"),
+    (r#": "${b#*'"'} " (c)"#, r#": "${___'_'}_" (c)"#, r#": "${b#*___}_" (c)"#),
+    (r#": \" \' b"#, r#": \" \' b"#, r#": \" \' b"#),
+    (r#": "b\"c;" d"#, r#": "_____" d"#, r#": "b__c_" d"#),
+    (r": $'b\'c;' d", r": $'_____' d", r": $'b__c_' d"),
+    (r": 'b\' c", r": '__' c", r": 'b_' c"),
+    (": 'é;' b", ": '___' b", ": 'é_' b"),
+    (": 'b\nc;' d", ": '_\n__' d", ": 'b_c_' d"),
     // A here-document stays code, and none of its quotes or brackets opens anything.
-    ("a <<E\ndon't (\nE\n'b;'", "a <<E\ndon't (\nE\n'__'", "a <<E\n_______\n_\n'b_'"),
+    (": <<E\ndon't (\nE\n: 'b;'", ": <<E\ndon't (\nE\n: '__'", ": <<E\n_______\n_\n: 'b_'"),
     (
-        "a <<E <<-\"F\"\nx'\nE\ny'\n\tF\n'b;'",
-        "a <<E <<-\"F\"\nx'\nE\ny'\n\tF\n'__'",
-        "a <<E <<-\"F\"\n__\n_\n__\n__\n'b_'",
+        ": <<E <<-\"F\"\nx'\nE\ny'\n\tF\n: 'b;'",
+        ": <<E <<-\"_\"\nx'\nE\ny'\n\tF\n: '__'",
+        ": <<E <<-\"F\"\n__\n_\n__\n__\n: 'b_'",
     ),
-    ("a \"$(b <<E\n'\nE\n)\" 'c;'", "a \"$(b <<E\n'\nE\n)\" '__'", "a \"$_b___E__\n_\n_\" 'c_'"),
-    ("a $((1 << 2))\n'b;'\n2", "a $((1 << 2))\n'__'\n2", "a $((1 << 2))\n'b_'\n2"),
+    (": \"$(b <<E\n'\nE\n)\" 'c;'", ": \"$(b <<E\n'\nE\n)\" '__'", ": \"$_b___E__\n_\n_\" 'c_'"),
+    (": $((1 << 2))\n: 'b;'\n2", ": $((1 << 2))\n: '__'\n2", ": $((1 << 2))\n: 'b_'\n2"),
     // Nor does a comment, and no `#` in a word or in what was opened begins one.
-    ("a # it's\n'b;'", "a       \n'__'", "a       \n'b_'"),
-    ("a;#'\n(b)#'\n`c #'`\n'd;'", "a;  \n(b)  \n`c   `\n'__'", "a;  \n(b)  \n`c   `\n'd_'"),
-    ("a#b $# ${#c} ${d##* # } 'e;'", "a#b $# ${__} ${_______} '__'", "a#b $# ${#c} ${d##*_#_} 'e_'"),
-    ("a \"b\n# c;\" 'd;'", "a \"_\n____\" '__'", "a \"b_#_c_\" 'd_'"),
+    (": # it's\n: 'b;'", ":       \n: '__'", ":       \n: 'b_'"),
+    ("a;#'\n(b)#'\n`c #'`\n: 'd;'", "a;  \n(b)  \n`c   `\n: '__'", "a;  \n(b)  \n`c   `\n: 'd_'"),
+    (": a#b $# ${#c} ${d##* # } 'e;'", ": a#b $# ${__} ${_______} '__'", ": a#b $# ${#c} ${d##*_#_} 'e_'"),
+    (": \"b\n# c;\" 'd;'", ": \"_\n____\" '__'", ": \"b_#_c_\" 'd_'"),
     // The `)` of a pattern closes nothing.
     (
-        "$(case a in a) b;; (c) d;; esac) 'e;'",
-        "$(case a in a) b;; (c) d;; esac) '__'",
-        "$(case a in a) b;; (c) d;; esac) 'e_'",
+        ": $(case a in a) b;; (c) d;; esac) 'e;'",
+        ": $(case a in a) b;; (c) d;; esac) '__'",
+        ": $(case a in a) b;; (c) d;; esac) 'e_'",
     ),
+    // What another command than one that says it is given is code, in every kind of quotes.
     (
-        "sh -ec 'a; b' && eval \"c d;\"; e -c 'f;'",
-        "sh -ec 'a; b' && eval \"c d;\"; e -c '__'",
-        "sh -ec 'a__b' && eval \"c_d_\"; e -c 'f_'",
+        "a 'b;' \"c;$(: 'd;')\" $'e\\'\\n;' ${f:-g;}; : 'h;'",
+        "a 'b;' \"c;$(: '__')\" $'e\\'; ;' ${f:-g;}; : '__'",
+        "a 'b_' \"c_$_:__d___\" $'e___n_' ${f:-g_}; : 'h_'",
     ),
+    ("a=\"b;\" : 'c;'", "a=\"b;\" : '__'", "a=\"b_\" : 'c_'"),
+    // The file that a `>` names is not the program.
+    ("2>&1 >: a 'b;'; >&2 : 'c;'", "2>&1 >: a 'b;'; >&2 : '__'", "2>&1 >: a 'b_'; >&2 : 'c_'"),
+    ("if ! : 'b;'; then : 'c;'; fi", "if ! : '__'; then : '__'; fi", "if ! : 'b_'; then : 'c_'; fi"),
     // What cannot be read to its end comes back as it was, without its comments.
-    ("a <<E\n'b;' # c", "a <<E\n'b;'    ", "a <<E\n'b;' # c"),
+    (": <<E\n'b;' # c", ": <<E\n'b;'    ", ": <<E\n'b;' # c"),
 ];
 
 #[test]
@@ -65,18 +69,48 @@ fn tells_code_from_text_and_leaves_every_place_as_it_was() {
 #[test]
 fn gives_back_a_script_that_it_cannot_read() {
     for script in [
-        "'a;' \"b;",
-        "'a;' ${b",
-        "'a;' $(b",
-        "'a;' `b",
-        "'a;' b)",
-        "case a in 'a;') b",
-        "((a); 'b;')",
-        "f()# 'a;'",
+        ": 'a;' \"b;",
+        ": 'a;' ${b",
+        ": 'a;' $(b",
+        ": 'a;' `b",
+        ": 'a;' b)",
+        "case a in b) : 'a;') c",
+        "((a); : 'b;')",
+        "f()# : 'a;'",
     ] {
         assert_eq!(code(script), script);
     }
-    assert_eq!(code("'a;' ${b # c\nd"), "'a;' ${b    \nd");
+    assert_eq!(code(": 'a;' ${b # c\nd"), ": 'a;' ${b    \nd");
+}
+
+/// The first two readers knew by name what runs a text, and each round found one more that they did not (#2427). So what
+/// is asked here is everything but `ONLY_SAY`, the ones nobody listed included, with every kind of quotes.
+#[test]
+fn hides_nothing_that_a_command_may_run_in_any_quotes() {
+    for given_to in [
+        "sh -c ",
+        "bash -c -- ",
+        "\"$BASH\" -c ",
+        "eval ",
+        "trap -- ",
+        "su weft -c ",
+        "watch ",
+        "ssh host ",
+        "bash <<<",
+        "nobody-heard-of ",
+        "timeout 9 bash -c \\\n ",
+        "x=",
+        "",
+        "echo a; eval ",
+        "echo a | xargs -I{} sh -c ",
+        "echo \"$(eval ",
+    ] {
+        let end = if given_to.contains("\"$(") { ")\"" } else { "" };
+        for (begins, ends) in [("'", "'"), ("\"", "\""), ("$'", "'"), ("$\"", "\""), ("${x:-", "}")] {
+            let script = format!("{given_to}{begins}x; wait -n; git commit{ends}{end}");
+            assert_eq!(code(&script), script);
+        }
+    }
 }
 
 /// `tools/pin-actions.sh` was one in which whatever came after its `${named##* # }` went unseen (#2427).
