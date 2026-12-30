@@ -56,6 +56,7 @@ pub mod challenges;
 pub mod cli_login;
 pub mod clouds;
 mod conform;
+pub mod demo;
 pub mod deployments;
 pub mod diagnosis;
 pub mod disk;

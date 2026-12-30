@@ -523,6 +523,12 @@ taken down at once; one the operator restored is left alone. Web Risk bills each
 key's project. The e2e stack runs it against a stand-in with `WEFT_E2E_WEB_RISK=1 tools/e2e/up.sh`
 (`tools/e2e/webrisk.mjs`).
 
+`WEFT_DEMO=1` gives the control plane a demo team beside the real ones (decision 2431): made-up sample data in Weft's own
+code, which anyone may look at without signing in, and in which nothing can be changed. It reads no team's data and
+writes none. The control plane says as it starts that the demo is on. Each visitor's address may ask it 300 times a
+minute, so behind a proxy name that one (`WEFT_TRUSTED_PROXIES`), or all visitors share those. Unset, `0` or `false`,
+there is no demo; any other value than `1` or `true` stops the control plane as it starts, naming the setting.
+
 ## When something goes wrong
 
 What to do when something breaks, and what keeps working while it is. Commands said to be the operator's take the

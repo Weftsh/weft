@@ -301,7 +301,7 @@ async fn decided<S: Stores>(
 /// reaches a router, as no grant is made for it.
 async fn log_refusal<S: Stores>(state: &AppState<S>, project: &Project, host: &str, login: &str) {
     let now = state.clock.now();
-    if !state.refusals.first(now.as_millis(), &project.id.to_string(), host, login) {
+    if !state.counted.kept_out.first(now.as_millis(), &project.id.to_string(), host, login) {
         return;
     }
     let line = NewLogLine {

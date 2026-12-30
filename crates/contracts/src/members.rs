@@ -99,6 +99,10 @@ pub struct WhoAmI {
     /// `<project>-<scope>.<domain>`. A control plane from before this said it leaves it out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub apps_domain: Option<String>,
+    /// In Weft's demo team alone: that it is the demo, that all of it is made-up sample data, and that nothing in it can
+    /// be changed (decision 2431). A page says it to whoever looks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub demo: Option<String>,
 }
 
 #[cfg(test)]

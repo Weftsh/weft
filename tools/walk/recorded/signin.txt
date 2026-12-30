@@ -150,3 +150,49 @@ You go on acting for the team you are on. Joining another lets you open its prev
 without it, si-quin reads: GitHub is unreachable
 GitHub could not be reached: io: invalid peer certificate: UnknownIssuer
 -> ok       a control plane whose GitHub is behind a certificate that only its SSL_CERT_FILE knows signs people in, and without that line nobody
+
+== a control plane with WEFT_DEMO=1 answers a browser in the demo from samples and lets it change nothing, and without it takes it for nobody
+> GET http://127.0.0.1:<port>/v1/me
+>   (as a browser in the demo)
+>   cookie: weft_session=<value>
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+<   x-weft-team: demo
+  {
+   "operator": false,
+   "team": "demo",
+   "apps_domain": "weft-demo.example",
+   "demo": "This is Weft's demo team: all of it is made-up sample data, and nothing in it can be changed."
+  }
+> POST http://127.0.0.1:<port>/v1/projects
+>   (as a browser in the demo)
+>   cookie: weft_session=<value>
+>   origin: http://127.0.0.1:<port>
+>   content-type: application/json
+>
+> {"name":"si-shop","repo":"acme/shop"}
+< 403
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+<   x-weft-team: demo
+  {
+   "code": "forbidden",
+   "message": "This is Weft's demo, where only sample data can be looked at. What you asked for is not in it: \"Create a project that deploys a GitHub repository\". Sign in with GitHub to do it in a team of your own: http://127.0.0.1:<port>/v1/auth/github"
+  }
+$ weft projects list
+$   (WEFT_API_URL=http://127.0.0.1:<port>)
+  No projects yet. Create one with `weft projects create <name> --repo <owner/name>`.
+  = 0
+> GET http://127.0.0.1:<port>/v1/me
+>   (as a browser in the demo)
+>   cookie: weft_session=<value>
+< 401
+<   cache-control: no-store
+<   content-type: application/json
+<   set-cookie: weft_mark=; Path=/; Max-Age=<n>; SameSite=Lax
+<   x-content-type-options: nosniff
+  {"code":"unauthorized","message":"this browser is not signed in: sign in with GitHub again"}
+-> ok       a control plane with WEFT_DEMO=1 answers a browser in the demo from samples and lets it change nothing, and without it takes it for nobody
