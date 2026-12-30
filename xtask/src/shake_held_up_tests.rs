@@ -36,6 +36,10 @@ const TOY: &str = r#"
     #[test] fn gives_an_accept_a_limit() { accepts().recv_timeout(LIMIT).expect("nobody called yet"); }
     #[test] fn waits_for_the_rename() { assert!(is_renamed(None)); }
     #[test] fn waits_for_the_accept() { accepts().recv().unwrap(); }
+    /// As one that needs `sudo`, for who is not root.
+    #[test] fn does_not_work_under_strace() {
+        assert_eq!(tracer(&std::fs::read_to_string("/proc/self/status").unwrap()), "0", "traced");
+    }
     fn tracer(status: &str) -> &str {
         status.lines().find_map(|line| line.strip_prefix("TracerPid:")).unwrap().trim()
     }
@@ -83,7 +87,7 @@ fn a_test_with_a_limit_on_another_thread_is_red_and_one_that_waits_for_it_or_sta
     has_all(
         &said,
         &[
-            "5 tests, each once with the first `rename` and the first `accept4` of each thread held up for 0.7 seconds",
+            "6 tests, each once with the first `rename` and the first `accept4` of each thread held up for 0.7 seconds",
             "\n\ntoy gives_a_rename_a_limit failed in 3 of its 3 runs alone, with no loops and no other test \
              beside it, while one of its threads was held up for 0.7 seconds. The first time it said:\n",
             "no file yet",
@@ -94,7 +98,10 @@ fn a_test_with_a_limit_on_another_thread_is_red_and_one_that_waits_for_it_or_sta
              cargo xtask shake --test gives_an_accept_a_limit",
         ],
     );
-    for sound in ["waits_for_the_rename", "waits_for_the_accept", "starts_a_program", "not tried"] {
+    let untried = "\n\nfailed each time with nothing held up too, so not tried: a test does under `strace` that needs `sudo`, \
+                   and one that always does is red beside the loops:\n  toy does_not_work_under_strace";
+    assert!(said.ends_with(untried), "{said}");
+    for sound in ["waits_for_the_rename", "waits_for_the_accept", "starts_a_program"] {
         assert!(!said.contains(sound), "{said}");
     }
 }
@@ -149,33 +156,44 @@ fn ended(failed: &[bool], stopped: bool, success: bool) -> Ended {
     Ended { of: Of::Tests, json, log, stopped: stopped.then_some(LONG), success }
 }
 
-fn told(together: &Ended, alone: Option<&Ended>) -> (String, bool) {
-    judge("1 test", &BTreeSet::from([("weft-toy".to_owned(), "one".to_owned())]), together, alone)
+fn told(runs: &[Ended]) -> (String, bool) {
+    judge("1 test", &BTreeSet::from([("weft-toy".to_owned(), "one".to_owned())]), runs)
 }
 
 #[test]
 fn a_run_that_gave_no_answer_for_a_test_is_no_pass() {
-    let broken = "its last lines were\nerror: it broke off";
+    let fails = || ended(&[true], false, false);
     for success in [true, false] {
-        let nothing = ended(&[], false, success);
-        for (said, passed) in [told(&nothing, None), told(&ended(&[true], false, false), Some(&nothing))] {
-            assert!(!passed && said.ends_with(broken), "{said}");
+        let nothing = || ended(&[], false, success);
+        for runs in [vec![nothing()], vec![fails(), nothing()], vec![fails(), fails(), nothing()]] {
+            let (said, passed) = told(&runs);
+            assert!(!passed && said.ends_with("its last lines were\nerror: it broke off"), "{said}");
         }
     }
-    assert!(!told(&ended(&[false], false, false), None).1);
+    assert!(!told(&[ended(&[false], false, false)]).1);
 }
 
-/// Of all tests on `main`, one of the control plane's did: beside 23 others it waited too long for its turn.
+/// Of all tests on `main`, one of the control plane's failed only beside 23 others, where it waited too long for its turn.
 #[test]
-fn a_test_that_fails_only_beside_others_is_not_red_and_one_that_fails_alone_once_is() {
-    let beside = ended(&[true], false, false);
-    let (said, passed) = told(&beside, Some(&ended(&[false, false, false], false, true)));
+fn only_a_test_that_fails_alone_and_not_always_with_nothing_held_up_is_red() {
+    let beside = || ended(&[true], false, false);
+    let alone = || ended(&[false, true, false], false, false);
+    let (said, passed) = told(&[beside(), ended(&[false, false, false], false, true)]);
     let never = "1 test\nnone failed for it\n\nfailed once beside others and never alone, so not red:\n  weft-toy one";
     assert_eq!((said.as_str(), passed), (never, true));
-    let (said, passed) = told(&beside, Some(&ended(&[false, true, false], false, false)));
-    assert!(!passed && said.contains("weft-toy one failed in 1 of its 3 runs alone, "), "{said}");
-    let (said, passed) = told(&beside, Some(&ended(&[], true, false)));
-    let unknown = "failed once beside others, and it is not known whether they do alone, as the time was over after 120 seconds:\n  \
-                   weft-toy one";
-    assert!(passed && said.ends_with(unknown), "{said}");
+    for with_nothing in [ended(&[false; 3], false, true), ended(&[true, false, true], false, false)] {
+        let (said, passed) = told(&[beside(), alone(), with_nothing]);
+        assert!(!passed && said.contains("weft-toy one failed in 1 of its 3 runs alone, "), "{said}");
+    }
+    let (said, passed) = told(&[beside(), alone(), ended(&[true; 3], false, false)]);
+    assert!(passed && said.contains("failed each time with nothing held up too, so not tried: "), "{said}");
+    let stopped = || ended(&[], true, false);
+    for (runs, unknown) in [
+        (vec![beside(), stopped()], "failed once beside others, and it is not known whether they do alone"),
+        (vec![beside(), alone(), stopped()], "it is not known whether they do with nothing held up"),
+    ] {
+        let (said, passed) = told(&runs);
+        let over = format!("{unknown}, as the time was over after 120 seconds:\n  weft-toy one");
+        assert!(passed && said.ends_with(&over), "{said}");
+    }
 }
