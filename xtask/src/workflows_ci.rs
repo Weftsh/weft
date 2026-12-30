@@ -10,6 +10,8 @@ use crate::legs;
 
 /// The outputs of the plan job that its own steps make, beside what `cargo xtask plan` prints.
 const OF_THE_JOB: &str = "base";
+/// What a leg's `env` gives as `BASE`: the commit the plan compared with.
+const OF_THE_PLAN: &str = "${{ needs.plan.outputs.base }}";
 /// The one script that asks GitHub for CI's runs on main.
 const MAIN_RUNS: &str = "tools/lib/main-runs.sh";
 
@@ -34,6 +36,7 @@ pub(in super::super) fn problems(text: &str, jobs: &[Job]) -> Vec<(usize, String
     for job in jobs.iter().filter(|j| j.name != "gates") {
         found.extend(unjudged(gates, job).map(|problem| (gates.line, problem)));
         found.extend(unplanned(gates, job));
+        found.extend(unbased(job));
     }
     found.extend(unsaid(text));
     found
@@ -81,6 +84,25 @@ fn unplanned(gates: &Job, job: &Job) -> Option<(usize, String)> {
             ),
         )),
     }
+}
+
+/// A leg that does not compare with the commit the plan compared with: it would leave gates out, or to other legs that
+/// were never started for them, and be green (#1377, #2341).
+fn unbased(job: &Job) -> Option<(usize, String)> {
+    let mut asks = job.steps.iter().filter_map(|step| step.run.as_deref());
+    let leg = asks.clone().any(|run| run.contains("cargo xtask ci"));
+    let given = job.env.iter().any(|(key, value)| key == "BASE" && value == OF_THE_PLAN);
+    let asked = asks.any(|run| run.contains("cargo xtask ci --base \"$BASE\" "));
+    (leg && !(given && asked)).then(|| {
+        (
+            job.line,
+            format!(
+                "`{}` does not run its gates from the base the plan found: it needs `BASE: {OF_THE_PLAN}` in the job's \
+                 own `env`, and `cargo xtask ci --base \"$BASE\" --leg <name>`, or it leaves gates out and is green",
+                job.name
+            ),
+        )
+    })
 }
 
 /// Every output of the plan the workflow reads that nothing sets: GitHub reads it as empty, which is no `true`.
