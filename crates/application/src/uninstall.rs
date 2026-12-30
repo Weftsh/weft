@@ -8,7 +8,8 @@
 //! mounted for them (decision 0132), the team's edge address it held (decision 0086), the AppArmor profile it gave
 //! pasta while it is still Weft's own (decision 0166), CRIU's PPA where it added it (decision 0168), where buildah looks
 //! for images, the open-file limits the runtime service added to the units (decision 0204), the binaries, the command
-//! that turns SSH passwords off (decision 2034; its setting stays, and is named), the user and itself. Nothing else: one-command self-host keeps the control plane's own settings in `/etc/weft`
+//! that turns SSH passwords off (decision 2034; its setting stays, and is named), the one for the SSH guard, the user
+//! and itself. Nothing else: one-command self-host keeps the control plane's own settings in `/etc/weft`
 //! (decision 0060), so that folder goes only when nothing else is left in it.
 //!
 //! When a control plane is co-located (`/etc/weft/control-plane.env` or `weft-control-plane.service`), the `weft`
@@ -75,7 +76,7 @@ rm -rf "$root/var/lib/weft" "$root/var/lib/weft-runtime" "$root/etc/weft/agent.e
   "$root/etc/systemd/system/weft-firewall.service" "$root/etc/systemd/system/weft-edge.service" \
   "$root/etc/systemd/system/weft-edge.path" \
   "$root/usr/local/bin/weft-agent" "$root/usr/local/bin/weft-router" "$root/usr/local/lib/weft" \
-  "$root/usr/local/bin/weft-ssh-keys-only"
+  "$root/usr/local/bin/weft-ssh-keys-only" "$root/usr/local/bin/weft-ssh-guard"
 if command -v systemctl >/dev/null 2>&1; then systemctl daemon-reload >/dev/null 2>&1 || true; fi
 # Co-located control plane (decision 0205): keep the weft user/group and the way into /etc/weft (root:weft 0750), so
 # WEFT_GITHUB_APP_KEY and the rest stay reachable after the agent and router are gone. The files are left as they are:

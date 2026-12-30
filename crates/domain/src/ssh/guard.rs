@@ -7,6 +7,8 @@ use crate::lockdown::LOCKDOWN_TABLE;
 use crate::one_line::SaidReason;
 use crate::time::Timestamp;
 
+/// The command root runs.
+pub const COMMAND_FILE: &str = "/usr/local/bin/weft-ssh-guard";
 /// Where root says `on` or `off`. Weft writes no such file by itself.
 pub const CHOICE_FILE: &str = "/etc/weft/ssh-guard";
 /// The firewall rules the install wrote: they hold [`LOCKDOWN_TABLE`] on a server Weft made (decision 0108).

@@ -70,6 +70,15 @@ away again, and `sudo weft-ssh-keys-only status` says which it is. While it is o
 longer works. The command comes with the server's next release, with nothing to install, and `weft-uninstall` removes it and
 leaves passwords as you set them.
 
+To shut out whoever guesses SSH passwords on a server you connected, run `sudo weft-ssh-guard on` on it: five failed
+sign-ins from one address within ten minutes shut that address out of SSH, and of nothing else, for ten minutes (decision
+2042). It is off on a server you connect, until you turn it on, and on from the start on a server Weft made for you. The
+command waits until it is at work, 15 seconds at most, and says so if it is not. `sudo weft-ssh-guard off` turns it off and
+ends every block, and `sudo weft-ssh-guard status` says which it is, whether somebody chose that, and how many addresses are
+blocked. An address somebody signed in from in the last seven days is never shut out. If you are blocked all the same, wait
+ten minutes, or sign in through your provider's console and turn it off there. The command comes with the server's next
+release, with nothing to install, and `weft-uninstall` removes it and its blocks.
+
 ### Keys for servers, builds and apps
 
 Each server's agent gets a key of its own, naming its team and itself,
