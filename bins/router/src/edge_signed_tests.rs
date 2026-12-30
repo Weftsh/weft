@@ -11,6 +11,7 @@ use tokio::io::AsyncWriteExt;
 use weft_adapter_crypto::RouterKey;
 use weft_adapter_fakes::TestCa;
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
 use super::tests::{HOST, app, from, get, https, https_at, on, passes_shop, server, shop, visit};
 use crate::crossing::tests::{HERE, THERE, key as kept, router_at, serve_there};
@@ -183,9 +184,8 @@ async fn passes_a_visitor_on_once_where_two_servers_each_say_the_app_runs_on_the
     let port = https(&here, &authority, |port| on(port).with_hop(hop(&first))).await;
     let at = std::net::SocketAddr::from(([127, 0, 0, 3], port));
     https_at(&there, &authority, |port| on(port).with_hop(hop(&second)), at).await;
-    let answer = tokio::time::timeout(Duration::from_secs(10), async {
-        get(from([127, 0, 0, 2], port).await, &authority, b"").await
-    });
+    let limit = Limit::of(Duration::from_secs(10));
+    let answer = limit.wait_for(async { get(from([127, 0, 0, 2], port).await, &authority, b"").await });
     let answer = answer.await.expect("the connection went round and round");
     assert_eq!(answer.as_deref(), Ok("srv_2 | / | 127.0.0.1"));
 }

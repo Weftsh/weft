@@ -19,6 +19,7 @@ use weft_adapter_crypto::RouterKey;
 use weft_adapter_fakes::TestCa;
 use weft_ports::Http01;
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
 use super::tests::{HOST, app, get, server, shop, visit};
 use crate::crossing::tests::{HERE as OLD, THERE as NEW, key as kept};
@@ -145,7 +146,7 @@ impl Team {
             let answered_here = super::open(&holder, stream, SocketAddr::new(visitor, 50_000)).await;
             assert!(answered_here.is_none(), "the holder ends the TLS itself, and has no certificate");
         });
-        let answer = tokio::time::timeout(Duration::from_secs(10), get(client, &self.authority, b"")).await;
+        let answer = Limit::of(Duration::from_secs(10)).wait_for(get(client, &self.authority, b"")).await;
         let answer = answer.expect("the connection went round and round");
         opened.await.unwrap();
         answer
@@ -153,7 +154,7 @@ impl Team {
 
     async fn challenged(&self, token: &str) -> (StatusCode, String) {
         let path = format!("/.well-known/acme-challenge/{token}");
-        let answer = tokio::time::timeout(Duration::from_secs(10), visit(&self.holder, &path, VISITOR)).await;
+        let answer = Limit::of(Duration::from_secs(10)).wait_for(visit(&self.holder, &path, VISITOR)).await;
         answer.expect("the challenge went round and round")
     }
 }

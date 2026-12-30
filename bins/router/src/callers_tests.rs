@@ -6,9 +6,9 @@ use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-use tokio::time::Instant;
 use weft_adapter_fakes::ManualClock;
 use weft_contracts::{CALLERS_FILE, CALLERS_HELD_FILE, CallerPort, CallerPorts};
+use weft_testkit::time_that_ran::Limit;
 use weft_testkit::{TempDir, free_ports};
 
 use crate::RouterState;
@@ -51,10 +51,10 @@ async fn all_held_unless_taken(dir: &TempDir, mut wanted: CallerPorts) -> Result
         let services = listed.services.iter().map(|listed| listed.port);
         listed.ports.iter().map(|listed| listed.port).chain(services).collect()
     };
-    let (started, mut refused_since) = (Instant::now(), None);
+    let (until, mut anothers) = (Limit::of(DONE_WITHIN), None);
     loop {
         // Judged before the look, so that one is taken after the limit however long this thread was held up.
-        let last = started.elapsed() >= DONE_WITHIN;
+        let last = until.is_over();
         let read = std::fs::read(dir.path().join(CALLERS_HELD_FILE)).ok();
         let said = read.and_then(|bytes| serde_json::from_slice::<CallerPorts>(&bytes).ok());
         if said.as_ref() == Some(&wanted) {
@@ -65,8 +65,8 @@ async fn all_held_unless_taken(dir: &TempDir, mut wanted: CallerPorts) -> Result
             |port: &u16| !has.contains(port) && std::net::TcpListener::bind(("127.0.0.1", *port)).is_err();
         let unsaid: Vec<u16> = every(&wanted).into_iter().filter(refused).collect();
         if unsaid.is_empty() {
-            refused_since = None;
-        } else if refused_since.get_or_insert_with(Instant::now).elapsed() >= ANOTHERS_AFTER {
+            anothers = None;
+        } else if anothers.get_or_insert_with(|| Limit::of(ANOTHERS_AFTER)).is_over() {
             return Err(format!(
                 "something listens on {unsaid:?} of {wanted:?}, and the router said {said:?}"
             ));
@@ -226,7 +226,7 @@ async fn unless_taken(once: impl AsyncFn() -> Result<(), String>) {
 async fn told(port: u16) -> (String, TcpStream) {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
     let mut said = [0; 3];
-    let read = tokio::time::timeout(DONE_WITHIN, stream.read(&mut said)).await.unwrap().unwrap_or(0);
+    let read = Limit::of(DONE_WITHIN).wait_for(stream.read(&mut said)).await.unwrap().unwrap_or(0);
     (String::from_utf8_lossy(&said[..read]).into_owned(), stream)
 }
 

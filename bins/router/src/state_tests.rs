@@ -4,6 +4,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use weft_contracts::{HostRoute, RouteEnvironment, Upstreams};
+use weft_testkit::time_that_ran::Limit;
 
 use super::{Loaded, RouterState};
 
@@ -17,7 +18,7 @@ pub(crate) fn while_another_reads<R: Send>(
     let (sent, found) = mpsc::channel();
     std::thread::scope(|scope| {
         scope.spawn(move || sent.send(look()));
-        let found = found.recv_timeout(Duration::from_secs(5)).ok();
+        let found = Limit::of(Duration::from_secs(5)).recv(&found).ok();
         drop(reading);
         found
     })
@@ -29,6 +30,7 @@ pub(crate) fn once_another_has_read<R: Send>(state: &RouterState, look: impl FnO
     let (sent, found) = mpsc::channel();
     std::thread::scope(|scope| {
         scope.spawn(move || sent.send(look()));
+        // ast-grep-ignore: test-limit-counts-a-halt -- a moment in which it must not come yet.
         let early = found.recv_timeout(Duration::from_millis(200));
         drop(reading);
         early.unwrap_or_else(|_| found.recv().unwrap())
@@ -88,6 +90,7 @@ fn a_request_let_go_as_the_app_wakes_finds_the_replica_another_is_reading() {
                 let matched = state.load.matching(&key);
                 sent.send(state.send_to_replica(&route, &matched).map(|(address, _)| address)).unwrap();
             });
+            // ast-grep-ignore: test-limit-counts-a-halt -- a moment in which it must not come yet.
             let early = answer.recv_timeout(Duration::from_millis(200));
             drop(reading);
             let chosen = early.unwrap_or_else(|_| answer.recv().unwrap());
@@ -119,6 +122,7 @@ fn a_request_finds_the_name_a_change_another_is_reading_adds() {
             let found = state.match_route("shop.weft.test", false).ok().map(|(route, ..)| route.host);
             sent.send(found).unwrap();
         });
+        // ast-grep-ignore: test-limit-counts-a-halt -- a moment in which it must not come yet.
         let early = answer.recv_timeout(Duration::from_millis(200));
         drop(reading);
         let found = early.unwrap_or_else(|_| answer.recv().unwrap());
@@ -152,6 +156,7 @@ fn lets_in_over_the_channel_a_peer_a_change_another_is_reading_adds() {
     let (sent, answer) = mpsc::channel();
     std::thread::scope(|scope| {
         scope.spawn(|| sent.send(crate::crossing::listening(&state).is_some()).unwrap());
+        // ast-grep-ignore: test-limit-counts-a-halt -- a moment in which it must not come yet.
         let early = answer.recv_timeout(Duration::from_millis(200));
         drop(reading);
         let taken = early.unwrap_or_else(|_| answer.recv().unwrap());

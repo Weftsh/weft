@@ -26,7 +26,7 @@ use super::Caller;
 use super::moves_tests::{
     Answer, CROSSED, LONG, MOVING, edit, forwarding, forwarding_to, part, route, soon, still_held, stopped,
 };
-use super::tests::NOW;
+use super::tests::{NOW, held_for};
 use crate::crossing::tests::{API, THERE, calls, key, server};
 use crate::hop::HopKey;
 use crate::names::HOP_MOVED;
@@ -384,7 +384,7 @@ async fn each_server_of_a_move_holds_a_call_as_long_as_a_visitor_and_then_says_t
         for from in [&three.c, &three.b] {
             let began = tokio::time::Instant::now();
             refused(&three.asked(from).await, MOVING, "held on A");
-            assert!(began.elapsed() >= short);
+            assert!(held_for(short, began));
         }
         let (mut three, _) = Three::servers(false, Vec::new(), [[LONG; 2], waits]).await;
         three.accept = accept;
@@ -394,7 +394,7 @@ async fn each_server_of_a_move_holds_a_call_as_long_as_a_visitor_and_then_says_t
         three.says(&three.a, "srv_b", forwarding());
         for call in held {
             refused(&soon(call).await.unwrap(), MOVING, "held on B");
-            assert!(began.elapsed() >= short, "B holds it for its own wait, whatever A did");
+            assert!(held_for(short, began), "B holds it for its own wait, whatever A did");
         }
     }
 }

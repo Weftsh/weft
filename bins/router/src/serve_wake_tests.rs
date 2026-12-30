@@ -242,6 +242,7 @@ async fn freezes_an_app_again_after_a_visitor_left_while_it_was_waking() {
     let state = state(&dir, &agent, &clock);
     state.say_hello().await;
     let ask = || router(Arc::clone(&state)).oneshot(get("feature--shop.weft.test", false));
+    // ast-grep-ignore: test-limit-counts-a-halt -- the moment after which a visitor leaves, no limit.
     let leaves = || tokio::time::timeout(Duration::from_millis(5), ask());
     assert!(leaves().await.is_err(), "it left before the app was up");
     // One that stays is served all the same, and one that leaves beside it takes nothing of its with it.

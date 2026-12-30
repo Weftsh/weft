@@ -17,6 +17,7 @@ use tokio::time::timeout;
 use tower::ServiceExt;
 use weft_contracts::{RouteEnvironment, SERVICE_PORTS_FILE, ServiceCallerPort};
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
 use super::*;
 use crate::RouterState;
@@ -24,7 +25,7 @@ use crate::calls::Caller;
 use crate::comes_to::DONE_WITHIN;
 use crate::crossing::tests::{HERE, THERE, key, router_at, serve_there};
 use crate::hop::HopKey;
-use crate::services::tests::{closed, door, joined, listed, log, says_its_name, write};
+use crate::services::tests::{closed, door, joined, listed, log, nothing_reaches, says_its_name, write};
 use crate::services::{Door, LeadsTo, MOST};
 use crate::state::tests::{once_another_has_read, while_another_reads};
 use crate::waits::Waits;
@@ -126,7 +127,8 @@ async fn passes_on_every_byte_each_way_and_none_of_them_in_the_clear() {
     // Whoever is done first, the other's bytes still come, all of them.
     for app_first in [true, false] {
         let mut app = TcpStream::connect(at).await.unwrap();
-        let (mut db, _) = timeout(DONE_WITHIN, service.accept()).await.expect("it never came").unwrap();
+        let (mut db, _) =
+            Limit::of(DONE_WITHIN).wait_for(service.accept()).await.expect("it never came").unwrap();
         let mut ends = if app_first { (&mut app, &mut db) } else { (&mut db, &mut app) };
         for _ in 0..2 {
             let (from, to) = (&mut ends.0, &mut ends.1);
@@ -135,7 +137,8 @@ async fn passes_on_every_byte_each_way_and_none_of_them_in_the_clear() {
                 from.write_all(&sent).await.unwrap();
                 from.shutdown().await.unwrap();
             };
-            let (_, read) = tokio::join!(sending, timeout(DONE_WITHIN, to.read_to_end(&mut heard)));
+            let limit = Limit::of(DONE_WITHIN);
+            let (_, read) = tokio::join!(sending, limit.wait_for(to.read_to_end(&mut heard)));
             read.unwrap().unwrap();
             assert!(heard == sent, "{} bytes came, changed or not all", heard.len());
             ends = (ends.1, ends.0);
@@ -198,8 +201,7 @@ async fn the_other_end_decides_again_by_its_own_table_and_never_sends_it_on() {
     write(&two.there_dir, SERVICE_PORTS_FILE, &json!({}));
     closed_saying(&two.here, web(), "it does not listen on this server", &log).await;
     for service in [&db, &third] {
-        let reached = timeout(Duration::from_millis(100), service.accept()).await;
-        assert!(reached.is_err(), "none of them went any further");
+        nothing_reaches(service, "none of them went any further").await;
     }
 }
 
@@ -277,6 +279,7 @@ async fn an_unlink_either_end_reads_ends_it_within_five_seconds_and_an_idle_one_
         let ends = [(&two.here_dir, &two.tables.0), (&two.there_dir, &two.tables.1)];
         let (dir, mut table) = (ends[usize::from(ends_there)].0, ends[usize::from(ends_there)].1.clone());
         let mut idle = joined(door(&two.here, web()).await).await;
+        // ast-grep-ignore: test-limit-counts-a-halt -- a time in which it must not be closed.
         let early = timeout(Duration::from_millis(2500), idle.read(&mut [0; 1])).await;
         assert!(early.is_err(), "an idle one is kept: {early:?}");
         *table.pointer_mut(list).unwrap() = json!([]);
@@ -346,8 +349,7 @@ async fn what_an_app_or_a_visitor_has_a_router_send_on_is_never_taken_for_a_rout
         let status = asked_on_the_channel(&two, &[also]).await;
         assert!(status.is_client_error(), "{also:?}: {status}");
     }
-    let reached = timeout(Duration::from_millis(100), db.accept()).await;
-    assert!(reached.is_err(), "nothing of it reached the service");
+    nothing_reaches(&db, "nothing of it reached the service").await;
     assert_eq!(asked_on_the_channel(&two, &[]).await, StatusCode::SWITCHING_PROTOCOLS);
 }
 
@@ -370,8 +372,7 @@ async fn a_visitor_or_an_app_that_asks_as_a_router_does_asks_for_an_unknown_name
         assert_eq!(unknown.0, StatusCode::NOT_FOUND, "{unknown:?}");
         assert_eq!(asked(asking(&web()).unwrap(), caller).await, unknown, "asked by {caller:?}");
     }
-    let reached = timeout(Duration::from_millis(100), db.accept()).await;
-    assert!(reached.is_err(), "nothing of it reached the service");
+    nothing_reaches(&db, "nothing of it reached the service").await;
 }
 
 /// `ListedNeverClosed` and `StrangersClosed` (`specs/tla/TableLooks.tla`), where the service runs.

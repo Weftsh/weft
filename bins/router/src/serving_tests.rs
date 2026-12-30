@@ -1,4 +1,5 @@
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use weft_testkit::time_that_ran::Limit;
 
 use super::*;
 use crate::waits::Waits;
@@ -40,7 +41,9 @@ async fn closes_at_once_a_connection_whose_requests_are_answered_when_the_router
     let started = std::time::Instant::now();
     stopper.stop();
     serving.await.unwrap();
-    assert!(started.elapsed() < FIRST_REQUEST_WITHIN, "{:?}", started.elapsed());
+    // ast-grep-ignore: test-limit-counts-a-halt -- held against the router's own limit, which runs on the real clock.
+    let at_once = started.elapsed() < FIRST_REQUEST_WITHIN;
+    assert!(at_once, "{:?}", started.elapsed());
 }
 
 #[tokio::test]
@@ -50,8 +53,12 @@ async fn closes_a_connection_that_never_asks_once_its_moment_has_passed() {
     let started = std::time::Instant::now();
     stopper.stop();
     connection(server, hyper::service::service_fn(answering), stop, HEAD).await;
-    assert!(started.elapsed() >= FIRST_REQUEST_WITHIN, "{:?}", started.elapsed());
-    assert!(started.elapsed() < DRAIN, "{:?}", started.elapsed());
+    // ast-grep-ignore: test-limit-counts-a-halt -- held against the router's own limit, which runs on the real clock.
+    let given = started.elapsed() >= FIRST_REQUEST_WITHIN;
+    assert!(given, "{:?}", started.elapsed());
+    // ast-grep-ignore: test-limit-counts-a-halt -- held against the router's own limit, which runs on the real clock.
+    let in_time = started.elapsed() < DRAIN;
+    assert!(in_time, "{:?}", started.elapsed());
     let mut rest = Vec::new();
     assert_eq!(visitor.read_to_end(&mut rest).await.unwrap(), 0, "closed with nothing said");
 }
@@ -101,8 +108,10 @@ async fn closes_a_connection_whose_request_head_never_ends() {
         () = drip(&mut visitor, &head, Duration::from_millis(50)) => {}
         () = tokio::time::sleep(Duration::from_secs(5)) => {}
     }
-    tokio::time::timeout(Duration::from_secs(5), serving).await.expect("the connection closed").unwrap();
-    assert!(started.elapsed() >= within, "{:?}", started.elapsed());
+    Limit::of(Duration::from_secs(5)).wait_for(serving).await.expect("the connection closed").unwrap();
+    // ast-grep-ignore: test-limit-counts-a-halt -- held against the router's own limit, which runs on the real clock.
+    let given = started.elapsed() >= within;
+    assert!(given, "{:?}", started.elapsed());
     let mut answer = Vec::new();
     let _read = visitor.read_to_end(&mut answer).await;
     assert!(!answer.starts_with(b"HTTP/1.1 200"), "{:?}", String::from_utf8_lossy(&answer));
@@ -129,7 +138,7 @@ async fn closes_a_connection_idle_between_requests_once_as_long_has_passed() {
     let read = visitor.read(&mut answer).await.unwrap();
     assert!(answer[..read].starts_with(b"HTTP/1.1 200"));
     // Kept alive, and then nothing more is asked.
-    tokio::time::timeout(Duration::from_secs(5), serving).await.expect("the connection closed").unwrap();
+    Limit::of(Duration::from_secs(5)).wait_for(serving).await.expect("the connection closed").unwrap();
     let idle = answered.get().unwrap().elapsed();
     assert!(idle >= within, "{idle:?}");
 }
