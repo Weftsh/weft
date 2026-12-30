@@ -275,15 +275,19 @@ fn terminate(child: &mut Child) -> std::io::Result<()> {
 
 /// What an earlier runtime in `dir` recorded and left running, if each group is still its own; a record with
 /// no fingerprint (an older runtime's) is stopped, as are records whose group is gone or is a stranger's. The output
-/// of whatever is not taken over is removed: nothing reads it any more.
+/// of whatever is not taken over is removed: nothing reads it any more. Every record is read before any is acted on, and
+/// one that is there and cannot be read is an error (decision 2406): its process may run, and nobody else knows of it.
 fn take_over(dir: &Path) -> std::io::Result<BTreeMap<String, TakenOver>> {
-    let mut taken = BTreeMap::new();
+    let mut records = Vec::new();
     for entry in std::fs::read_dir(dir)? {
         let path = entry?.path();
-        let Some(id) = path.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".pid")) else {
-            continue;
-        };
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        if path.extension().is_some_and(|extension| extension == "pid") {
+            records.push((read_record(&path)?, path));
+        }
+    }
+    let mut taken = BTreeMap::new();
+    for (text, path) in records {
+        let Some(id) = path.file_stem().and_then(|stem| stem.to_str()) else { continue };
         let mut lines = text.lines();
         let group = lines.next().and_then(|line| line.trim().parse::<u32>().ok());
         let fingerprint = lines.next().map(str::trim).filter(|f| !f.is_empty());
@@ -305,6 +309,22 @@ fn take_over(dir: &Path) -> std::io::Result<BTreeMap<String, TakenOver>> {
         }
     }
     Ok(taken)
+}
+
+/// What the record at `path` says: nothing where it is no text, or a link to nothing.
+fn read_record(path: &Path) -> std::io::Result<String> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(String::from_utf8(bytes).unwrap_or_default()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(error) => {
+            let said = format!(
+                "cannot read {}, the record of a process that may still run: {error}. Mend the file, or stop its \
+                 process and remove it",
+                path.display()
+            );
+            Err(std::io::Error::new(error.kind(), said))
+        }
+    }
 }
 
 /// `TERM` to a group this runtime did not start, then `KILL` after the grace period.

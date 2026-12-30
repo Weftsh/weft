@@ -24,7 +24,7 @@ fn service(id: &str, port: u16) -> RoutedService {
 
 /// An agent whose router says only what a test writes for it with `router_holds`.
 fn callers(data: &TempDir) -> Callers {
-    let mut callers = Callers::load(data.path());
+    let mut callers = Callers::load(data.path()).unwrap();
     callers.with_router(Duration::from_millis(100), || {});
     callers
 }

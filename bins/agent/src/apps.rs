@@ -49,6 +49,8 @@ mod freezing;
 #[path = "last_words.rs"]
 mod last_words;
 pub(crate) use last_words::keep_end;
+#[path = "left.rs"]
+pub(crate) mod left;
 #[path = "limits.rs"]
 mod limits;
 #[path = "minutes.rs"]
@@ -88,6 +90,7 @@ use replicas::{Published, ReplicaState, Retiring};
 use restarts::Crashes;
 
 use app_set::AppSet;
+use left::Left;
 use limits::Held;
 use snapshots::Snapshots;
 
@@ -167,21 +170,32 @@ pub(crate) struct Apps {
 pub(crate) type Notes = Arc<Mutex<Vec<AgentLogLine>>>;
 
 impl Apps {
+    /// The apps in `data_dir`, whose files a test knows can be read.
+    #[cfg(test)]
     pub(crate) fn new(
         data_dir: PathBuf,
         runtime: Box<dyn Runtime + Send + Sync>,
         start_timeout: Duration,
         clock: Box<dyn Clock + Send + Sync>,
     ) -> Self {
-        // What the agent before this one ran and sent: its processes are taken over as they are.
-        let remembered = remembered::load(&data_dir);
+        Self::taking_over(Left::read(data_dir).unwrap(), runtime, start_timeout, clock)
+    }
+
+    /// The apps the agent before this one `left`: its processes are taken over as they are.
+    pub(crate) fn taking_over(
+        left: Left,
+        runtime: Box<dyn Runtime + Send + Sync>,
+        start_timeout: Duration,
+        clock: Box<dyn Clock + Send + Sync>,
+    ) -> Self {
+        let Left { data_dir, remembered, frozen, filled, callers, services } = left;
         // And the table it wrote last: a wake may come before this one's first look at it.
         let table = crate::last_routes(&data_dir).unwrap_or_default();
         Self {
-            frozen: AppSet::load(&data_dir, "frozen.json"),
-            filled: AppSet::load(&data_dir, "filled-disk.json"),
-            callers: caller_ports::Callers::load(&data_dir),
-            services: Ports::load(&data_dir),
+            frozen,
+            filled,
+            callers,
+            services,
             snapshots: Snapshots::new(&data_dir),
             turns: turns::Turns::default(),
             keeping: Mutex::default(),
