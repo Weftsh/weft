@@ -5,7 +5,8 @@
 Backups and restores of one marketplace service (decision 0214; `crates/domain/src/marketplace/work.rs`, both stores):
 people beginning them at any point, each with a number of its own and an end, the service's server reading what it is
 asked to run, running it and saying how it ended, the word arriving late or never, its agent dying at any point while the
-command goes on, the next agent stopping that (`bins/agent/src/services/work.rs`), work past its end being over, and work
+command goes on, the next agent stopping that (`bins/agent/src/services/work.rs`), a restore's dump fetched before its
+command begins, and what a restore that did not end well left being removed (`bins/agent/src/services/restoring.rs`), work past its end being over, and work
 that the control plane cannot hand out, or not again, which it ends by itself while the server may run it
 (`crates/application/src/marketplace_backups.rs`, `work_to_run`). A service's schedule, which names every minute: two control planes that look for what is
 due and take its turn at once or minutes later, a person asking meanwhile, minutes in which nobody looks, and the schedule
@@ -14,13 +15,14 @@ changed at any point (`MarketplaceService::take_turn`, both stores). The steps a
 
 ## What was checked
 
-**Yes**, every CI run that touches a spec: every state of `ServiceOpsMC` (210,521 of them: three backups or restores in
-any order, in one minute) and of `ServiceOpsScheduleMC` (61,350: two of them, over two minutes), with every one of them
-ending and what is due having its turn. Nine naive versions must break: beginning one wherever the service stands, a
+**Yes**, every CI run that touches a spec: every state of `ServiceOpsMC` (225,657 of them: three backups or restores in
+any order, in one minute) and of `ServiceOpsScheduleMC` (64,716: two of them, over two minutes), with every one of them
+ending and what is due having its turn. Eleven naive versions must break: beginning one wherever the service stands, a
 server's word that does not say which work it is of, work with no end but that word, a server that goes on past the end it
 was told, a look that keeps no mark of the last minute, an agent that keeps in memory alone what it began, one that does not
-stop what the one before it left, one that says a backup is done as its command ends, and one that begins what it is told
-beside what it is asked for no more
+stop what the one before it left, one that says a backup is done as its command ends, one that begins what it is told
+beside what it is asked for no more, a restore that begins its command although its end came while it fetched the dump, and
+one whose leavings nobody removes
 
 ## What `ServiceOps` claims
 
@@ -37,6 +39,7 @@ beside what it is asked for no more
 - `CountsFromTheChange`: a schedule that was changed begins nothing for a minute up to the change.
 - `BeginsWhatIsDue`, `DueHasItsTurn`: what is due has its turn at some point, and is passed over only where the service does
   not run or has a backup or a restore in hand.
+- `HalfGoes`: what a restore that did not end well left beside the database is gone at some point.
 - `StepsInTable`: the control plane takes no step but `Transitions`', which equals `crates/domain/src/marketplace/status.rs`'s.
 - `WorkEnds`: every backup and restore is over at some point, whatever becomes of its server.
 
@@ -56,6 +59,11 @@ restarted is said to have failed (`Admit`), also where its dump is in the bucket
 SHA-256, so the work ends as failed with why. The server may have been told of it before that and run it by now.
 `ServiceOpsMC.must-fail-beside.cfg` is an agent that then begins the next beside it: it stops the first before
 (`a_command_whose_work_is_no_longer_asked_for_is_stopped_before_the_next_begins`), and its word on that one comes too late.
+In `ServiceOpsMC.must-fail-late.cfg` a restore's end comes while its dump is on its way, which nothing stops, and then its
+command runs beside the next work's: `Command` in `work.rs` is where the two agree that it never begins
+(`a_restore_whose_end_came_while_its_dump_was_on_its_way_never_begins`). In `ServiceOpsMC.must-fail-untidied.cfg` what it left
+stays (`bins/agent/src/services/restoring_tests.rs`). That the new data takes the old one's place in one step is the
+template's own promise (`RestoreBy::Run`), which its tests hold on a real Postgres.
 `ServiceOpsScheduleMC.must-fail-unmarked.cfg` goes by the clock alone: a backup over within its minute is begun again by the other
 control plane. Not modelled: a schedule that names some minutes and not others, which asks for less; what the server
 reads of its bucket, whose dumps it checks against the digest the record holds, and deleting the service, which ends all

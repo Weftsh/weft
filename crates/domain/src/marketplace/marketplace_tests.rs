@@ -224,6 +224,10 @@ fn postgres_is_dumped_whole_and_restored_as_its_owner_beside_what_is_there() {
     let whole = script.find(read).expect(read);
     let swapped = script.find("RENAME TO neondb;").unwrap();
     assert!(script.contains("\nset -e\n") && whole < swapped, "the old one stays until the new one is whole");
+    let none = format!(
+        "if [ ! -e \"$dump\" ]; then\n    tidy\n    echo \"There is no dump to restore.\" >&2\n    exit {NOTHING_TO_RESTORE}\nfi\n"
+    );
+    assert!(script.find(&none).expect(&none) < script.find("pg_restore --list").unwrap(), "{script}");
     let no_template = script.find("IS_TEMPLATE false").unwrap();
     assert!(no_template < script.find("DROP DATABASE").unwrap(), "a template cannot be dropped");
 }
