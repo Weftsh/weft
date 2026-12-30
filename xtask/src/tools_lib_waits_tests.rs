@@ -81,7 +81,7 @@ fn refuses_a_flock_that_gives_up_in_under_a_minute() {
 }
 
 /// What stands for the count of the loop.
-const TIMES: [&str; 13] = [
+const TIMES: [&str; 11] = [
     "$(seq 100)",
     "$(seq 1 100)",
     "$( seq 0 2 198 )",
@@ -92,8 +92,6 @@ const TIMES: [&str; 13] = [
     "{1..600}",
     "$(command seq 100)",
     "$(/usr/bin/seq 100 2>/dev/null)",
-    "{1..200..2}",
-    "{1..1200..2}",
     "1 2 3 4 5",
 ];
 
@@ -120,7 +118,7 @@ const BODIES: [&str; 51] = [
     r#"[ -e "$tmp/port" ] && break; /bin/sleep 0.1"#,
     r#"[ -e "$tmp/port" ] 2>/dev/null && break; sleep 0.1"#,
     r#"[ -e "$tmp/port" ] >/dev/null 2>&1 && break; sleep 0.1"#,
-    r#"([ -e "$tmp/port" ]) && break; sleep 6"#,
+    r#"([ -e "$tmp/port" ]) && break; sleep 0.1"#,
     r#"[ -e "$tmp/port" ] && break; sleep 0.1 >/dev/null"#,
     r#"[ -e "$tmp/port" ] && break; sleep 0.1>/dev/null 2>&1"#,
     r#"[ -e "$tmp/port" ] && break; sleep "0.1" &>/dev/null"#,
@@ -162,25 +160,30 @@ const BODIES: [&str; 51] = [
 fn refuses_what_bash_waits_less_than_a_minute_with() {
     let tmp = TempFolder::new("waits-for-something");
     // Every count with one body, and every body with a count on either side of the minute.
-    let counts = TIMES.iter().map(|times| (*times, BODIES[0]));
+    let counts = TIMES.iter().map(|times| (*times, BODIES[0].to_owned()));
     let bodies = BODIES.iter().flat_map(|body| {
+        // A minute in few rounds: a Mac's bash took 19 s for 600 of each.
         let [short, long] =
-            if body.contains("sleep 6") { ["$(seq 2)", "$(seq 10)"] } else { ["$(seq 100)", "$(seq 600)"] };
-        [(short, *body), (long, *body)]
+            if body.contains("sleep 6") { ["$(seq 2)", "$(seq 10)"] } else { ["$(seq 100)", "$(seq 40)"] };
+        [(short, (*body).to_owned()), (long, body.replace("0.1", "1.5").replace(" .1s", " 1.5s"))]
     });
     let loops: Vec<String> = counts
         .chain(bodies)
         .map(|(times, body)| format!("for _ in {times}; do {body}; done").replace("\n; done", "\ndone"))
         .collect();
-    let mut script = "sleep() { case $1 in 6) slept=$((slept + 60)) ;; *) slept=$((slept + 1)) ;; esac; }\n/bin/sleep() { sleep \"$1\"; }\ncommand() { \"$@\"; }\n\
+    let mut script = "sleep() { case $1 in 6) slept=$((slept + 60)) ;; 1.5*) slept=$((slept + 15)) ;; *) slept=$((slept + 1)) ;; esac; }\n/bin/sleep() { sleep \"$1\"; }\ncommand() { \"$@\"; }\n\
                       up() { [ -e \"$tmp/port\" ]; }\nround() { slept=0\n"
         .to_owned();
     script.push_str("trap 'echo \"$slept\" >&3' EXIT; }\n");
-    for wait in &loops {
-        // In a function and in another loop, for `return` and `continue 2`.
-        let wait = format!("wait_for() {{ for one in 1; do\n{wait}\ndone; }}; wait_for");
-        script.push_str(&format!("rm -f \"$tmp/port\"\n(round\npid=\n{wait}\n)\n"));
-        script.push_str(&format!("echo 1 >\"$tmp/port\"\n(round\npid=$$\n{wait}\n)\n"));
+    // All without the file, then all with it: a program that takes it away each time costs more than the loops.
+    for happens in ["pid=", "echo 1 >\"$tmp/port\"\npid=$$"] {
+        script.push_str(&format!("{happens}\n"));
+        for wait in &loops {
+            // In a function and in another loop, for `return` and `continue 2`.
+            script.push_str(&format!(
+                "(round\nwait_for() {{ for one in 1; do\n{wait}\ndone; }}; wait_for\n)\n"
+            ));
+        }
     }
     let output = program("bash")
         .args(["-c", &format!("exec 3>&1 >/dev/null\n{script}")])
@@ -193,16 +196,17 @@ fn refuses_what_bash_waits_less_than_a_minute_with() {
     assert_eq!(tenths.len(), 2 * loops.len());
 
     let (mut waits, mut wrong) = (0, Vec::new());
-    for (wait, slept) in loops.iter().zip(tenths.chunks(2)) {
-        let for_something = slept[0] != slept[1];
+    let (without, with) = tenths.split_at(loops.len());
+    for (wait, slept) in loops.iter().zip(without.iter().zip(with)) {
+        let for_something = slept.0 != slept.1;
         waits += u32::from(for_something);
         let found = refused("tools/a_test.sh", wait);
-        if found.is_empty() == (for_something && slept[0].max(slept[1]) < 600) {
+        if found.is_empty() == (for_something && *slept.0.max(slept.1) < 600) {
             wrong.push(format!("{slept:?} {wait}: {found:?}"));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-    assert_eq!(waits, 13 + 40 * 2);
+    assert_eq!(waits, 11 + 40 * 2);
 }
 
 #[test]
@@ -214,6 +218,8 @@ fn says_that_it_cannot_read_how_long_a_wait_for_a_file_is() {
         ("in $(seq 900 | head)", "0.1"),
         ("in 0 $(seq 900)", "0.1"),
         ("in {a..z}", "0.1"),
+        // A Mac's bash 3.2 knows no step there, and goes round once.
+        ("in {1..1200..2}", "0.1"),
         ("((i = 0; i < 100; i++))", "0.1"),
     ] {
         let i = if times.starts_with("in ") { "i " } else { "" };

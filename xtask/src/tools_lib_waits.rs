@@ -4,7 +4,7 @@
 //!
 //! It reads a `for` that counts (`$(seq ...)`, `{1..100}`, `1 2 3`) and sleeps, and that a `break`, `return`, `exit` or
 //! `continue 2` leaves early, or that no longer sleeps once a test of a file says so; and `flock -w`. A length that is not
-//! written in numbers is refused too, and so is each `for ((...))` that waits.
+//! written in numbers is refused too, and so is each `for ((...))` or `{1..100..2}` that waits.
 //!
 //! It does not see a `while`, a way out or a `sleep` in a function that the loop calls, a `sleep` in a loop inside the one
 //! that counts, one that a command which is no test of a file lets run (`kill -0 "$pid" && sleep 1`), nor `timeout`. What a
@@ -113,7 +113,7 @@ fn times(over: &str) -> Times {
         [braces] if braces.starts_with('{') && braces.contains("..") => {
             numbers(braces.trim_matches(['{', '}']).split("..")).and_then(|ends| match *ends.as_slice() {
                 [first, last] => Some((last - first).abs() + 1.0),
-                [first, last, step] => Some(((last - first) / step).abs().floor() + 1.0),
+                // With a step a Mac's bash 3.2 goes round once.
                 _ => None,
             })
         }
