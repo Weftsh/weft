@@ -4,6 +4,8 @@
 //! the builds Weft can make again, oldest first, and then stops the app whose folder grew most in what is short since
 //! the look before. The app stays stopped, with its files, until a deploy (`Apps::stop_for_disk`,
 //! `specs/tla/DiskFloor.tla`), and nothing new (a build, a one-off command, a command cron) starts meanwhile.
+//! Where no app grew it stops the service that grew most (decision 2078, `services::filling`), once a backup in hand is
+//! gone with its dump.
 //!
 //! A stop is written down before the app's processes stop, so the next agent does not start it again; on a disk an app
 //! has filled, that needs room. The agent keeps a reserve for it, a file whose space is taken, let go of just before it
@@ -25,10 +27,13 @@ use crate::builds_here::remove_build;
 /// How long a build no routing table here names is kept at least: one just made is reported before any table names it.
 const KEPT_AT_LEAST: Duration = Duration::from_secs(60 * 60);
 /// The most entries one measure of an app's folder looks at.
-const MOST_ENTRIES: usize = 200_000;
+pub(crate) const MOST_ENTRIES: usize = 200_000;
 /// How often what the apps wrote is measured while the disk is under twice its floor and above it: under the floor,
 /// at every look.
 const NEAR_EVERY: Duration = Duration::from_secs(10);
+/// How many looks under the floor wait for a service's dump to go before an app or a service is stopped beside it: what
+/// is to stop that work may not answer.
+const WAITS_FOR_DUMPS: u32 = 10;
 /// The reserve in the data folder, and its size: room for the files a stop writes (its record, the router's
 /// upstreams, a line of the project's log).
 const RESERVE: &str = "disk-reserve";
@@ -46,11 +51,14 @@ pub(crate) struct FloorWatch {
     before: Mutex<Measured>,
 }
 
-/// What each running app had written, and when that was measured.
+/// What each running app and service had written, and when that was measured.
 #[derive(Debug, Default)]
 struct Measured {
     at: Option<Instant>,
     written: BTreeMap<String, Written>,
+    services: BTreeMap<String, Written>,
+    /// How many looks under the floor have waited for a dump to go.
+    waited: u32,
 }
 
 /// Where the disk stands against the floor.
@@ -90,13 +98,22 @@ impl FloorWatch {
             ..free
         };
         let reserve_fits = self.floor.short(&with_reserve).is_none();
-        // Under twice the floor is half of what is free under it.
-        let half = FreeDisk { bytes_free: free.bytes_free / 2, files_free: free.files_free / 2, ..free };
-        if self.floor.short(&half).is_some() {
-            Standing::Near { reserve_fits }
-        } else {
+        if self.is_above_twice(&free) {
             Standing::Clear { reserve_fits }
+        } else {
+            Standing::Near { reserve_fits }
         }
+    }
+
+    /// Under twice the floor is half of what is free under it.
+    fn is_above_twice(&self, free: &FreeDisk) -> bool {
+        let half = FreeDisk { bytes_free: free.bytes_free / 2, files_free: free.files_free / 2, ..*free };
+        self.floor.short(&half).is_none()
+    }
+
+    /// Whether a service the floor stopped may start again. Not where the disk cannot be read.
+    pub(crate) fn has_room_again(&self) -> bool {
+        (self.gauge)(&self.data_dir).is_some_and(|free| self.is_above_twice(&free))
     }
 
     /// What is short now, and the refusal that says so; none above the floor, or where the disk cannot be read.
@@ -138,7 +155,7 @@ impl Agent {
     /// One look at the disk, as the agent takes every second (decision 0185): above twice the floor, nothing but the
     /// reserve, where it leaves the disk above the floor; under it, what the apps wrote; under the floor, the builds Weft can make again go first, and if that is
     /// not enough, the running app whose folder grew most in what is short since it was last measured is stopped, with
-    /// its files kept.
+    /// its files kept; or the service, where no app grew.
     pub fn look_at_disk(&self) {
         let watch = &self.floor;
         let data = &self.config.data_dir;
@@ -172,21 +189,31 @@ impl Agent {
             let Some(still) = watch.short() else { return };
             (what, refusal) = still;
         }
+        // The service's own thread stops that work, and then the dump goes: what is left is judged by the last measure.
+        if before.waited < WAITS_FOR_DUMPS && self.has_dumps() {
+            before.waited += 1;
+            return;
+        }
         // Not told what runs, it judges nobody, and the next look judges by what the last measure found.
         let Some(now) = self.measured() else { return };
+        self.stop_who_grew(&before, &now, what, &refusal);
+        *before = Measured { waited: before.waited, ..now };
+    }
+
+    /// Stops the app that grew most in what is short, or where none grew the service that did, its files kept.
+    fn stop_who_grew(&self, before: &Measured, now: &Measured, what: Short, refusal: &str) {
+        // Its record has room even on a disk it filled.
+        let let_go = || drop(std::fs::remove_file(self.config.data_dir.join(RESERVE)));
         if let Some(app) = grew_most(&before.written, &now.written, what) {
-            // Its record has room even on a disk the app filled.
-            let _ = std::fs::remove_file(data.join(RESERVE));
+            let_go();
             let (project, revision) = app.split_once('/').unwrap_or_default();
-            match self.apps.stop_for_disk(app, &refusal) {
-                Ok(()) => {
-                    tracing::warn!(
-                        project,
-                        revision,
-                        error = %refusal,
-                        "stopped an app, which was writing files or output"
-                    );
-                }
+            match self.apps.stop_for_disk(app, refusal) {
+                Ok(()) => tracing::warn!(
+                    project,
+                    revision,
+                    error = %refusal,
+                    "stopped an app, which was writing files or output"
+                ),
                 Err(reason) => tracing::error!(
                     project,
                     revision,
@@ -195,12 +222,14 @@ impl Agent {
                     "could not stop an app, which was writing files or output"
                 ),
             }
+        } else if let Some(service) = grew_most(&before.services, &now.services, what) {
+            let_go();
+            self.stop_service_for_disk(service, refusal);
         }
-        *before = now;
     }
 
-    /// What each app running here has written in its folder, and what its output takes of the disk, measured now; `None`
-    /// when the runtime cannot tell what runs.
+    /// What each app running here has written in its folder, what its output takes of the disk, and the same of each
+    /// service, measured now; `None` when the runtime cannot tell what runs.
     fn measured(&self) -> Option<Measured> {
         let builds = self.config.data_dir.join("builds");
         let written = self
@@ -214,7 +243,8 @@ impl Agent {
                 Some((key, written))
             })
             .collect();
-        Some(Measured { at: Some(Instant::now()), written })
+        let services = self.services_written()?;
+        Some(Measured { at: Some(Instant::now()), written, services, waited: 0 })
     }
 
     /// Removes builds of revisions the last routing table does not name, made more than an hour ago, run by no

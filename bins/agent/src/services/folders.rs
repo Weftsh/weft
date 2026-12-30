@@ -50,6 +50,11 @@ impl ServiceFolder {
         self.0.join("dumps")
     }
 
+    /// Where a dump is on its way to the bucket or from it, beside the folder the container finds it in and out of its reach.
+    pub(crate) fn sending(&self) -> PathBuf {
+        self.0.join("sending")
+    }
+
     /// Makes the folders for its data and its dumps, for the agent's user alone, where they are not there yet. What is
     /// there is left as it is.
     pub(crate) fn make(&self) -> Result<(), String> {

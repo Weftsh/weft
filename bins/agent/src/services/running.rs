@@ -91,6 +91,8 @@ pub(super) struct Running {
     pub(super) trouble: Option<String>,
     /// Why the router could not be told yet that it ended: until then it is not started.
     pub(super) unsettled: Option<String>,
+    /// Why the disk floor stopped it, while it may not start yet.
+    pub(super) filled: Option<String>,
     pub(super) said: Option<Stands>,
     /// What it had printed when it was first said to have stopped while it runs.
     pub(super) quoted: Option<String>,
@@ -117,6 +119,7 @@ impl Running {
             runs: None,
             trouble: None,
             unsettled: None,
+            filled: None,
             said: None,
             quoted: None,
             works: Works::default(),
@@ -149,6 +152,10 @@ impl Running {
             if is.is_some() || !matches!(self.said, Some(Stands::Failed { .. })) {
                 self.tell(service, ServiceNews::Nothing, clock());
             }
+            return true;
+        }
+        if self.stays_stopped(is.is_some()) {
+            self.tell(service, ServiceNews::Stopped, clock());
             return true;
         }
         if is.is_some() {
@@ -192,6 +199,12 @@ impl Running {
             // What it was told may have changed meanwhile: the next step starts it.
             let news = had.as_ref().map_or_else(|why| ServiceNews::NotFetched(why), |_| ServiceNews::Fetched);
             self.tell(service, news, clock());
+            return;
+        }
+        let services = Arc::clone(&self.services);
+        let _turn = services.turns.of(&self.id);
+        if self.folder.filled().is_some() {
+            // The floor stopped it since this look began: the next one says so.
             return;
         }
         match self.started(service, exited, clock()) {

@@ -68,6 +68,16 @@ struct UnderWay {
     stopped: Option<String>,
 }
 
+impl UnderWay {
+    fn is_restore(&self) -> bool {
+        is_restore(&self.service)
+    }
+}
+
+fn is_restore(told: &AgentService) -> bool {
+    told.work.as_ref().is_some_and(|work| matches!(work.task, ServiceTask::Restore { .. }))
+}
+
 /// How far a work's command is. Whoever stops the work and the thread that does it agree on it here: a command that was
 /// yet to begin then never does.
 #[derive(Debug, Default)]
@@ -213,8 +223,16 @@ impl Running {
                 Some(END_CAME.to_owned())
             } else if !work.command.is_over() {
                 self.floor.refusal().or_else(|| backing_up::too_large(&work.dump))
-            } else {
+            } else if work.is_restore() {
                 None
+            } else {
+                // Its dump is on its way, and takes room until it is there.
+                match work.end.try_recv() {
+                    Err(TryRecvError::Empty) => self.floor.refusal(),
+                    ended => {
+                        return Some(ended.unwrap_or_else(|_| WorkEnd::Failed { why: CUT_OFF.to_owned() }));
+                    }
+                }
             };
         }
         if let Some(why) = &work.stopped {
@@ -339,8 +357,7 @@ impl Running {
             WorkEnd::Failed { why } => WorkEnd::Failed { why: clean(told, why) },
             done => done,
         };
-        let is_restore =
-            told.work.as_ref().is_some_and(|work| matches!(work.task, ServiceTask::Restore { .. }));
+        let is_restore = is_restore(told);
         match &end {
             WorkEnd::Failed { why } => log_failed(&self.id, &id, &fit(told, why.clone()), is_restore),
             _ if is_restore => tracing::info!(service = self.id, work = id, "a service was restored"),

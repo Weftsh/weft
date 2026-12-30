@@ -1,6 +1,7 @@
 //! The floor of free disk each server keeps (decision 0185): 10% of the space and 5% of the inodes of the filesystem its
 //! agent's data folder is on, by default, as Kubernetes' kubelet keeps one for a node. Under it, the agent frees the
-//! builds it no longer routes, then stops the app whose folder grew most in what is short, if any grew; and nothing new
+//! builds it no longer routes, then stops the app whose folder grew most in what is short, or where none grew the service
+//! that did (decision 2078); and nothing new
 //! (a build, a one-off command, a command cron) starts.
 
 use std::collections::BTreeMap;
@@ -195,7 +196,7 @@ pub enum Short {
 }
 
 /// What an app has written to its own folder since its build was kept there: every file changed since, its size and
-/// how many, no folder left out.
+/// how many, no folder left out. Of a service, all its data and dumps (decision 2078).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Written {
     pub bytes: u64,
@@ -207,6 +208,13 @@ impl Written {
     pub fn count(&mut self, bytes: u64) {
         self.files = self.files.saturating_add(1);
         self.bytes = self.bytes.saturating_add(bytes);
+    }
+
+    /// The two together.
+    #[must_use]
+    pub const fn and(self, other: Self) -> Self {
+        let (bytes, files) = (self.bytes.saturating_add(other.bytes), self.files.saturating_add(other.files));
+        Self { bytes, files }
     }
 
     fn of(self, short: Short) -> u64 {

@@ -124,12 +124,12 @@ impl Known {
         !self.seen().failed
     }
 
-    /// Whether the loop beside all else is to read now, on an agent that polls every `poll`.
-    fn due(&self, poll: Duration) -> bool {
+    /// Whether the loop beside all else is to read, it being `now`, on an agent that polls every `poll`.
+    fn due(&self, poll: Duration, now: Instant) -> bool {
         let seen = self.seen();
         let every = if seen.failed { poll.max(FOLLOWED_EVERY) } else { FOLLOWED_EVERY };
         let every = if seen.failed || seen.working { every + OTHERS_FIRST } else { every };
-        !seen.held() && seen.at.is_some_and(|at| at.elapsed() >= every)
+        !seen.held() && seen.at.is_some_and(|at| now.saturating_duration_since(at) >= every)
     }
 }
 
@@ -203,12 +203,12 @@ impl Agent {
     /// The same for the loop beside all else, where no claim is held with the table and nobody read it for two
     /// seconds. One that fails is said once until one works again, and left to the next.
     pub(crate) fn read_if_due(&self) {
-        if !self.table.due(self.config.poll) {
+        if !self.table.due(self.config.poll, Instant::now()) {
             return;
         }
         let _taking = self.table.take();
         // Read by another while this waited for its turn.
-        if !self.table.due(self.config.poll) {
+        if !self.table.due(self.config.poll, Instant::now()) {
             return;
         }
         let failing = self.table.seen().failed;

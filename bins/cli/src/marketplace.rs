@@ -141,13 +141,14 @@ pub(crate) fn text(done: &MarketplaceDone) -> String {
             .collect::<Vec<_>>()
             .join("\n"),
         MarketplaceDone::Shown(view) => format!(
-            "{} ({}) is {}{}. Projects: {}. BYO-S3 backup: {}.",
+            "{} ({}) is {}{}. Projects: {}. BYO-S3 backup: {}.{}",
             view.name,
             view.template,
             view.status,
             on(view),
             projects_of(view),
-            if view.has_backup_config { "configured" } else { "not configured" }
+            if view.has_backup_config { "configured" } else { "not configured" },
+            view.detail.as_deref().map(|why| format!("\n{why}")).unwrap_or_default()
         ),
         MarketplaceDone::Linked(did) => rewired(did, ["Linked", "Would link"], "set in"),
         MarketplaceDone::Unlinked(did) => rewired(did, ["Unlinked", "Would unlink"], "taken out of"),
@@ -238,6 +239,30 @@ fn projects_of(view: &MarketplaceServiceView) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_service_that_is_stopped_says_why_on_a_line_of_its_own() {
+        let shown = |status: &str, detail: Option<&str>| {
+            text(&MarketplaceDone::Shown(MarketplaceServiceView {
+                id: "svc_1".to_owned(),
+                name: "shop-db".to_owned(),
+                template: "neon".to_owned(),
+                status: status.to_owned(),
+                server: Some("srv_1".to_owned()),
+                server_silent_since: None,
+                port: Some(5432),
+                projects: vec!["shop".to_owned()],
+                has_backup_config: false,
+                detail: detail.map(str::to_owned),
+            }))
+        };
+        let stands = |status| {
+            format!("shop-db (neon) is {status} on srv_1. Projects: shop. BYO-S3 backup: not configured.")
+        };
+        assert_eq!(shown("running", None), stands("running"));
+        let why = "it was filling its server's disk, and was stopped";
+        assert_eq!(shown("stopped", Some(why)), format!("{}\n{why}", stands("stopped")));
+    }
 
     #[test]
     fn a_delete_without_a_backup_prints_what_is_lost() {

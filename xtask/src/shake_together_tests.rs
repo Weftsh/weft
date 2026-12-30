@@ -8,7 +8,7 @@ const NO_TIME: Duration = Duration::ZERO;
 const LONG: Duration = Duration::from_secs(120);
 
 /// The test program rustc makes of `text`, whose tests are `tests`.
-fn program(dir: &Path, name: &str, text: &str, tests: &[&str]) -> Program {
+pub(in crate::shake) fn program(dir: &Path, name: &str, text: &str, tests: &[&str]) -> Program {
     let (file, path) = (dir.join(format!("{name}.rs")), dir.join(name));
     std::fs::write(&file, text).unwrap();
     let mut rustc = Command::new("rustc");
@@ -31,7 +31,7 @@ fn told(programs: &[Program], env: &[(&'static str, String)], limit: Duration) -
     within(whole(), programs, env, limit, LONG).unwrap().unwrap()
 }
 
-fn has_all(said: &str, parts: &[&str]) {
+pub(in crate::shake) fn has_all(said: &str, parts: &[&str]) {
     for part in parts {
         assert!(said.contains(part), "{part} is not in: {said}");
     }

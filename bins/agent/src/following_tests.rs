@@ -257,43 +257,43 @@ fn an_idle_server_reads_nothing_while_its_claims_are_held() {
 fn two_seconds_with_no_claim_held_are_the_longest_without_a_read() {
     assert!(FOLLOWED_EVERY + OTHERS_FIRST + LOOKED_AT_EVERY <= Duration::from_millis(2500));
     let (table, poll) = (Known::default(), Duration::from_secs(5));
-    let ago = |ago: Duration| table.seen().at = Instant::now().checked_sub(ago);
-    assert!(!table.due(poll), "the claim loop has not tried yet");
+    // One time for all of it: a read that ends later than this ended no time ago.
+    let now = Instant::now();
+    let due = || table.due(poll, now);
+    let ago = |ago: Duration| table.seen().at = now.checked_sub(ago);
+    assert!(!due(), "the claim loop has not tried yet");
     table.read(Reader::Turn, None);
     assert!(table.seen().at.is_some(), "after a first read that fails none would be due");
     table.read(Reader::Turn, Some(Some("one".to_owned())));
-    assert!(!table.due(poll));
+    assert!(!due());
     ago(FOLLOWED_EVERY);
-    assert!(table.due(poll));
+    assert!(due());
 
     // Beside a job another thread reads as often: that one comes first.
     table.job_begins();
-    assert!(!table.due(poll));
+    assert!(!due());
     ago(FOLLOWED_EVERY + OTHERS_FIRST);
-    assert!(table.due(poll), "that one is held up");
+    assert!(due(), "that one is held up");
     table.read(Reader::Turn, Some(Some("one".to_owned())));
 
     // A claim held with the table on disk hears of any other; one with an older table says nothing of this one.
     ago(FOLLOWED_EVERY);
     let holds = |tag: &str| (20, tag.to_owned());
-    assert!(!table.claimed_with(Some(&holds("one")), || table.due(poll)));
-    assert!(!table.due(poll), "it was compared until the claim ended");
+    assert!(!table.claimed_with(Some(&holds("one")), due));
+    assert!(!due(), "it was compared until the claim ended");
     ago(FOLLOWED_EVERY);
-    assert!(
-        table.claimed_with(None, || table.due(poll)),
-        "not compared, as while a move waits on this server"
-    );
+    assert!(table.claimed_with(None, due), "not compared, as while a move waits on this server");
     table.read(Reader::Beside, Some(Some("two".to_owned())));
     ago(FOLLOWED_EVERY);
-    assert!(table.claimed_with(Some(&holds("one")), || table.due(poll)));
-    assert!(table.due(poll), "the end of such a claim says nothing either");
+    assert!(table.claimed_with(Some(&holds("one")), due));
+    assert!(due(), "the end of such a claim says nothing either");
 
     // A control plane that is out of reach is asked as often as the agent polls, after the claim loop.
     table.read(Reader::Beside, None);
     ago(poll);
-    assert!(!table.due(poll));
+    assert!(!due());
     ago(poll + OTHERS_FIRST);
-    assert!(table.due(poll));
+    assert!(due());
 }
 
 #[test]

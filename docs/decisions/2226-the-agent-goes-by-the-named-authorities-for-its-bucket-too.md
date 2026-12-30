@@ -33,7 +33,9 @@ failed at the team's bucket, which that proxy stands in front of too. Should tho
 | A service's backup | The size and SHA-256 the control plane kept when it was made (`services/restoring.rs`) | The restore fails, and nothing of the dump is run |
 
 All three hold as long as what the control plane says does not come through that proxy too. It can always hold an object
-back, or say that one was kept that was not: a backup it swallowed is missed only when it is needed.
+back, or say that one was kept that was not: a backup it swallowed is missed only when it is needed. And it can hand back
+an older copy of a cache, a project's builds' or an app's, that was sealed before: a seal says what an object is, not that
+it is the newest (0227).
 
 ## Not chosen
 

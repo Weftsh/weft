@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 use serde_json::Value;
 
 use super::edited::code;
-use super::{Test, function, tests_of};
+use super::{SCENARIOS, Test, function, tests_of};
 use crate::gates::{command, has_tool};
 use crate::metadata::{cargo, field};
 use crate::{Result, containers, images};
@@ -37,6 +37,24 @@ pub(super) fn named(root: &Path, name: &str) -> Result<BTreeSet<Test>> {
         return Err(format!("no Rust file has a test named {name}").into());
     }
     Ok(found)
+}
+
+/// Those that do not run here, and those that do.
+pub(super) fn apart(found: BTreeSet<Test>) -> (Vec<Test>, Vec<Test>) {
+    found.into_iter().partition(|(package, name)| left_out(package, name).is_some())
+}
+
+/// Why a test does not run here, if it does not.
+pub(super) fn left_out(package: &str, name: &str) -> Option<&'static str> {
+    match package {
+        containers::CRATE => Some("the tests of this crate need root"),
+        images::CRATE => Some("the tests of this crate build images"),
+        _ if name == SCENARIOS => Some(
+            "it is every scenario in one test: those the change adds or edits are run without the rest, and \
+             `cargo xtask shake --scenario <file>:<line>` runs one",
+        ),
+        _ => None,
+    }
 }
 
 /// Whether a macro names the test: `$case` is no name, and would be an end of line to nextest.

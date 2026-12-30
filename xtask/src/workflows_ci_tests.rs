@@ -362,3 +362,28 @@ fn no_leg_goes_on_without_the_base_the_plan_compared_with() {
         assert_eq!(std::fs::read_to_string(dir.join("env")).unwrap(), "BASE=unknown\n", "{event} {base:?}");
     }
 }
+
+/// A leg without the line got the workflow's own `BASE`, a pull request's previous head, and nothing said so (#2341).
+#[test]
+fn refuses_a_leg_that_does_not_take_the_plans_base() {
+    let text = ci();
+    let (line, ask) = ("      BASE: ${{ needs.plan.outputs.base }}\n", "cargo xtask ci --base \"$BASE\" ");
+    let legs = jobs(&text).into_iter().filter(|job| job.body.contains(ask)).map(|job| job.name);
+    for leg in legs {
+        let (before, job) = text.split_once(&format!("\n  {leg}:\n")).unwrap();
+        for (had, has) in [
+            (line, ""),
+            (line, "      # BASE: ${{ needs.plan.outputs.base }}\n"),
+            (line, "      BASE: ${{ github.event.before }}\n"),
+            (line, "      BASE: \"\"\n"),
+            (ask, "cargo xtask ci "),
+            (ask, "cargo xtask ci --base origin/main "),
+        ] {
+            let said = found(&format!("{before}\n  {leg}:\n{}", job.replacen(had, has, 1)));
+            assert!(
+                matches!(&said[..], [one] if one.starts_with(&format!("`{leg}` does not run"))),
+                "{has}: {said:?}"
+            );
+        }
+    }
+}
