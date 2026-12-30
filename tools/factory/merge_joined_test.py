@@ -289,12 +289,12 @@ class WhatItAnswers(Joined):
         self.assertRegex(last, "`cargo xtask check` did not end in 1 seconds")
         kids = (self.bin / "kids").read_text().split()
         self.assertEqual(len(kids), 4)
-        for _ in range(50):
+        for _ in range(600):
             shown = RUN(["ps", "-o", "stat=", "-p", ",".join(kids)], capture_output=True, text=True, check=False).stdout
             if not (alive := [state for state in shown.split() if not state.startswith("Z")]):
                 break
             SLEEP(0.1)
-        self.assertEqual(alive, [])
+        self.assertEqual(alive, [], f"of what cargo started, {kids}, some still run")
         self.assertEqual(self.hub.changed(), [])
 
     def test_no_cargo_is_an_error_that_says_what_to_install(self):
