@@ -18,6 +18,9 @@
 (*   what the branch serves.                                               *)
 (* "not-yet-live": one that is ready, and that production is still to move *)
 (*   to, is passed over.                                                   *)
+(* "promoted-not-counted": production's build of a promoted preview is     *)
+(*   passed over, as one of another branch.                                *)
+(* "never-skips": a push deploys, whatever GitHub said.                    *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 
@@ -35,7 +38,7 @@ VARIABLES
     current,    \* the deployment production serves, 0 before the first
     pinned,     \* a person rolled production back: it moves to nothing by itself
     passed,     \* the deployments a person passed over as they promoted an older one
-    job,        \* each push in hand: what it does next, its commit, and what it read (see `Reads`)
+    job,        \* each push in hand: what it does next, its commit, what it read (`Reads`), what GitHub said (`Asks`)
     word        \* the last push Weft wrote down, until a person deploys something else or removes what it stands on
 
 vars == <<kind, commits, made, current, pinned, passed, job, word>>
@@ -45,7 +48,7 @@ Fork == 1
 \* What the other file holds is asked by nobody, so no commit says it.
 Files == {"listed", "other"}
 Deployments == 1..Len(made)
-Idle == [does |-> "nothing", of |-> 0, newest |-> 0, serves |-> 0, since |-> 0]
+Idle == [does |-> "nothing", of |-> 0, newest |-> 0, serves |-> 0, since |-> 0, said |-> "nothing"]
 NoWord == [did |-> "nothing", of |-> 0, by |-> 0]
 
 \* A removed deployment answers nowhere again, however its build ends (PreviewRemoval.tla): nothing more is kept of it.
@@ -55,6 +58,10 @@ Max(set) == IF set = {} THEN 0 ELSE CHOOSE m \in set : \A n \in set : n <= m
 
 Live == {r \in Deployments : made[r] # Removed}
 Newest == Max(Live)
+
+\* The deployments a push looks at: all of them. On the production branch one of no commit may be production's build of
+\* a promoted preview, which bears the preview's branch.
+Seen == IF Flaw = "promoted-not-counted" THEN {r \in Live : made[r].of # 0} ELSE Live
 Building == {r \in Live : made[r].status = "building"}
 Ready == {r \in Live : made[r].status = "ready"}
 
@@ -101,13 +108,14 @@ Reads(p, commit) ==
     LET since == CASE Flaw = "last-push" -> Max(commits'[commit].past \cup {Fork})
                    [] Flaw = "newest-ready" -> CommitOf(Max(Ready))
                    [] OTHER -> CommitOf(Serves)
-        waits == (IF Flaw = "ready-only" THEN {} ELSE Building) \cup (IF Flaw = "not-yet-live" THEN {} ELSE Going) IN
+        waits == Seen \cap ((IF Flaw = "ready-only" THEN {} ELSE Building)
+                            \cup (IF Flaw = "not-yet-live" THEN {} ELSE Going)) IN
     /\ Free(p)
     /\ Room
     /\ ~Answered(commit)
     /\ IF waits # {} \/ since = 0 THEN Goes(p, commit, "deploy")
        ELSE job' = [job EXCEPT ![p] =
-                [does |-> "ask", of |-> commit, newest |-> Newest, serves |-> Serves, since |-> since]]
+                [Idle EXCEPT !.does = "ask", !.of = commit, !.newest = Max(Seen), !.serves = Serves, !.since = since]]
     /\ UNCHANGED <<kind, made, people, word>>
 
 \* A new commit that changes some files, made on any there is: made on an older one, it is a force push, which may take
@@ -124,19 +132,26 @@ PushAgain(p, commit) == UNCHANGED commits /\ Reads(p, commit)
 
 With(commit) == commits[commit].past \cup {commit}
 
-\* The second: GitHub says which files changed since the newest commit both are made on. That is the commit asked about
-\* only if it is in the pushed one's history: if it is not, or GitHub does not answer, which may be at any time, nobody
-\* can tell, and the push deploys.
+\* What GitHub may say changed in the listed file since the commit asked about: it compares with the newest commit both
+\* are made on. That is the one asked about only if it is in the pushed one's history: if it is not, or GitHub does not
+\* answer, which may be at any time, nobody can tell.
+Says(since, commit) ==
+    {"cannot tell"} \cup
+        IF Max(With(since) \cap With(commit)) # since THEN {}
+        ELSE IF Alike(since, commit) THEN {"unchanged"} ELSE {"changed"}
+
+\* The second: the push asks GitHub, keeps the answer, and goes on to skip only when nothing changed.
 Asks(p) ==
-    LET both == Max(With(job[p].since) \cap With(job[p].of)) IN
     /\ job[p].does = "ask"
-    /\ \/ both = job[p].since /\ Alike(both, job[p].of) /\ job' = [job EXCEPT ![p].does = "skip"]
-       \/ Goes(p, job[p].of, "deploy")
+    /\ \E said \in Says(job[p].since, job[p].of) :
+        job' = IF said = "unchanged" /\ Flaw # "never-skips"
+               THEN [job EXCEPT ![p].does = "skip", ![p].said = said]
+               ELSE [job EXCEPT ![p] = [Idle EXCEPT !.does = "deploy", !.of = job[p].of, !.said = said]]
     /\ UNCHANGED <<kind, commits, made, people, word>>
 
 \* The third: one step looks whether all is as it was read, and writes the skip. If not, the push deploys.
 Skips(p) ==
-    LET same == Newest = job[p].newest /\ (Flaw = "newest-only" \/ Serves = job[p].serves) IN
+    LET same == Max(Seen) = job[p].newest /\ (Flaw = "newest-only" \/ Serves = job[p].serves) IN
     /\ job[p].does = "skip"
     /\ IF same \/ Flaw = "read-once"
        THEN /\ Keep("skipped", job[p].of)
@@ -214,7 +229,8 @@ TypeOK ==
         made[r] \in [of: 0..Len(commits), status: {"building", "ready", "failed", "skipped", "removed"}]
     /\ current \in 0..Len(made) /\ pinned \in BOOLEAN /\ passed \subseteq Deployments
     /\ job \in [1..Pushes -> [does: {"nothing", "ask", "skip", "deploy"}, of: 0..Len(commits),
-                           newest: 0..Len(made), serves: 0..Len(made), since: 0..Len(commits)]]
+                           newest: 0..Len(made), serves: 0..Len(made), since: 0..Len(commits),
+                           said: {"nothing", "unchanged", "changed", "cannot tell"}]]
     /\ word.did \in {"nothing", "skipped", "deployed"} /\ word.of \in 0..Len(commits) /\ word.by \in 0..Len(made)
 
 \* What the branch serves, and what a build under way or a ready one will make it serve by itself.
@@ -236,10 +252,11 @@ ServesTheLastPush ==
          \/ Alike(CommitOf(Serves), word.of))
 
 \* A push deploys without asking GitHub only when a build or a promotion is under way or nobody can say what is served,
-\* and after it was told that nothing changed only when somebody came between.
+\* on GitHub's answer only when that is not "unchanged", and after that answer only when somebody came between.
 DeploysForAReason ==
     [][\A p \in 1..Pushes : job'[p].does = "deploy" =>
         /\ job[p] = Idle => Building \cup Going # {} \/ CommitOf(Serves) = 0
+        /\ job[p].does = "ask" => job'[p].said \in {"changed", "cannot tell"}
         /\ job[p].does = "skip" => Newest # job[p].newest \/ Serves # job[p].serves]_vars
 
 \* No push is dropped: as Weft is done with one, the branch's newest deployment is of its commit. Told twice, it adds
