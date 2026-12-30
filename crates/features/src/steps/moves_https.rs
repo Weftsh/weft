@@ -6,7 +6,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use cucumber::{given, then, when};
-use tokio::time::Instant;
 use weft_adapter_fakes::TestCa;
 use weft_adapter_nameserver::ask_txt;
 use weft_control_plane::{AppState, InMemory};
@@ -16,6 +15,7 @@ use weft_ports::Clock as _;
 use super::moves::{deploy_shop, named};
 use super::pool::{WITHIN, everyone_calls_in, join, time_passes};
 use super::projects::{weft, weft_with};
+use super::time_that_ran::Limit;
 use super::visitors::{a_long_wait, more_come, moving, state};
 use crate::world::{TOKEN, Weft};
 
@@ -24,6 +24,9 @@ const TAKES: Duration = Duration::from_secs(3);
 /// For how long a step watches that an authority that refuses has nobody led to the new server: what is watched, not a
 /// limit, so it is as long on any machine.
 const WATCHED: Duration = Duration::from_millis(500);
+/// What one look counts for of it, at most. A halt takes a second of a `Limit`, which would be all of the half second
+/// with nothing watched: here it takes no more than one look does.
+const A_LOOK: Duration = Duration::from_millis(100);
 /// What passes for an order at one look of a step.
 const A_SECOND: Duration = Duration::from_secs(1);
 
@@ -42,8 +45,8 @@ fn orders(world: &Weft) -> usize {
 #[derive(Debug)]
 pub(super) struct Waits {
     within: Duration,
-    /// When what is waited for last went on.
-    since: Instant,
+    /// Begun when what is waited for last went on.
+    limit: Limit,
     /// The scenario's time that orders took since the move, where one is waited for, last went on.
     on_orders: Duration,
     /// Where that move was at the last look.
@@ -53,7 +56,7 @@ pub(super) struct Waits {
 impl Waits {
     /// Until nothing has gone on `within` that long.
     pub(super) fn while_it_goes_on(within: Duration) -> Self {
-        Self { within, since: Instant::now(), on_orders: Duration::ZERO, seen: None }
+        Self { within, limit: Limit::of(within), on_orders: Duration::ZERO, seen: None }
     }
 
     /// The move is at `now`: elsewhere than at the last look, and it went on.
@@ -66,7 +69,7 @@ impl Waits {
     /// Whether nothing went on for too long. Ask before a look: one is then taken after the limit, however long the
     /// step was held up.
     pub(super) fn are_over(&self) -> bool {
-        self.since.elapsed() >= self.within
+        self.limit.is_over()
     }
 
     /// A second passes for an order, if one is under way: it goes on. Not without end: a router that orders again and
@@ -78,7 +81,7 @@ impl Waits {
         world.clock.as_ref().expect("the control plane is not running").advance(A_SECOND);
         if self.on_orders < self.within {
             self.on_orders += A_SECOND;
-            self.since = Instant::now();
+            self.limit = Limit::of(self.within);
         }
     }
 }
@@ -212,10 +215,20 @@ async fn moves_for_23_hours(world: &mut Weft, from: String) {
     }
     a_long_wait(world, Duration::from_secs(23 * 60 * 60)).await;
     // Asked again after so long, the authority refuses again.
-    let refused = Instant::now();
-    while refused.elapsed() < WATCHED {
+    watch(async || {
         let shop = goes_on(world, &state, &mut waits).await.expect("the move is over");
         assert!(shop.led_at.is_none(), "visitors are led to a server with no certificate: {shop:?}");
+    })
+    .await;
+}
+
+/// Takes `look` again and again for `WATCHED` of time that ran.
+async fn watch(mut look: impl AsyncFnMut()) {
+    let mut watched = Duration::ZERO;
+    while watched < WATCHED {
+        let one = Limit::of(A_LOOK);
+        look().await;
+        watched += one.ran().min(A_LOOK);
     }
 }
 

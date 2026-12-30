@@ -5,6 +5,7 @@ use serde::Deserialize;
 use serde_json::json;
 use weft_domain::{MachineId, MonthlyPrice};
 use weft_ports::{ComputeProvider, Machine, NewMachine, ProviderError};
+use weft_reach::Trust;
 
 use crate::pages::{Lists, NextPage};
 use crate::{Api, blocking, machine_id, named, price, read, vultr_ips};
@@ -12,18 +13,12 @@ use crate::{Api, blocking, machine_id, named, price, read, vultr_ips};
 /// Ubuntu 24.04 LTS x64, as Vultr numbers its images.
 const OS_ID: u32 = 2284;
 
-/// Where its API is, unless a client is made [`at`](Vultr::at) another address.
+/// Where its own API is.
 pub const API: &str = "https://api.vultr.com";
 
 #[derive(Debug, Clone)]
 pub struct Vultr {
     api: Api,
-}
-
-impl Default for Vultr {
-    fn default() -> Self {
-        Self::at(API)
-    }
 }
 
 #[derive(Deserialize)]
@@ -90,9 +85,9 @@ fn plans(api: &Api, token: &str) -> Result<Vec<Plan>, ProviderError> {
 }
 
 impl Vultr {
-    /// Vultr's API at another address: a stand-in in tests.
-    pub fn at(base: &str) -> Self {
-        Self { api: Api::at(base, "Vultr", Lists { per_page: 500, next, message }) }
+    /// Vultr's API at `base`: its own ([`API`]), a proxy, or a stand-in in tests.
+    pub fn at(base: &str, trust: &Trust) -> Self {
+        Self { api: Api::at(base, "Vultr", Lists { per_page: 500, next, message }, trust) }
     }
 }
 

@@ -9,14 +9,24 @@ use weft_contracts::{MissingBuild, RouteMove, RoutingTable};
 use weft_domain::{ProjectId, RevisionId};
 use weft_ports::Ids;
 
+use crate::kept_file::read_if_there;
+
 /// The most missing builds told at once: the control plane takes as many in a turn.
 const MOST: usize = weft_application::rebuilds::MOST_AT_ONCE;
 
-/// The data folder's id, made the first time and kept in the folder; none if it cannot be written there.
+/// The data folder's id, made the first time and kept in the folder; none if it cannot be written there. None too if it
+/// is there and cannot be read: a new one would say that the folder was lost.
 pub(crate) fn folder_id(data_dir: &Path) -> Option<String> {
     let path = data_dir.join("folder-id");
-    if let Some(id) = std::fs::read_to_string(&path).ok().map(|text| text.trim().to_owned()) {
-        return Some(id).filter(|id| !id.is_empty());
+    let held = match read_if_there(&path) {
+        Ok(held) => held,
+        Err(error) => {
+            tracing::error!(path = %path.display(), %error, "cannot read the id of this server's data folder");
+            return None;
+        }
+    };
+    if let Some(id) = held.and_then(|held| String::from_utf8(held).ok()) {
+        return Some(id.trim().to_owned()).filter(|id| !id.is_empty());
     }
     let id = weft_adapter_system::RandomIds.next("folder");
     std::fs::create_dir_all(data_dir).and_then(|()| std::fs::write(&path, &id)).ok()?;
@@ -45,9 +55,12 @@ pub(crate) fn missing(data_dir: &Path, table: &RoutingTable) -> Vec<MissingBuild
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
     use weft_testkit::TempDir;
 
     use super::*;
+    use crate::kept_file::tests::unreadable;
 
     #[test]
     fn keeps_one_id_for_a_folder_and_makes_a_new_one_for_a_new_folder() {
@@ -55,6 +68,24 @@ mod tests {
         let id = folder_id(first.path()).unwrap();
         assert_eq!(folder_id(first.path()), Some(id.clone()), "the same folder keeps its id");
         assert_ne!(folder_id(second.path()), Some(id), "a new folder is a new id");
+    }
+
+    #[test]
+    fn a_folder_whose_id_cannot_be_read_has_none_and_the_file_is_left_as_it_is() {
+        let data = TempDir::new("agent-folder-unread");
+        let path = data.path().join("folder-id");
+        unreadable(&path);
+        assert_eq!(folder_id(data.path()), None, "a new id would say that the folder was lost");
+        assert_eq!(std::fs::read_link(&path).unwrap(), path);
+
+        // One that could be written over all the same. Root reads it, and is answered what it holds.
+        std::fs::remove_file(&path).unwrap();
+        std::fs::write(&path, "folder_1").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o200)).unwrap();
+        let id = folder_id(data.path());
+        assert!(matches!(id.as_deref(), None | Some("folder_1")), "{id:?}");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "folder_1");
     }
 
     #[test]

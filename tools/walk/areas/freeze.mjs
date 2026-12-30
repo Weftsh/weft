@@ -1,6 +1,6 @@
 // An idle app freezes, and wakes for the next visitor; replicas, and an app that asks for more than there is.
 // Covers: crates/domain/src/{freeze,wake,lifecycle,replicas} crates/contracts/src/wake
-// Covers: bins/router/src/{waking,lifecycle} bins/agent/src/{claims,freezing,limits,over_memory,over_memory_kept,reconciling,replicas,turns,upstreams} bins/cli/src/over_memory
+// Covers: bins/router/src/{waking,lifecycle} bins/agent/src/{claims,freezing,limits,over_memory,over_memory_kept,reconciling,replicas,snapshots,turns,upstreams} bins/cli/src/over_memory
 // Covers: web/dashboard/src/{freeze,freeze-words}
 import fs from "node:fs";
 import net from "node:net";
@@ -101,6 +101,24 @@ await step("an uptime check of a frozen app whose front page is prerendered is a
   // who go on coming keep the app up until it is said to be.
   await until("the visitor to have woken it", async () => (await visit(dozer, "/")) && !(await asleep()), { timeout: 60_000, every: 1000 });
 }, { timeout: 200_000 });
+await step("a frozen app whose snapshot its server cannot read wakes for its visitor, and its log says why it starts afresh", async () => {
+  const drowsy = await address("drowsy");
+  await until("drowsy to freeze again", async () => /frozen|asleep|sleep/i.test((await weft("deployments list drowsy")).out), { timeout: 140_000, every: 3000 });
+  const { id } = (await deployments("drowsy"))[0];
+  const app = JSON.parse(fs.readFileSync(`${E}/data-a/frozen.json`, "utf8")).find((one) => one.endsWith(`/${id}`));
+  check(app, "its server does not have drowsy frozen");
+  const web = `${app.replace("/", ".")}.web`;
+  // A link that points to itself: there, and no read of it works. It takes the place of the record there is where apps are
+  // containers and a snapshot was taken; where they are plain processes there is none.
+  const kept = `${E}/data-a/snapshots/${web}.json`;
+  fs.mkdirSync(`${E}/data-a/snapshots`, { recursive: true, mode: 0o700 });
+  fs.symlinkSync(kept, `${kept}.walk`);
+  fs.renameSync(`${kept}.walk`, kept);
+  equal((await visit(drowsy, "/afresh")).status, 200, "what the visitor who wakes it is answered");
+  const said = `could not read the snapshot of ${web}, so it starts afresh: `;
+  await until("its log to say why", async () => (await weft("logs drowsy --lines 200", { code: 0 })).out.includes(said), { timeout: 60_000, every: 2000 });
+  check(!fs.lstatSync(kept, { throwIfNoEntry: false }), "the snapshot that could not be read is still there");
+}, { timeout: 280_000 });
 await step("an app told never to freeze stays up", async () => {
   await weft("projects update nap --freeze-production never", { code: 0 });
   await sleep(75_000);

@@ -1,13 +1,14 @@
 //! `pull-request-comments.feature`: pull requests on a GitHub in memory, opened by the scenario and by GitHub's
 //! signed deliveries, and the comment the control plane leaves on each.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use cucumber::{given, then, when};
 use weft_domain::RepoRef;
 
 use super::https::ANSWERED_WITHIN;
 use super::push::deliver_event;
+use super::time_that_ran::Limit;
 use crate::world::{WEBHOOK_SECRET, Weft};
 
 #[given(regex = r#"^pull request #(\d+) from "([^"]+)" is open on (\S+)$"#)]
@@ -38,11 +39,11 @@ pub(super) async fn comments_once(
     done: impl Fn(&[String]) -> bool,
 ) -> Vec<String> {
     let pulls = world.pull_requests.clone().expect("the control plane is not running");
-    let since = Instant::now();
+    let limit = Limit::of(ANSWERED_WITHIN);
     loop {
         let comments: Vec<String> =
             pulls.comments(number).into_iter().filter(|c| c.contains("<!-- weft:preview")).collect();
-        if done(&comments) || since.elapsed() > ANSWERED_WITHIN {
+        if done(&comments) || limit.is_over() {
             return comments;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;

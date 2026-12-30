@@ -1,11 +1,14 @@
 //! Static check: a Python test under `tools/` that waits for a program gives it a minute or more. The limit only says "this
 //! hangs", and costs nothing while nothing hangs: these tests gave what they started or stopped 2 to 30 seconds (#2380).
 //!
-//! It reads `time.monotonic() + N`, `.wait(N)` and `.wait(timeout=N)`, and a `for ... in range(N)` that sleeps and that a
-//! `break` or `return` leaves early, as its count times all the sleeps in it, whichever of them run. A limit that is not
-//! written in numbers is refused too. `# short: <why>` at the end of its line lets off one that is meant to be short.
+//! It reads `time.monotonic() + N`, `.wait(N)`, `.settimeout(N)`, `timeout=N` in any call and as a function's default
+//! (#2381), and a `for ... in range(N)` that sleeps and that a `break` or `return` leaves early, as its count times all the
+//! sleeps in it, whichever of them run. A limit that is not written in numbers is refused too. `# short: <why>` at the end
+//! of its line lets off one that is meant to be short, or that only passes on what its caller gave.
 //!
-//! It does not see any other `timeout=` (#2381), how long a `while` goes on that compares the clock without a sum
+//! It does not see a limit under another name (`run_it("up", within=5)` in `stack_test.py`, which is meant to be short), nor
+//! one with no name (`communicate(None, 5)`), in a dictionary (`**{"timeout": 5}`) or set as an attribute
+//! (`handler.timeout = 5`). Nor does it see how long a `while` goes on that compares the clock without a sum
 //! (`time.monotonic() - began < 5`), a loop over anything but `range`, another clock (`time.time()`), a clock or a sleep
 //! that another file has given a name of its own, nor a `wait` that is called by another name. What a clock said is followed
 //! into a name or an attribute, not into an argument, a list or a dictionary. A lambda that is only a clock plus something

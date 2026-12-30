@@ -10,6 +10,8 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{PoisonError, RwLock};
 
+use crate::kept_file::read_if_there;
+
 /// The file in the data folder the server's newest key is kept in, readable by the agent alone.
 pub(crate) const FILE: &str = "server-key";
 
@@ -29,7 +31,11 @@ impl ServerKey {
     /// The key the agent starts with: the one kept in its data folder, else the install's.
     pub(crate) fn at_start(data_dir: &Path, install: &str) -> Self {
         let file = data_dir.join(FILE);
-        let kept = std::fs::read_to_string(&file).ok().map(|kept| kept.trim().to_owned());
+        let kept = read_if_there(&file).unwrap_or_else(|error| {
+            tracing::warn!(path = %file.display(), %error, "cannot read this server's kept key: the install's is used");
+            None
+        });
+        let kept = kept.and_then(|kept| String::from_utf8(kept).ok()).map(|kept| kept.trim().to_owned());
         let held = kept.filter(|kept| !kept.is_empty()).unwrap_or_else(|| install.to_owned());
         Self { held: RwLock::new(held), file }
     }

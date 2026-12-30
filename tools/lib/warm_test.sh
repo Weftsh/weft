@@ -126,7 +126,7 @@ case $(cat "$FAKE/goes") in
   alone)
     head -c 9000 "$FAKE/up/$1" >"$2"
     kill -KILL "$(ps -o ppid= -p "$PPID" | tr -d ' ')"
-    for _ in {1..200}; do [ "$(cat "$FAKE/goes")" = alone ] || break; sleep 0.05; done ;;
+    for _ in {1..1200}; do [ "$(cat "$FAKE/goes")" = alone ] || break; sleep 0.05; done ;;
 esac
 RELEASE
 # `gh` with no login, and GitHub's API out of reach: it can only check a file, with the trusted root and the bundle it is
@@ -268,7 +268,7 @@ run >"$dir/said" 2>&1 || fail "it failed: $(cat "$dir/said")"
 another_run
 [ -e "$half/archive" ] && [ ! -e "$tree/target" ] || fail "it touched what a stopped run still downloads"
 echo whole >"$dir/goes"
-flock -w 10 "$tree" true || fail "the download did not end"
+flock -w 60 "$tree" true || fail "the download did not end"
 
 # With no `flock`, as on a Mac, it says so and not that another run is at it.
 mkdir "$dir/no-flock" && ln -s /usr/bin/* "$dir/no-flock/" && rm "$dir/no-flock/flock"

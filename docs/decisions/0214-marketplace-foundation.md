@@ -168,3 +168,22 @@ Owed by the change that runs services, and to be reviewed with it, before any st
   between is looked at again, three times at most.
 - **A service's status stays what its server last said.** While that server is offline, the API gives the time of its last
   call (`server_silent_since`) beside it, and the CLI says that nothing is known since.
+
+## Changed 30 December 2026: a service may be backed up to the team's own bucket
+
+- **The key is never copied.** Such a configuration keeps the bucket's place and that it is the team's
+  (`BackupKey::Teams`). Each backup and restore opens it with the key the team has for it then, so one the team changed is
+  the one used next.
+- **An empty text is sealed where the key would be**, counted and sealed again like every other value when
+  `WEFT_SECRET_KEY` changes (0176). The release before opens each of them when it starts, and refuses to start with one that
+  does not open: with nothing there, a rollback would have stopped the whole control plane.
+- **The place is kept, so that nothing goes where nobody sent it.** Once the team has another bucket or none, by its endpoint,
+  its name or its prefix, a backup or a restore is refused, one in hand has failed, and each says that the bucket changed.
+  A person points the service at a bucket again: everything it holds goes there. Until then the service itself says so, in
+  the dashboard, the CLI and the API (`bucket_changed`), as a schedule that stopped is otherwise seen by nobody.
+- **What is chosen replaces what was there, the schedule too**, so a schedule is shown (`backup_schedule`), the dashboard's
+  form starts from the one it has, and both say that without one a service is backed up only when asked.
+- **Whoever can read the team's bucket can read these dumps**, each of the team's servers among them, as each has its key.
+  A service that needs them apart is given a bucket of its own. The CLI and the dashboard say so where it is chosen.
+- **A row without an access key is one that goes by the team's.** Whether it is one is computed by the database
+  (`own_bucket`), so it is right whichever release wrote the row. The release before takes it for one with an empty key.

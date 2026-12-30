@@ -28,9 +28,9 @@ pub fn of(file: Option<&Path>) -> Trust {
 /// What the operator is told of `file` as the control plane starts.
 pub fn said(file: &Path) -> String {
     format!(
-        "SSL_CERT_FILE names {}: calls to GitHub go by it where Mozilla's authorities refuse a certificate; webhooks, \
-         uptime checks and custom domains' certificates are checked against that file alone, so it must hold the public \
-         authorities too",
+        "SSL_CERT_FILE names {}: calls to GitHub go by it where Mozilla's authorities refuse a certificate, and so do \
+         those to a DNS provider and to teams' cloud accounts; webhooks, uptime checks and custom domains' certificates \
+         are checked against that file alone, so it must hold the public authorities too",
         file.display()
     )
 }

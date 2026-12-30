@@ -196,6 +196,20 @@ fn postgres_lets_nobody_in_over_tcp_without_a_password_and_never_its_superuser()
     assert!(start.ends_with("\nexec docker-entrypoint.sh postgres \"$@\"\n"), "{start}");
 }
 
+/// The adapter's `tests_marketplace_password.rs` runs it on a real Postgres, where it looks more often than here.
+#[test]
+fn postgres_has_its_password_set_back_at_each_start_and_within_a_minute_of_a_change() {
+    let runtime = neon().runtime.as_ref().unwrap();
+    let start = file(runtime, "/etc/weft/start.sh");
+    assert!(start.contains("\nsh /etc/weft/keep-password.sh &\nexec "), "{start}");
+    let keeps = file(runtime, "/etc/weft/keep-password.sh");
+    // A look every 30 seconds, and a try before it that waits for 10 at most.
+    assert!(
+        keeps.contains("\n    sleep 30\ndone\n") && keeps.contains("statement_timeout = '10s'"),
+        "{keeps}"
+    );
+}
+
 /// Stopped halfway through its first start, the image serves at the next one with no role `weft`.
 #[test]
 fn postgres_is_never_served_when_its_first_start_did_not_finish() {

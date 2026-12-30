@@ -164,8 +164,8 @@ impl<S: Stores> AppState<S> {
     /// Creates `kind`'s servers with `provider` instead of the real cloud.
     #[must_use]
     pub fn with_cloud(mut self, kind: CloudKind, provider: impl ComputeProvider + 'static) -> Self {
-        self.providers.retain(|(k, _)| *k != kind);
-        self.providers.push((kind, Cloud::new(provider)));
+        self.vendors.clouds.retain(|(k, _)| *k != kind);
+        self.vendors.clouds.push((kind, Cloud::new(provider)));
         self
     }
 }

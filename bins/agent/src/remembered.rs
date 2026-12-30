@@ -29,12 +29,9 @@ fn path(data_dir: &Path) -> PathBuf {
     data_dir.join("apps.json")
 }
 
-/// What the last agent here remembered; nothing when there was none, or it cannot be read.
-pub(crate) fn load(data_dir: &Path) -> Remembered {
-    std::fs::read(path(data_dir))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
+/// What the last agent here remembered; nothing when there was none, or it does not parse.
+pub(crate) fn load(data_dir: &Path) -> std::io::Result<Remembered> {
+    super::left::parsed(&path(data_dir))
 }
 
 impl super::Apps {

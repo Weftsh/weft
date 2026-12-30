@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::body::{Body, to_bytes};
 use axum::extract::{Request, State};
@@ -20,6 +20,7 @@ use weft_ports::AppStateStore as _;
 use super::builds::{connect, through_the_router};
 use super::https::ANSWERED_WITHIN;
 use super::server_data::{ServerData, Writes};
+use super::time_that_ran::Limit;
 use crate::world::Weft;
 
 /// The agent's loop, stopped when the scenario ends; its held claim is answered then, so it does not wait out
@@ -262,9 +263,9 @@ async fn a_server_waiting_for_work(world: &mut Weft) {
     run(world);
     world.running.as_mut().expect("no server is running").claims = claims.clone();
     // The turn before its claim takes seconds on a busy machine (`turns.rs`). Its claim for background jobs is held too.
-    let deadline = Instant::now() + ANSWERED_WITHIN;
+    let limit = Limit::of(ANSWERED_WITHIN);
     while !claims.one_waits() || changes.held(&TeamId::first()) == 0 {
-        assert!(Instant::now() < deadline, "the server's claim was never held: {:?}", claims.noted());
+        assert!(!limit.is_over(), "the server's claim was never held: {:?}", claims.noted());
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }
@@ -284,9 +285,9 @@ fn what_it_says_waits(world: &mut Weft) {
 async fn given_the_deploy_as_it_waited(world: &mut Weft) {
     let claims = &world.running.as_ref().expect("no server is running").claims;
     let asked_by = claims.noted().1.len();
-    let deadline = Instant::now() + ANSWERED_WITHIN;
+    let limit = Limit::of(ANSWERED_WITHIN);
     loop {
-        let last = Instant::now() >= deadline;
+        let last = limit.is_over();
         let noted = claims.noted().clone();
         let (before, since) = noted.1.split_at(asked_by);
         if let Some(given) = given_to_the_one_waiting(before, since) {
@@ -300,9 +301,9 @@ async fn given_the_deploy_as_it_waited(world: &mut Weft) {
 
 #[then(expr = "the router comes to serve {string} at {string}")]
 async fn the_router_comes_to_serve(world: &mut Weft, body: String, host_and_path: String) {
-    let deadline = Instant::now() + ANSWERED_WITHIN;
+    let limit = Limit::of(ANSWERED_WITHIN);
     loop {
-        let last = Instant::now() >= deadline;
+        let last = limit.is_over();
         let (status, text) = through_the_router(world, &host_and_path).await;
         if status == 200 && text.contains(&body) {
             return;

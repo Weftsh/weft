@@ -6,8 +6,10 @@ use std::io::Write;
 use std::net::TcpStream;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use crate::redirect::serve;
+use crate::time_that_ran::Limit;
 
 /// The most a client may take of an answer without end, over the most it reads: what the two sockets hold between them.
 const IN_FLIGHT: u64 = 16 * 1024 * 1024;
@@ -35,9 +37,9 @@ impl Endless {
     /// Fails when nothing was asked, or when the client took more of an answer than `most` bytes and what was in flight.
     pub fn assert_cut_off_at(&self, most: u64) {
         // The vendor notices the client has gone as its next write fails, which is just after the client's own call ends.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while self.longest.load(Ordering::SeqCst) == 0 && std::time::Instant::now() < deadline {
-            std::thread::sleep(std::time::Duration::from_millis(5));
+        let limit = Limit::of_real_time(Duration::from_secs(10));
+        while self.longest.load(Ordering::SeqCst) == 0 && !limit.is_over() {
+            std::thread::sleep(Duration::from_millis(5));
         }
         let taken = self.longest.load(Ordering::SeqCst);
         assert!(taken > 0, "the client asked nothing, or is still reading");

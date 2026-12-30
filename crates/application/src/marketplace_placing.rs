@@ -9,7 +9,7 @@ use weft_domain::marketplace::{MarketplaceName, MarketplaceService, ServiceTempl
 use weft_domain::{Connection, ServerId, ServerRecord, Standing, TeamId, Timestamp};
 use weft_ports::{
     Clock, EnvStore, Ids, MarketplaceStore, MarketplaceStoreError, MoveStore, ProjectStore, Sealer,
-    ServerStore, SpreadStore, Tokens,
+    ServerStore, SpreadStore, StorageStore, Tokens,
 };
 
 use super::{Marketplace, MarketplaceError, ShownService, unavailable};
@@ -137,12 +137,13 @@ fn chosen(
     Err(MarketplaceError::NoneCanRunIt(stopped))
 }
 
-impl<M, P, E, S, X, C, I, T> Marketplace<'_, M, P, E, S, X, C, I, T>
+impl<M, P, E, S, B, X, C, I, T> Marketplace<'_, M, P, E, S, B, X, C, I, T>
 where
     M: MarketplaceStore,
     P: ProjectStore,
     E: EnvStore,
     S: ServerStore + MoveStore + SpreadStore,
+    B: StorageStore,
     X: Sealer + ?Sized,
     C: Clock + ?Sized,
     I: Ids + ?Sized,

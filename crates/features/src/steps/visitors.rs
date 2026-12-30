@@ -10,7 +10,6 @@ use std::time::Duration;
 use cucumber::{given, then};
 use tokio::sync::RwLock;
 use tokio::task::{JoinHandle, JoinSet};
-use tokio::time::Instant;
 use weft_adapter_fakes::FakeCloud;
 use weft_adapter_nameserver::{Answered, ask};
 use weft_control_plane::{AppState, InMemory};
@@ -21,6 +20,7 @@ use super::https::answer_at;
 use super::moves::{ANSWER, SHOP};
 use super::moves_https::comes_right;
 use super::pool::{WITHIN, pool, time_passes};
+use super::time_that_ran::Limit;
 use crate::world::Weft;
 
 /// How often a visitor comes.
@@ -223,15 +223,16 @@ pub(super) async fn more_come(world: &Weft, more: usize) {
 
 /// Waits until `came` has counted `more`, each of which has `WITHIN` from the one before it, never all of them together.
 async fn come_on(came: &AtomicUsize, more: usize) {
-    let mut last = (came.load(Ordering::SeqCst), Instant::now());
-    let enough = last.0 + more;
-    while last.0 < enough {
+    let (mut last, mut limit) = (came.load(Ordering::SeqCst), Limit::of(WITHIN));
+    let enough = last + more;
+    while last < enough {
         tokio::time::sleep(EVERY).await;
         // Judged before the look, so that however long this step was held up, one look is taken after the limit.
-        let over = last.1.elapsed() >= WITHIN;
+        let over = limit.is_over();
         let now = came.load(Ordering::SeqCst);
-        if now > last.0 {
-            last = (now, Instant::now());
+        if now > last {
+            last = now;
+            limit = Limit::of(WITHIN);
         } else {
             assert!(
                 !over,
@@ -244,7 +245,7 @@ async fn come_on(came: &AtomicUsize, more: usize) {
 
 /// `by` passes between two visits.
 pub(super) async fn a_long_wait(world: &Weft, by: Duration) {
-    let between = tokio::time::timeout(WITHIN, visitors(world).visiting.write()).await;
+    let between = Limit::of(WITHIN).wait_for(visitors(world).visiting.write()).await;
     let _between = between.expect("a visit never ended");
     time_passes(world, by).await;
 }
@@ -256,7 +257,7 @@ async fn none_refused(world: &mut Weft) {
         world.pool.as_mut().and_then(|pool| pool.visitors.take()).expect("no requests arrived over HTTPS");
     visitors.stop.store(true, Ordering::SeqCst);
     let arriving = visitors.arriving.take().expect("the visitors were stopped already");
-    tokio::time::timeout(2 * WITHIN, arriving).await.expect("a visit never ended").unwrap();
+    Limit::of(2 * WITHIN).wait_for(arriving).await.expect("a visit never ended").unwrap();
     let asked = visitors.asked.lock().unwrap_or_else(PoisonError::into_inner).clone();
     if let Some(said) = said(&asked) {
         panic!("{said}");
@@ -294,12 +295,11 @@ fn said(asked: &[Asked]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use tokio::net::UdpSocket;
+    use tokio::time::Instant;
     use weft_adapter_nameserver::{Authority, NameServer};
     use weft_ports::Dns as _;
 
-    use super::{
-        Arc, Asked, AtomicUsize, Duration, Instant, Ordering, WITHIN, Wrong, come_on, led_by_names, said,
-    };
+    use super::{Arc, Asked, AtomicUsize, Duration, Ordering, WITHIN, Wrong, come_on, led_by_names, said};
 
     /// The same mistake as in #1993 and #1957: twenty visitors shared one minute.
     #[tokio::test(start_paused = true)]

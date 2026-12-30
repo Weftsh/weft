@@ -3,7 +3,9 @@
 
 use std::time::Duration;
 
-use weft_domain::marketplace::{MarketplaceBackupConfig, NEVER, NewWork, ServiceStatus, WORK_LASTS, WorkEnd};
+use weft_domain::marketplace::{
+    BackupKey, MarketplaceBackupConfig, NEVER, NewWork, ServiceStatus, WORK_LASTS, WorkEnd,
+};
 use weft_domain::{Activity, BucketPlace, CronSchedule, Timestamp};
 use weft_ports::{ActivityStore, Finished, MarketplaceStoreError, ScheduledBackups};
 
@@ -24,8 +26,7 @@ async fn scheduled(store: &impl ScheduledBackups, schedule: &str, at: Timestamp)
         service: of.id,
         team: of.team,
         place: BucketPlace::parse("https://s3.example.com", "auto", "backups", Some("weft")).unwrap(),
-        access_key: "AKIAEXAMPLE".into(),
-        sealed_secret: vec![1],
+        key: BackupKey::Own { access_key: "AKIAEXAMPLE".into(), sealed_secret: vec![1] },
         schedule: (!schedule.is_empty()).then(|| CronSchedule::parse(schedule).unwrap()),
         connected_at: at,
     };

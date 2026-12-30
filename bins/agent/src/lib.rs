@@ -45,6 +45,7 @@ mod hygiene;
 mod hygiene_collect;
 mod image_prune;
 mod keeping;
+mod kept_file;
 mod lasting;
 pub mod lines;
 mod lines_leaving;
@@ -95,7 +96,7 @@ use weft_adapter_system::SystemClock;
 use weft_contracts::{ApiError, RoutingTable};
 use weft_ports::{CommandRunner, ImageBuilder, Runtime, Source};
 
-use crate::apps::Apps;
+use crate::apps::{Apps, left::Left};
 pub use crate::beside::Beside;
 use crate::client::Client;
 pub use crate::config::Config;
@@ -105,6 +106,7 @@ pub use crate::lines_leaving::LinesLeaving;
 pub use crate::releases::{Moved, Releases};
 pub use crate::runtime_service::serve_runtime;
 use crate::sending::Report;
+pub(crate) use crate::table::last_routes;
 
 /// The agent's own readers of what reaches it from outside, which the fuzz targets reach (decision 0117): a folder
 /// someone uploaded to deploy, unpacked, and the sums a release is checked against.
@@ -205,7 +207,8 @@ impl std::fmt::Debug for Agent {
 }
 
 impl Agent {
-    pub fn new(
+    fn taking_over(
+        left: Left,
         config: Config,
         source: Box<dyn Source + Send + Sync>,
         runner: Box<dyn CommandRunner + Send + Sync>,
@@ -231,12 +234,8 @@ impl Agent {
         client.plain_processes(!runtime.takes_calls());
         let runtime: Arc<dyn Runtime + Send + Sync> = Arc::from(runtime);
         client.runs_services(services::CanRun::new(&runtime));
-        let apps = Arc::new(Apps::new(
-            config.data_dir.clone(),
-            Box::new(runtime),
-            config.start_timeout,
-            Box::new(SystemClock),
-        ));
+        let apps =
+            Arc::new(Apps::taking_over(left, Box::new(runtime), config.start_timeout, Box::new(SystemClock)));
         let crons = Arc::new(Crons::new(config.data_dir.clone(), &config.router));
         let deliverer = Arc::new(deliveries::Deliverer::new(config.data_dir.clone(), &config.router));
         let (working, shipping) = (Mutex::default(), Mutex::default());
@@ -334,11 +333,9 @@ impl Agent {
         let compared = holds.is_some();
         before_claim();
         let asked = Instant::now();
-        let claim = || self.client.claim(missing, holds.clone(), self.releases.went_back(), moves);
+        let claim = || self.releases.said_in(|back| self.client.claim(missing, holds.clone(), back, moves));
         let claimed = self.table.claimed_with(holds.as_ref(), claim)?;
         self.told_of_lines(claimed.lines_from);
-        // Answered: the release running is healthy, and what it went back from has been said.
-        self.releases.called_in();
         self.answers.called_in(self.apps.now().as_millis());
         if let Some(update) = claimed.update {
             return Ok(Turn::Update(update));
@@ -384,11 +381,6 @@ impl Agent {
         self.watch_bucket();
         Ok(())
     }
-}
-
-/// The routing table last written in `data_dir`, if there is one.
-pub(crate) fn last_routes(data_dir: &std::path::Path) -> Option<RoutingTable> {
-    serde_json::from_slice(&std::fs::read(data_dir.join("routes.json")).ok()?).ok()
 }
 
 #[cfg(test)]

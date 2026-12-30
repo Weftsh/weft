@@ -31,7 +31,7 @@ mod under_a_domain_deep_in_its_zone {
 
     async fn contract() -> (weft_testkit::dns::Domain<Cloudflare>, super::super::stand_in::Shared) {
         let account = account(&[("z-weft", "weft.test"), ("z-other", "other.test")]);
-        let dns = Cloudflare::at(&serve(Arc::clone(&account)).await, TOKEN, &[NESTED]);
+        let dns = Cloudflare::at(&serve(Arc::clone(&account)).await, TOKEN, &[NESTED], &Trust::default());
         (weft_testkit::dns::Domain::new(dns, NESTED), account)
     }
 
@@ -42,7 +42,8 @@ mod under_a_domain_deep_in_its_zone {
     fn a_cases_guard_removes_what_it_left_under_its_domain_alone() {
         run(async {
             let (domain, account) = contract().await;
-            let beside = Cloudflare::at(&serve(Arc::clone(&account)).await, TOKEN, &["weft.test"]);
+            let beside =
+                Cloudflare::at(&serve(Arc::clone(&account)).await, TOKEN, &["weft.test"], &Trust::default());
             beside.publish("shop.weft.test", &at(&["198.51.100.8"])).await.unwrap();
             domain.dns.publish(&domain.under("shop"), &at(&["198.51.100.7"])).await.unwrap();
             let proved = domain.under("_acme-challenge");
@@ -106,7 +107,12 @@ fn finds_the_zone_that_holds_each_domain_and_reads_a_shared_zone_once() {
     run(async {
         let account = account(&[("z-example", "example.test")]);
         let base = serve(Arc::clone(&account)).await;
-        let dns = Cloudflare::at(&base, TOKEN, &["apps.example.test", "preview.apps.example.test"]);
+        let dns = Cloudflare::at(
+            &base,
+            TOKEN,
+            &["apps.example.test", "preview.apps.example.test"],
+            &Trust::default(),
+        );
         dns.publish("shop.apps.example.test", &at(&["198.51.100.7"])).await.unwrap();
         dns.publish("main--shop.preview.apps.example.test", &at(&["198.51.100.8"])).await.unwrap();
         let mut left_behind = someone_elses("old", "A", "old.example.test", "192.0.2.9", MARK);
@@ -165,7 +171,7 @@ fn takes_a_change_another_control_plane_made_a_moment_before() {
 fn says_the_token_was_refused_and_what_it_needs() {
     run(async {
         let (_, account) = make().await;
-        let dns = Cloudflare::at(&serve(account).await, "not-the-token", &["weft.test"]);
+        let dns = Cloudflare::at(&serve(account).await, "not-the-token", &["weft.test"], &Trust::default());
         let Err(DnsError::Refused(why)) = dns.published().await else { panic!("a wrong token is refused") };
         assert!(why.contains("Authentication error (10000)") && why.contains("Zone → DNS → Edit"), "{why}");
     });
@@ -175,7 +181,7 @@ fn says_the_token_was_refused_and_what_it_needs() {
 fn says_when_no_zone_it_can_see_holds_a_domain() {
     run(async {
         let (_, account) = make().await;
-        let dns = Cloudflare::at(&serve(account).await, TOKEN, &["weft.example"]);
+        let dns = Cloudflare::at(&serve(account).await, TOKEN, &["weft.example"], &Trust::default());
         let Err(DnsError::Refused(why)) = dns.published().await else { panic!("no zone holds weft.example") };
         assert!(why.contains("no zone holding weft.example"), "{why}");
     });
@@ -198,7 +204,7 @@ fn is_unavailable_when_cloudflare_cannot_be_reached() {
     run(async {
         let held = weft_testkit::closed_port();
         let closed = format!("http://{}/client/v4", held.address());
-        let dns = Cloudflare::at(&closed, TOKEN, &["weft.test"]);
+        let dns = Cloudflare::at(&closed, TOKEN, &["weft.test"], &Trust::default());
         assert!(matches!(dns.published().await, Err(DnsError::Unavailable(_))));
     });
 }
@@ -253,7 +259,7 @@ fn refuses_a_challenge_outside_its_domains() {
 fn never_follows_a_redirect_off_its_api() {
     run(async {
         let vendor = weft_testkit::redirect::Redirecting::start();
-        let dns = Cloudflare::at(&vendor.url, TOKEN, &["weft.test"]);
+        let dns = Cloudflare::at(&vendor.url, TOKEN, &["weft.test"], &Trust::default());
         assert!(dns.publish("shop.weft.test", &at(&["203.0.113.7"])).await.is_err());
         vendor.assert_nothing_followed();
     });
@@ -296,7 +302,7 @@ fn says_how_long_to_wait_when_it_has_made_all_the_calls_it_may() {
 fn reads_no_more_of_an_answer_without_end_than_its_most() {
     run(async {
         let vendor = weft_testkit::endless::Endless::start();
-        let dns = Cloudflare::at(&vendor.url, TOKEN, &["weft.test"]);
+        let dns = Cloudflare::at(&vendor.url, TOKEN, &["weft.test"], &Trust::default());
         assert!(dns.publish("shop.weft.test", &at(&["203.0.113.7"])).await.is_err());
         vendor.assert_cut_off_at(weft_ports::MOST_ANSWER);
     });

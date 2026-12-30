@@ -83,7 +83,7 @@ fn what_a_rule_leaves_out_for_good_is_not_looked_at() {
 /// a file was mended.
 #[test]
 fn a_comment_with_an_issue_counts_above_an_entry_and_beside_it_in_any_layout() {
-    let cases: [(&str, &[&str], &str); 11] = [
+    let cases: [(&str, &[&str], &str); 12] = [
         ("ignores:\n  - \"a.rs\" # #1396\n  - b.rs\n", &["a.rs"], "ignores:\n  - \"\" # #1396\n  - b.rs\n"),
         ("ignores: [\"a.rs\", 'b.rs'] # #1396\n", &["a.rs", "b.rs"], "ignores: [\"\", \"\"] # #1396\n"),
         ("\"ignores\": [a.rs, # #1396\n  b.rs]\n", &["a.rs"], "\"ignores\": [\"\", # #1396\n  b.rs]\n"),
@@ -113,6 +113,12 @@ fn a_comment_with_an_issue_counts_above_an_entry_and_beside_it_in_any_layout() {
             "ignores:\n  - \"é#.rs\" # #1\n  - \"b # #2\"\n",
             &["é#.rs"],
             "ignores:\n  - \"\" # #1\n  - \"b # #2\"\n",
+        ),
+        // A lone `#` keeps two branches apart, and says nothing of what comes after it.
+        (
+            "ignores:\n  # #1\n  - a.rs\n  #\n  - b.rs\n  #\n  # For good.\n  - c.rs\n  #\n  - d.rs\n",
+            &["a.rs", "b.rs"],
+            "ignores:\n  # #1\n  - \"\"\n  #\n  - \"\"\n  #\n  # For good.\n  - c.rs\n  #\n  - d.rs\n",
         ),
         // Of the key, and of another list.
         ("# #1\nignores: # #2\n  - a.rs\n", &[], "# #1\nignores: # #2\n  - a.rs\n"),

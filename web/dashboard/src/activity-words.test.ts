@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { OPERATIONS, OPERATOR_ROUTES, ROUTES, TOKEN_ROUTES, type OperationId } from "@weft/sdk";
+import { type OperationId, OPERATIONS, OPERATOR_ROUTES, type Route, ROUTES, TOKEN_ROUTES } from "@weft/sdk";
 
 import { named, refused, runs, said, unsaid } from "./activity-words.ts";
 
@@ -53,12 +53,13 @@ test("every operation that changes something has its words", () => {
 });
 
 test("every operation's words read whole with only the names its route gives", () => {
-  const routes: Record<string, readonly [string, string, ...string[]]> = {
+  const routes: Record<string, Route> = {
     ...ROUTES,
     ...OPERATOR_ROUTES,
     ...TOKEN_ROUTES,
   };
-  for (const [id, [method, route]] of Object.entries(routes)) {
+  for (const [id, asked] of Object.entries(routes)) {
+    const [method, route = ""] = asked.split(" ");
     if (method === "GET") continue;
     const path = route.replace(/\{(\w+)\}/g, (_, name: string) => `the-${name}`);
     const words = said(`${id} ${path}`);
@@ -94,12 +95,13 @@ test("the same thing done again and again in a row is one entry, counted", () =>
 test("a path nobody can decode reads as it is written, and never throws", () => {
   const takedown = OPERATIONS["abuse.takedown"].path.replace(/\{\w+\}/, "%FF");
   assert.equal(said(`abuse.takedown ${takedown} (refused)`), "took %FF down");
-  const routes: Record<string, readonly [string, string, ...string[]]> = {
+  const routes: Record<string, Route> = {
     ...ROUTES,
     ...OPERATOR_ROUTES,
     ...TOKEN_ROUTES,
   };
-  for (const [id, [, route]] of Object.entries(routes)) {
+  for (const [id, asked] of Object.entries(routes)) {
+    const [, route = ""] = asked.split(" ");
     for (const odd of ["%FF", "%ZZ", "%", "%2", "%C3", "", "{}", "\u202e", "__proto__"]) {
       said(`${id} ${route.replace(/\{(\w+)\}/g, () => odd)} (refused)`);
     }

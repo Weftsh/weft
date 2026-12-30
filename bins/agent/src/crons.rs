@@ -23,6 +23,7 @@ use weft_contracts::{
 use weft_domain::{CronTask, DeploySpec, Timestamp};
 
 use crate::cron_commands::{CRON_PROCESS, Running, skipped};
+use crate::kept_file::read_if_there;
 
 const WATERMARK: &str = "crons.json";
 /// How long a cron's call may take: Vercel's longest function duration.
@@ -55,21 +56,39 @@ impl Crons {
         Self { data_dir, router: router.trim_end_matches('/').to_owned(), http, running }
     }
 
-    /// The minutes a check at `now` covers, or `None` when this minute is covered already.
+    /// The minutes a check at `now` covers, or `None` when this minute is covered already. It may be, too, where the
+    /// watermark is there and cannot be read: then nothing is due and it is written anew, for the next minute to go by.
     pub(crate) fn window(&self, now: Timestamp) -> Option<(u64, u64)> {
-        window(self.mark(), minute_of(now))
+        match self.mark() {
+            Ok(mark) => window(mark, minute_of(now)),
+            Err(error) => {
+                tracing::error!(path = WATERMARK, %error, "cannot read which minutes are covered: no cron runs this time");
+                let anew = self.cover(minute_of(now));
+                anew.unwrap_or_else(|error| tracing::error!(%error, "nor can that be written anew"));
+                None
+            }
+        }
     }
 
-    fn mark(&self) -> Option<u64> {
-        let bytes = std::fs::read(self.data_dir.join(WATERMARK)).ok()?;
-        serde_json::from_slice::<Watermark>(&bytes).ok().map(|w| w.covered_through)
+    fn mark(&self) -> std::io::Result<Option<u64>> {
+        let held = read_if_there(&self.data_dir.join(WATERMARK))?;
+        Ok(held.and_then(|held| serde_json::from_slice::<Watermark>(&held).ok()).map(|w| w.covered_through))
+    }
+
+    /// Moves the watermark to the minute `through`.
+    fn cover(&self, through: u64) -> Result<(), String> {
+        let json = serde_json::to_vec(&Watermark { covered_through: through }).map_err(|e| e.to_string())?;
+        let temp = self.data_dir.join(format!(".{WATERMARK}.tmp"));
+        std::fs::write(&temp, json)
+            .and_then(|()| std::fs::rename(&temp, self.data_dir.join(WATERMARK)))
+            .map_err(|e| format!("cannot write {WATERMARK}, so no cron runs: {e}"))
     }
 
     /// When this server's clock was ahead and has been set right since the last check, a line saying so for each
     /// production here that has crons, by project and revision. Asked before `take`, which moves the watermark that
     /// says it.
     fn set_right(&self, table: &RoutingTable, now: Timestamp) -> Vec<(String, String, String)> {
-        let ahead = self.mark().and_then(|mark| clock_was_ahead(mark, minute_of(now)));
+        let ahead = self.mark().ok().flatten().and_then(|mark| clock_was_ahead(mark, minute_of(now)));
         let Some(minutes) = ahead else { return Vec::new() };
         let text = format!(
             "this server's clock was {minutes} minutes ahead and has been set right: a cron it ran early runs again at \
@@ -86,11 +105,7 @@ impl Crons {
         table: &RoutingTable,
         (after, through): (u64, u64),
     ) -> Result<Vec<DueCron>, String> {
-        let json = serde_json::to_vec(&Watermark { covered_through: through }).map_err(|e| e.to_string())?;
-        let temp = self.data_dir.join(format!(".{WATERMARK}.tmp"));
-        std::fs::write(&temp, json)
-            .and_then(|()| std::fs::rename(&temp, self.data_dir.join(WATERMARK)))
-            .map_err(|e| format!("cannot write {WATERMARK}, so no cron runs: {e}"))?;
+        self.cover(through)?;
         let specs = self.production_here(table);
         let production =
             specs.iter().map(|(project, revision, host, spec)| Production { project, revision, host, spec });
@@ -379,3 +394,7 @@ mod tests {
         assert_eq!(due(serde_json::Value::Null), 1, "an app that is not moving");
     }
 }
+
+#[cfg(test)]
+#[path = "crons_tests.rs"]
+mod unread_tests;

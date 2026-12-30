@@ -31,3 +31,11 @@ command = "sh tools/lib/linked-tmp.sh"
 [[profile.default.scripts]]
 filter = "package(xtask) or package(weft-cli) or package(weft-folders)"
 setup = "linked-tmp"
+
+# The container tests make their networks with a device that a cloud sandbox holds for root alone: the script opens it.
+[scripts.setup.open-tun]
+command = "bash tools/lib/open-tun.sh"
+
+[[profile.default.scripts]]
+filter = "package(weft-adapter-runc)"
+setup = "open-tun"

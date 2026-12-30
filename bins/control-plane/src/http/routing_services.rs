@@ -88,13 +88,13 @@ fn runtime(service: &MarketplaceService) -> Option<&'static RuntimeSpec> {
 /// Another text whenever `GET /v1/agent/services` would answer `asking` something else, or a service of its own stands
 /// otherwise; `None` while it has nothing to run or remove. It is a digest of what that answer is made of and of no
 /// secret: for a password and a bucket's key stand the keys this control plane opens them with, and when the bucket was
-/// configured.
+/// configured, by the service and, where it is the team's own, by the team.
 fn to_run(read: &TeamReading, asking: &ServerId, now: Timestamp) -> Option<String> {
     let mut made_of = String::new();
     for service in read.services.services.iter().filter(|service| service.server.as_ref() == Some(asking)) {
         let mut service = service.clone();
         service.settle(now);
-        let bucket = read.services.buckets.iter().find(|(of, _)| of == &service.id).map(|(_, at)| at);
+        let bucket = read.services.buckets.iter().find(|(of, ..)| of == &service.id);
         let work = service.work.as_ref().map(|work| (&work.id, work.until, bucket));
         let runs = (&service.image, service.memory_mb, runtime(&service));
         let _ = writeln!(made_of, "{:?}", (&service.id, &service.name, service.status, runs, work));

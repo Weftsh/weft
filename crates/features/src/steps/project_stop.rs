@@ -4,12 +4,12 @@
 use std::sync::Arc;
 
 use cucumber::{given, then, when};
-use tokio::time::Instant;
 
 use super::command_crons::lines_from;
 use super::https::ANSWERED_WITHIN;
 use super::jobs::key_of;
 use super::projects::weft;
+use super::time_that_ran::Limit;
 use crate::world::{TOKEN, Weft};
 
 /// Answers a GET with its GREETING, and writes the path of each request that Weft makes to it into `calls.txt`.
@@ -49,13 +49,13 @@ fn an_app_with_a_worker_and_a_cron(world: &mut Weft, repo: String, path: String,
 #[when("the server has ended shop")]
 #[then("the server has ended shop")]
 async fn the_server_has_ended_shop(world: &mut Weft) {
-    let since = Instant::now();
+    let limit = Limit::of(ANSWERED_WITHIN);
     loop {
         let shop = weft(world, "weft projects get shop", TOKEN).await;
         if shop.stdout.contains("and nothing of it runs") {
             return;
         }
-        assert!(since.elapsed() < ANSWERED_WITHIN, "{}{}", shop.stdout, shop.stderr);
+        assert!(!limit.is_over(), "{}{}", shop.stdout, shop.stderr);
         takes_a_turn(world).await;
     }
 }
@@ -68,7 +68,7 @@ async fn takes_a_turn(world: &Weft) {
 #[then(regex = r#"^shop's worker has said "([^"]+)" (once|twice)$"#)]
 async fn the_worker_has_said(world: &mut Weft, text: String, times: String) {
     let expected = if times == "once" { 1 } else { 2 };
-    let since = Instant::now();
+    let limit = Limit::of(ANSWERED_WITHIN);
     loop {
         let lines = lines_from(world, "weft logs shop", "worker").await;
         let said = lines.iter().filter(|line| line.contains(&text)).count();
@@ -76,7 +76,7 @@ async fn the_worker_has_said(world: &mut Weft, text: String, times: String) {
             return;
         }
         // Its line is sent with a turn after it was written.
-        assert!(said < expected && since.elapsed() < ANSWERED_WITHIN, "{lines:#?}");
+        assert!(said < expected && !limit.is_over(), "{lines:#?}");
         takes_a_turn(world).await;
     }
 }

@@ -4599,6 +4599,7 @@ dependencies = [
  "ureq",
  "weft-domain",
  "weft-ports",
+ "weft-reach",
  "weft-testkit",
 ]
 
@@ -4612,6 +4613,7 @@ dependencies = [
  "ureq",
  "weft-domain",
  "weft-ports",
+ "weft-reach",
  "weft-testkit",
 ]
 
@@ -4678,6 +4680,7 @@ dependencies = [
  "ureq",
  "weft-domain",
  "weft-ports",
+ "weft-reach",
  "weft-testkit",
 ]
 
@@ -4832,6 +4835,7 @@ dependencies = [
  "ureq",
  "weft-domain",
  "weft-ports",
+ "weft-reach",
  "weft-testkit",
  "xmlparser",
 ]
@@ -5269,6 +5273,7 @@ dependencies = [
  "rcgen",
  "rustix",
  "rustls",
+ "tokio",
  "tracing",
  "tracing-subscriber",
  "weft-domain",

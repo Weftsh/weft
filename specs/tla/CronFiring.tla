@@ -23,6 +23,10 @@
 (* means those minutes are covered: a small step back fires nothing twice. *)
 (* One further past it was left by a wrong clock and counts as none.       *)
 (*                                                                         *)
+(* A watermark may be there and not be readable (a disk that fails). Which *)
+(* minutes it covers is then not known: the check that finds it so writes  *)
+(* it anew, up to now, and fires nothing.                                  *)
+(*                                                                         *)
 (* Naive = TRUE: no watermark; a check fires the current minute whenever   *)
 (* this server is production, as a loop that asks "does the schedule match *)
 (* now?" would.                                                            *)
@@ -30,6 +34,8 @@
 (* covers the current minute again.                                        *)
 (* Trusting = TRUE: any watermark past the clock means covered, as agents  *)
 (* before 21 December 2026 read it.                                        *)
+(* Guessing = TRUE: a watermark that cannot be read counts as none, as     *)
+(* agents before 30 December 2026 took it.                                 *)
 (* Moving names which of its parts in a move a server fires in: "home" is  *)
 (* where production is placed, leaving or arrived; "routed" is every       *)
 (* server that routes it, as the agent once did; "arrived" leaves out the  *)
@@ -45,10 +51,12 @@ CONSTANTS
     Offsets,        \* how far ahead a server's clock may be, in minutes, 0 among them
     Drifting,       \* the servers whose clocks may be off
     MaxClockMoves,  \* how often a clock may be set, wrong or right
+    MaxUnreads,     \* how often a watermark may stop being readable
     Slip,           \* how far past the clock a watermark still means covered
     Naive,
     Forgetful,
     Trusting,
+    Guessing,
     Moving
 
 ASSUME Moving \in {"home", "routed", "arrived"}
@@ -63,6 +71,8 @@ VARIABLES
     back,       \* back[s]: how often s's clock went back further than Slip
     mark,       \* each agent's watermark: the last minute it covered; Never before its first start
     fired,      \* fired[s][m]: how often server s fired scheduled minute m (capped at 3)
+    unread,     \* unread[s]: whether s's watermark is there and cannot be read
+    unreads,    \* how often one stopped being readable
     kept,       \* whether production's server fired in the last minute
     held,       \* servers that have held production at some point
     to,         \* the server a move not yet switched takes production to, or None
@@ -70,7 +80,8 @@ VARIABLES
     booked      \* how often a move was booked
 
 moving == <<to, forwards, booked>>
-vars == <<now, prod, deploys, up, off, moves, back, mark, fired, kept, held, moving>>
+reading == <<unread, unreads>>
+vars == <<now, prod, deploys, up, off, moves, back, mark, fired, kept, held, moving, reading>>
 
 None == "none"
 Never == -2
@@ -78,7 +89,7 @@ Max(S) == CHOOSE x \in S: \A y \in S: y <= x
 Minutes == 0..(MaxMinute + Max(Offsets))
 Clock(s) == now + off[s]
 \* The watermark a check goes by: one a wrong clock left counts as none, which covers the current minute alone.
-After(s) == IF ~Trusting /\ mark[s] > Clock(s) + Slip THEN Clock(s) - 1 ELSE mark[s]
+After(s) == IF unread[s] \/ (~Trusting /\ mark[s] > Clock(s) + Slip) THEN Clock(s) - 1 ELSE mark[s]
 
 \* The last minutes, in which nothing moves and production's server runs and checks in each, so the model can ask what a
 \* settled one does: as many as a watermark may be ahead, one in which it is read, and the one asked about.
@@ -99,12 +110,14 @@ Init ==
     /\ to = None
     /\ forwards = {}
     /\ booked = 0
+    /\ unread = [s \in Servers |-> FALSE]
+    /\ unreads = 0
 
 Tick ==
     /\ now < MaxMinute
     /\ (Settled /\ prod # None) => (up[prod] /\ After(prod) >= Clock(prod))
     /\ now' = now + 1
-    /\ UNCHANGED <<prod, deploys, up, off, moves, back, mark, fired, kept, held, moving>>
+    /\ UNCHANGED <<prod, deploys, up, off, moves, back, mark, fired, kept, held, moving, reading>>
 
 \* A deploy built on s goes live.
 Deploy(s) ==
@@ -115,7 +128,7 @@ Deploy(s) ==
     /\ held' = held \cup {s}
     /\ to' = None
     /\ forwards' = {}
-    /\ UNCHANGED <<now, up, off, moves, back, mark, fired, kept, booked>>
+    /\ UNCHANGED <<now, up, off, moves, back, mark, fired, kept, booked, reading>>
 
 \* A move is booked: s has the build from here on, and production stays where it is until the switch.
 Book(s) ==
@@ -126,7 +139,7 @@ Book(s) ==
     /\ to' = s
     /\ forwards' = forwards \ {s}
     /\ booked' = booked + 1
-    /\ UNCHANGED <<now, prod, deploys, up, off, moves, back, mark, fired, kept, held>>
+    /\ UNCHANGED <<now, prod, deploys, up, off, moves, back, mark, fired, kept, held, reading>>
 
 Switch ==
     /\ ~Settled
@@ -135,13 +148,13 @@ Switch ==
     /\ held' = held \cup {to}
     /\ forwards' = forwards \cup {prod}
     /\ to' = None
-    /\ UNCHANGED <<now, deploys, up, off, moves, back, mark, fired, kept, booked>>
+    /\ UNCHANGED <<now, deploys, up, off, moves, back, mark, fired, kept, booked, reading>>
 
 \* The forwarding window ends, or the custom domain no longer reaches s.
 Forget(s) ==
     /\ s \in forwards
     /\ forwards' = forwards \ {s}
-    /\ UNCHANGED <<now, prod, deploys, up, off, moves, back, mark, fired, kept, held, to, booked>>
+    /\ UNCHANGED <<now, prod, deploys, up, off, moves, back, mark, fired, kept, held, to, booked, reading>>
 
 \* Server s's clock is set: wrong, or right again.
 SetClock(s, ahead) ==
@@ -152,18 +165,28 @@ SetClock(s, ahead) ==
     /\ off' = [off EXCEPT ![s] = ahead]
     /\ moves' = moves + 1
     /\ back' = IF ahead + Slip < off[s] THEN [back EXCEPT ![s] = @ + 1] ELSE back
-    /\ UNCHANGED <<now, prod, deploys, up, mark, fired, kept, held, moving>>
+    /\ UNCHANGED <<now, prod, deploys, up, mark, fired, kept, held, moving, reading>>
 
 Start(s) ==
     /\ ~up[s]
     /\ up' = [up EXCEPT ![s] = TRUE]
     /\ mark' = IF mark[s] = Never \/ Forgetful THEN [mark EXCEPT ![s] = Clock(s) - 1] ELSE mark
-    /\ UNCHANGED <<now, prod, deploys, off, moves, back, fired, kept, held, moving>>
+    /\ UNCHANGED <<now, prod, deploys, off, moves, back, fired, kept, held, moving, reading>>
 
 Crash(s) ==
     /\ up[s]
     /\ up' = [up EXCEPT ![s] = FALSE]
-    /\ UNCHANGED <<now, prod, deploys, off, moves, back, mark, fired, kept, held, moving>>
+    /\ UNCHANGED <<now, prod, deploys, off, moves, back, mark, fired, kept, held, moving, reading>>
+
+\* Server s's watermark, written once, can no longer be read.
+Unread(s) ==
+    /\ ~Settled
+    /\ unreads < MaxUnreads
+    /\ mark[s] # Never
+    /\ ~unread[s]
+    /\ unread' = [unread EXCEPT ![s] = TRUE]
+    /\ unreads' = unreads + 1
+    /\ UNCHANGED <<now, prod, deploys, up, off, moves, back, mark, fired, kept, held, moving>>
 
 Bump(n) == IF n < 3 THEN n + 1 ELSE 3
 
@@ -181,18 +204,19 @@ Check(s) ==
             /\ UNCHANGED mark
        ELSE /\ After(s) < Clock(s)
             /\ mark' = [mark EXCEPT ![s] = Clock(s)]
-            /\ fired' = IF Fires(s)
+            /\ fired' = IF Fires(s) /\ (Guessing \/ ~unread[s])
                         THEN [fired EXCEPT ![s] =
                                 [m \in Minutes |-> IF m > After(s) /\ m <= Clock(s) THEN Bump(@[m]) ELSE @[m]]]
                         ELSE fired
     /\ kept' = (kept \/ (prod = s /\ now = MaxMinute))
-    /\ UNCHANGED <<now, prod, deploys, up, off, moves, back, held, moving>>
+    /\ unread' = [unread EXCEPT ![s] = FALSE]
+    /\ UNCHANGED <<now, prod, deploys, up, off, moves, back, held, moving, unreads>>
 
 Next ==
     \/ Tick
     \/ Switch
     \/ \E s \in Servers:
-        \/ Deploy(s) \/ Start(s) \/ Crash(s) \/ Check(s) \/ Book(s) \/ Forget(s)
+        \/ Deploy(s) \/ Start(s) \/ Crash(s) \/ Check(s) \/ Book(s) \/ Forget(s) \/ Unread(s)
         \/ \E ahead \in Offsets: SetClock(s, ahead)
 
 Spec == Init /\ [][Next]_vars /\ WF_vars(Tick) /\ \A s \in Servers: WF_vars(Check(s))
@@ -205,6 +229,8 @@ TypeOK ==
     /\ mark \in [Servers -> {Never, -1} \cup Minutes]
     /\ fired \in [Servers -> [Minutes -> 0..3]]
     /\ kept \in BOOLEAN
+    /\ unread \in [Servers -> BOOLEAN]
+    /\ unreads \in 0..MaxUnreads
     /\ to \in Servers \cup {None}
     /\ to # None => to # prod
     /\ forwards \subseteq Servers \ {prod}
@@ -221,9 +247,9 @@ OnlyProductionFires ==
 OnlyItsHomeFires == [][\A s \in Servers: fired'[s] # fired[s] => prod = s]_vars
 
 \* And that one fires the minute it checks in, the server a move is taking production off included: the server it
-\* moves to has covered that minute already, so nobody would.
+\* moves to has covered that minute already, so nobody would. All but the check that could not read its watermark.
 ItsHomeAlwaysFires ==
-    [][\A s \in Servers: up[s] /\ up'[s] /\ mark'[s] # mark[s] /\ prod = s => fired'[s][Clock(s)] > 0]_vars
+    [][\A s \in Servers: up[s] /\ up'[s] /\ mark'[s] # mark[s] /\ ~unread[s] /\ prod = s => fired'[s][Clock(s)] > 0]_vars
 
 \* Once production stays put on a running server whose clock is right, whatever its clock said before, its schedule
 \* fires: in the last minute, always.

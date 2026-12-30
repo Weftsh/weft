@@ -5,6 +5,7 @@ use serde::Deserialize;
 use serde_json::json;
 use weft_domain::{MachineId, MonthlyPrice};
 use weft_ports::{ComputeProvider, Machine, NewMachine, ProviderError};
+use weft_reach::Trust;
 
 use crate::pages::{Lists, NextPage};
 use crate::{Api, blocking, digitalocean_ips, machine_id, named, price, read};
@@ -12,18 +13,12 @@ use crate::{Api, blocking, digitalocean_ips, machine_id, named, price, read};
 /// The image every droplet starts from.
 const IMAGE: &str = "ubuntu-24-04-x64";
 
-/// Where its API is, unless a client is made [`at`](DigitalOcean::at) another address.
+/// Where its own API is.
 pub const API: &str = "https://api.digitalocean.com";
 
 #[derive(Debug, Clone)]
 pub struct DigitalOcean {
     api: Api,
-}
-
-impl Default for DigitalOcean {
-    fn default() -> Self {
-        Self::at(API)
-    }
 }
 
 #[derive(Deserialize)]
@@ -109,9 +104,9 @@ fn next(body: &serde_json::Value) -> Result<Option<NextPage>, ProviderError> {
 }
 
 impl DigitalOcean {
-    /// DigitalOcean's API at another address: a stand-in in tests.
-    pub fn at(base: &str) -> Self {
-        Self { api: Api::at(base, "DigitalOcean", Lists { per_page: 200, next, message }) }
+    /// DigitalOcean's API at `base`: its own ([`API`]), a proxy, or a stand-in in tests.
+    pub fn at(base: &str, trust: &Trust) -> Self {
+        Self { api: Api::at(base, "DigitalOcean", Lists { per_page: 200, next, message }, trust) }
     }
 }
 

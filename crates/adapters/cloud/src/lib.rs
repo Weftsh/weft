@@ -54,6 +54,7 @@ use std::time::Duration;
 use serde::de::DeserializeOwned;
 use weft_domain::{MachineId, MonthlyPrice};
 use weft_ports::{MOST_ANSWER, ProviderError, text_at_most};
+use weft_reach::Trust;
 
 pub use digitalocean::{API as DIGITALOCEAN_API, DigitalOcean};
 pub use hetzner::{API as HETZNER_API, Hetzner};
@@ -85,18 +86,16 @@ struct Answer {
 }
 
 impl Api {
-    fn at(base: &str, name: &'static str, lists: pages::Lists) -> Self {
-        let http = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .timeout_global(Some(CALL_LIMIT))
-            // Its own host alone: a redirect is never followed (decision 0111).
-            .max_redirects(0)
-            // Each call on a connection of its own. One kept for the next may be closed by the provider just as that
-            // call is written on it, and nobody knows then whether a server was made or removed (#2234).
-            .max_idle_connections(0)
-            .user_agent("weft-autoscaler")
-            .build()
-            .into();
+    fn at(base: &str, name: &'static str, lists: pages::Lists, trust: &Trust) -> Self {
+        // Each call on a connection of its own (#2234), to a server whose certificate `trust` takes (decision 2228).
+        let http = trust.agent(|config| {
+            config
+                .http_status_as_error(false)
+                .timeout_global(Some(CALL_LIMIT))
+                // Its own host alone: a redirect is never followed (decision 0111).
+                .max_redirects(0)
+                .user_agent("weft-autoscaler")
+        });
         Self { base: base.trim_end_matches('/').to_owned(), http, name, lists }
     }
 

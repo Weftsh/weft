@@ -80,7 +80,12 @@ async fn send(dir: &TempDir, request: Request) -> (StatusCode, HeaderMap, String
 
 /// What `state`'s router answers `request`.
 async fn answer(state: RouterState, request: Request) -> (StatusCode, HeaderMap, String) {
-    let response = router(std::sync::Arc::new(state)).oneshot(request).await.unwrap();
+    answer_of(&std::sync::Arc::new(state), request).await
+}
+
+/// The same of one that is asked more than once.
+async fn answer_of(state: &std::sync::Arc<RouterState>, request: Request) -> (StatusCode, HeaderMap, String) {
+    let response = router(std::sync::Arc::clone(state)).oneshot(request).await.unwrap();
     let (status, headers) = (response.status(), response.headers().clone());
     let body = response.into_body().collect().await.unwrap().to_bytes();
     (status, headers, String::from_utf8_lossy(&body).into_owned())
@@ -137,6 +142,24 @@ async fn fills_the_variables_a_route_lists_from_what_its_agent_kept() {
     let (status, headers, _) = send(&dir, request("GET", "/go", "")).await;
     let location = headers["location"].to_str().unwrap();
     assert_eq!((status, location), (StatusCode::TEMPORARY_REDIRECT, "https://example.org/go"));
+}
+
+/// What it cannot read may be a key the route adds, and the app would be asked without it.
+#[tokio::test]
+async fn sends_nothing_on_while_a_routes_variables_cannot_be_read_and_fills_them_once_they_can() {
+    let dir = data(Some(&echo_app().await), None);
+    let kept = dir.path().join("builds/prj_1/rev_1.route-env.json");
+    // A link that points to itself: there, and no read of it works, for root neither.
+    std::os::unix::fs::symlink(&kept, &kept).unwrap();
+    let state = std::sync::Arc::new(RouterState::new(dir.path()));
+    let (status, headers, body) = answer_of(&state, request("GET", "/env/x", "")).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(body, "This app is not ready on this server yet. Try again in a moment.\n");
+    assert!(headers.get("x-app").is_none(), "the app was asked");
+    std::fs::remove_file(&kept).unwrap();
+    std::fs::write(&kept, r#"{"SECTION": "docs"}"#).unwrap();
+    let (_, _, body) = answer_of(&state, request("GET", "/env/x", "")).await;
+    assert!(body.starts_with("GET | /docs/x |"), "{body}");
 }
 
 #[tokio::test]

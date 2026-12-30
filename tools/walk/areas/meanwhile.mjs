@@ -1,7 +1,7 @@
 // What goes on on a server while it builds something that takes minutes, and what its agent waits for no longer than it
 // should: a repository that says nothing, a build it lacks, an app that prints, an agent that stops half way.
 // Covers: bins/agent/src/{building,build_logs,missing,minutes,last_words,restarts,crons,app_states,lines,sealed,sending}
-// Covers: bins/agent/src/{gone_builds,builds_here}
+// Covers: bins/agent/src/{gone_builds,builds_here,shipping}
 // Covers: crates/domain/src/{log_line,app_states} crates/contracts/src/app_states crates/ports/src/app_states
 // Covers: crates/application/src/{rebuilds,builds} bins/control-plane/src/http/app_states
 // Covers: crates/adapters/postgres/src/app_states crates/adapters/{git,process}
@@ -111,6 +111,17 @@ const begin = () => {
       const before = await count();
       await until("its cron to run twice more", async () => (await count()) >= before + 2, { timeout: 150_000 / PATIENCE, every: 1000 });
     },
+    unread: async () => {
+      const kept = `${box.data}/crons.json`;
+      const calls = async (minute) => (await quietly(() => bea.weft("--json logs mw-ticks --lines 1000", { code: 0, max: 1e8 }))).json().lines.filter((l) => /^GET \/api\/tick answered/.test(l.text) && Math.floor(l.at / 60_000) === minute).length;
+      const minute = await until("its cron to be called this minute", async () => { const now = Math.floor(Date.now() / 60_000); return Date.now() % 60_000 < 45_000 && (await calls(now)) === 1 && now; }, { timeout: 90_000 / PATIENCE, every: 500 });
+      // A link that points to itself: there, and no read of it works. Put there in one step, as the agent looks each second.
+      fs.symlinkSync(kept, `${kept}.walk`);
+      fs.renameSync(`${kept}.walk`, kept);
+      await until("the server to write it anew", () => fs.lstatSync(kept).isFile(), { timeout: soon, every: 200 });
+      await until("the next minute's call", async () => (await calls(minute + 1)) === 1, { timeout: 90_000 / PATIENCE, every: 1000 });
+      equal(await calls(minute), 1, "how often the cron was called in the minute its server could not read of");
+    },
   };
   for (const [name, fn] of Object.entries(parts)) came[name] = fn().then(() => undefined, (error) => error);
 };
@@ -129,12 +140,32 @@ await step("meanwhile a rollback is what production serves", () => what("back", 
 await step("meanwhile an app that crashes is started again, and its last words are in its log", () => what("falls", "within seconds"));
 await step("meanwhile a project deleted answers nobody", () => what("gone", "within seconds"), { guarded: true });
 await step("meanwhile a cron runs each minute", () => what("ticks", "twice in the build's time"));
+await step("meanwhile a server that cannot read which minute its crons ran in last calls none of them twice", () => what("unread", "once in that minute, and once in the next"));
 await step("and the build goes on through all of it, to its end", async () => {
   const list = (await quietly(() => bea.weft("--json deployments list mw-long", { code: 0 }))).json();
   equal((list.deployments ?? list)[0].status, "building", "the build, once the last of that was seen");
   await built("mw-long", { id: long.id, ...mine(), timeout: 250_000 });
   await until("mw-long to answer", async () => (await at(await address("mw-long", mine()))).text === "long\n", { timeout: 60_000 });
 }, { timeout: 300_000 });
+
+await step("a minute of who came to an app that its server cannot read at first is in the app's log once it can be", async () => {
+  const project = (await quietly(() => bea.weft("--json projects get mw-gate", { code: 0 }))).json().id;
+  const at = Math.floor(Date.now() / 60_000) * 60_000 - 120_000;
+  const minute = `${box.data}/access/${at}.json`;
+  const text = "refused mw-walker (GitHub) from 198.51.100.7 at mw-gate: 1 request";
+  fs.mkdirSync(`${box.data}/access`, { recursive: true });
+  // As the server's router leaves one, but for what it holds: a link that points to itself, which no read of it gets past.
+  fs.rmSync(minute, { force: true });
+  fs.symlinkSync(minute, minute);
+  await until("the server to say that it cannot read it", () => box.said().split("\n").some((l) => l.includes(minute) && l.includes("cannot read a minute of the access log")), { timeout: 60_000 });
+  lacks(await logs("mw-gate"), "mw-walker", "the app's log meanwhile");
+  check(fs.lstatSync(minute).isSymbolicLink(), "the minute was removed unsent");
+  const whole = `${box.data}/access/.${at}.walk`;
+  fs.writeFileSync(whole, JSON.stringify([{ project, revision: gate.one.id, process: "access", at, text }]));
+  fs.renameSync(whole, minute);
+  await until("the app's log to have it", async () => (await logs("mw-gate")).includes(text), { timeout: 60_000 });
+  await until("the server to let go of it", () => !fs.existsSync(minute), { timeout: 60_000 });
+}, { guarded: true });
 
 /** Takes a deployment's build off the server's disk, as when it was removed to make room. */
 const remove = (one) => {

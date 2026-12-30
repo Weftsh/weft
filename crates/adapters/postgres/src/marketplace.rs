@@ -1,11 +1,12 @@
 //! `MarketplaceStore` on Postgres (decision 0214).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use sqlx::{Postgres, Transaction};
 use weft_domain::marketplace::{
-    BackupRecord, Deletion, MAX_SERVICES, MarketplaceBackupConfig, MarketplaceLink, MarketplaceName,
-    MarketplaceService, NewWork, ServiceChange, ServiceStatus, ServiceWork, TemplateId, WorkEnd,
+    BackupRecord, BackupsTo, Deletion, MAX_SERVICES, MarketplaceBackupConfig, MarketplaceLink,
+    MarketplaceName, MarketplaceService, NewWork, ServiceChange, ServiceStatus, ServiceWork, TemplateId,
+    WorkEnd,
 };
 use weft_domain::{BackupId, EnvTarget, ProjectId, ServerId, ServiceId, ServiceWorkId, TeamId, Timestamp};
 use weft_ports::{Deletes, Finished, MarketplaceStore, MarketplaceStoreError, NewLink, Relinked};
@@ -308,11 +309,11 @@ impl MarketplaceStore for PgStores {
         crate::marketplace_backups::backup_config(&self.pool, team, service).await
     }
 
-    async fn backup_configured_ids(
+    async fn backups_to(
         &self,
         team: &TeamId,
-    ) -> Result<BTreeSet<ServiceId>, MarketplaceStoreError> {
-        crate::marketplace_backups::backup_configured_ids(self, team).await
+    ) -> Result<BTreeMap<ServiceId, BackupsTo>, MarketplaceStoreError> {
+        crate::marketplace_backups::backups_to(self, team).await
     }
 
     async fn clear_backup_config(

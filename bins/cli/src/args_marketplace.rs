@@ -73,7 +73,8 @@ pub enum MarketplaceCommand {
         #[arg(long)]
         no_redeploy: bool,
     },
-    /// Configure BYO-S3 backup credentials for a stateful marketplace service (Coming soon: nothing can be provisioned yet)
+    /// Say where a stateful marketplace service is backed up to: the team's own bucket, or another with its key (Coming
+    /// soon: nothing can be provisioned yet)
     BackupConfig(BackupConfigArgs),
     /// Start an on-demand backup to the service's BYO-S3 bucket (Coming soon: nothing can be provisioned yet)
     Backup {
@@ -94,27 +95,35 @@ pub enum MarketplaceCommand {
     },
 }
 
-/// BYO-S3 backup credentials on the CLI. The secret is never an argv: set `WEFT_BACKUP_SECRET` or
+/// The team's own bucket (`--own-bucket`), or another with its key. That secret is never an argv: set `WEFT_BACKUP_SECRET` or
 /// pipe one line (`--secret-stdin`). Debug omits `access_key`.
 #[derive(Clone, PartialEq, Eq, Args)]
 pub struct BackupConfigArgs {
     /// The marketplace service's name
     pub service: String,
     /// S3 endpoint URL
-    pub endpoint: String,
+    #[arg(required_unless_present = "own_bucket", conflicts_with = "own_bucket")]
+    pub endpoint: Option<String>,
     /// S3 region
-    pub region: String,
+    #[arg(required_unless_present = "own_bucket")]
+    pub region: Option<String>,
     /// Bucket name
-    pub bucket: String,
+    #[arg(required_unless_present = "own_bucket")]
+    pub bucket: Option<String>,
     /// Access key id
-    pub access_key: String,
-    /// Read the secret from WEFT_BACKUP_SECRET or one piped line (never an argument)
+    #[arg(required_unless_present = "own_bucket")]
+    pub access_key: Option<String>,
+    /// Use the bucket the team has connected (`weft storage connect`), with its key: whoever can read that bucket can read
+    /// these backups
     #[arg(long)]
+    pub own_bucket: bool,
+    /// Read the secret from WEFT_BACKUP_SECRET or one piped line (never an argument)
+    #[arg(long, conflicts_with = "own_bucket")]
     pub secret_stdin: bool,
     /// Optional object prefix
-    #[arg(long)]
+    #[arg(long, conflicts_with = "own_bucket")]
     pub prefix: Option<String>,
-    /// Optional cron for scheduled backups
+    /// Cron for scheduled backups. Left out, a schedule it had is gone and it is backed up only when asked
     #[arg(long)]
     pub schedule: Option<String>,
 }
@@ -123,6 +132,7 @@ impl fmt::Debug for BackupConfigArgs {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("BackupConfigArgs")
             .field("service", &self.service)
+            .field("own_bucket", &self.own_bucket)
             .field("endpoint", &self.endpoint)
             .field("region", &self.region)
             .field("bucket", &self.bucket)

@@ -142,20 +142,25 @@ impl Apps {
     }
 
     /// Restores a process from its snapshot, its record taken away first so nothing restores it twice; starts
-    /// it afresh when it has none or the restore fails. Its snapshot is forgotten either way.
+    /// it afresh when it has none, and when it cannot be read or restored, which its project's log then says. Its
+    /// snapshot is forgotten either way.
     fn bring_back(&self, process: &WantedProcess) -> Result<(), String> {
         // Claimed before its record goes: it is no other's while it is restored.
         let _claim = self.snapshots.port(&process.id).map(|port| self.claims.keep(port));
+        let afresh = |could_not: &str, reason: String| {
+            let text = format!(
+                "could not {could_not} the snapshot of {}, so it starts afresh: {reason}",
+                process.id
+            );
+            self.note(&process.project, &process.revision, "wake", text);
+            self.start(process)
+        };
         let woken = match self.snapshots.take(&process.id) {
-            None => self.start(process),
-            Some(record) => self.restore(process, record.port).or_else(|reason| {
-                let text = format!(
-                    "could not restore the snapshot of {}, so it starts afresh: {reason}",
-                    process.id
-                );
-                self.note(&process.project, &process.revision, "wake", text);
-                self.start(process)
-            }),
+            Ok(None) => self.start(process),
+            Ok(Some(record)) => {
+                self.restore(process, record.port).or_else(|reason| afresh("restore", reason))
+            }
+            Err(reason) => afresh("read", reason),
         };
         drop(self.forget_snapshot(&process.id));
         woken

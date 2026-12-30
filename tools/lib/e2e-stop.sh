@@ -56,6 +56,21 @@ weft_e2e_stop_server() {
 # in a view of its own: unshare --mount --propagation private sh -c "$WEFT_E2E_VIEW" <file> <program> [argument]...
 # shellcheck disable=SC2016
 WEFT_E2E_VIEW='while read -r own; do [ ! -d "$own" ] || mount --bind "$own" "${own%/*}" || exit 1; done <"$0"; exec "$@"'
+# weft_e2e_view <data folder>: sets VIEW to what runs a program where that server sees its cgroups; to nothing where it has none
+# of its own, as srv_a.
+weft_e2e_view() {
+  local list=${1%/*}/cgroups-${1##*/data-}
+  VIEW=()
+  [ ! -s "$list" ] || VIEW=(unshare --mount --propagation private sh -c "$WEFT_E2E_VIEW" "$list")
+}
+# weft_e2e_runc <data folder> <argument>...: runc on that server's containers, in its view: runc wrote down the paths of their
+# cgroups as that server saw them. In this machine's own view the same paths are those of srv_a's copy of the app.
+weft_e2e_runc() {
+  local VIEW state=$1/containers/state
+  weft_e2e_view "$1"
+  shift
+  ${VIEW[@]+"${VIEW[@]}"} runc --root "$state" "$@"
+}
 
 # weft_e2e_folders <pid>...: `<pid> <the folder it runs in>` of each that runs, on a line of its own. One `find` for them all:
 # a `readlink` for each process of a busy machine took ten seconds and more (issue 1406).
@@ -66,16 +81,12 @@ weft_e2e_folders() {
 # weft_e2e_stop_apps <data folder> [signal]: the apps whose files are there; the folder may be a pattern. Fails when it found
 # none. Stop the agent first, which starts them again otherwise.
 weft_e2e_stop_apps() {
-  local state data list id pid cwd view found=1
-  # In containers (decision 0047): deleted with their cgroups, whose paths runc wrote down as that server saw them. In this
-  # machine's own view the same paths are those of srv_a's copy of the app.
+  local state id pid cwd found=1
+  # In containers (decision 0047): deleted with their cgroups.
   for state in $1/containers/state; do
     [ -d "$state" ] || continue
-    data=${state%/containers/state} view=()
-    list=${data%/*}/cgroups-${data##*/data-}
-    [ ! -s "$list" ] || view=(unshare --mount --propagation private sh -c "$WEFT_E2E_VIEW" "$list")
     for id in $(runc --root "$state" list -q 2>/dev/null); do
-      ${view[@]+"${view[@]}"} runc --root "$state" delete --force "$id"
+      weft_e2e_runc "${state%/containers/state}" delete --force "$id"
     done
   done
   # As plain processes.

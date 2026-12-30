@@ -14,8 +14,8 @@ mod template;
 mod work;
 
 pub use backup::{
-    BackupCapability, BackupRecord, BackupState, CannotRestore, Dump, MAX_BACKUPS_KEPT,
-    MAX_BACKUPS_OF_DELETED, MAX_FAILURES_KEPT, MarketplaceBackupConfig, Sha256Hex, to_forget,
+    BackupCapability, BackupKey, BackupRecord, BackupState, BackupsTo, CannotRestore, Dump, MAX_BACKUPS_KEPT,
+    MAX_BACKUPS_OF_DELETED, MAX_FAILURES_KEPT, MarketplaceBackupConfig, Sha256Hex, same_bucket, to_forget,
 };
 pub use catalog::{Category, TemplateStatus, catalog, catalog_entries, catalog_entry};
 pub use instance::{ExportedEnv, ListedService, MarketplaceLink, MarketplaceService, ServiceChange};

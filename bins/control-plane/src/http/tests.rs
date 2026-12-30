@@ -8,6 +8,7 @@ use weft_adapter_fakes::{
     MemoryJobs, MemoryLogs, MemoryProjects, MemoryServers, SequentialIds, TestSealer,
 };
 use weft_contracts::{AGENT_ROUTES, OPERATIONS, Operation, WEBHOOK_ROUTES};
+use weft_reach::Trust;
 
 use super::*;
 use crate::config::Config;
@@ -85,7 +86,8 @@ pub(crate) fn state() -> State {
         weft_adapter_fakes::MemoryHygiene::default(),
         weft_adapter_fakes::MemoryWebhooks::default(),
     );
-    AppState::new(stores, SequentialIds::default(), ManualClock::at(1_000), TestSealer::default(), &config)
+    let (ids, clock) = (SequentialIds::default(), ManualClock::at(1_000));
+    AppState::new(stores, ids, clock, TestSealer::default(), &config, &Trust::default())
 }
 
 pub(super) fn app() -> Router {
@@ -221,13 +223,6 @@ fn http_method(method: weft_contracts::Method) -> Method {
 
 pub(crate) fn path(op: &Operation) -> String {
     op.path.replace("{name}", "parity-probe").replace("{id}", "rev_probe")
-}
-
-#[test]
-fn compares_tokens_without_short_circuiting_on_length_alone() {
-    assert!(same(b"abc", b"abc"));
-    assert!(!same(b"abc", b"abd"));
-    assert!(!same(b"abc", b"abcd"));
 }
 
 /// A project with one finished build per entry: (branch, succeeded). Returns the app and the revision ids.

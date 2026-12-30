@@ -173,6 +173,7 @@ fn agent_with(
         ),
         Box::new(Arc::new(MemoryRuntime::default())),
     )
+    .unwrap()
     .with_images(ChromeImage)
     .with_disk(|_| None)
     .with_clock(Arc::clone(clock))

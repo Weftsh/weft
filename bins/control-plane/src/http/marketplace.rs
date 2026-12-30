@@ -9,11 +9,14 @@ use axum::routing::{get, post, put};
 use axum::{Extension, Json, Router};
 use serde::Serialize;
 use weft_adapter_postgres::MarketplaceList;
-use weft_application::marketplace::{CatalogItem, MarketplaceError, Rewired, ShownService};
+use weft_application::marketplace::{
+    BackupBucket, CatalogItem, GivenBucket, MarketplaceError, Rewired, ShownService,
+};
 use weft_contracts::{
-    DeleteMarketplaceService, LinkMarketplaceService, MarketplaceBackupConfigBody, MarketplaceBackupView,
-    MarketplaceCatalogItem, MarketplaceLetGo, MarketplaceRewired, MarketplaceServiceDeleted,
-    MarketplaceServiceView, ProvisionMarketplaceService, RestoreMarketplaceService, UnlinkMarketplaceService,
+    DeleteMarketplaceService, ErrorCode, LinkMarketplaceService, MarketplaceBackupConfigBody,
+    MarketplaceBackupView, MarketplaceCatalogItem, MarketplaceLetGo, MarketplaceRewired,
+    MarketplaceServiceDeleted, MarketplaceServiceView, ProvisionMarketplaceService,
+    RestoreMarketplaceService, UnlinkMarketplaceService,
 };
 use weft_domain::marketplace::{BackupRecord, BackupState};
 use weft_domain::{TeamId, Timestamp};
@@ -63,7 +66,15 @@ pub(crate) fn view(shown: &ShownService) -> MarketplaceServiceView {
         server_silent_since: shown.server_silent_since.map(Timestamp::as_millis),
         port: shown.service.port,
         projects: shown.projects.iter().map(ToString::to_string).collect(),
-        has_backup_config: shown.has_backup_config,
+        has_backup_config: shown.backups_to.is_some(),
+        backup_bucket: shown.backups_to.as_ref().map(|to| to.place.bucket.clone()),
+        own_bucket: shown.backups_to.as_ref().is_some_and(|to| to.own_bucket),
+        bucket_changed: shown.bucket_changed,
+        backup_schedule: shown
+            .backups_to
+            .as_ref()
+            .and_then(|to| to.schedule.as_ref())
+            .map(ToString::to_string),
         detail: shown.service.detail.clone(),
     }
 }
@@ -98,12 +109,12 @@ async fn list<S: Stores>(
 ) -> Result<Json<Vec<MarketplaceServiceView>>, Failure> {
     let now = state.clock.now();
     let read = S::marketplace_list(&state, &team, now).await;
-    let MarketplaceList { services, projects, backed, called } =
+    let MarketplaceList { services, projects, backed, bucket, called } =
         read.map_err(MarketplaceError::Unavailable)?;
     let shown = services.into_iter().map(|service| {
-        let has_backup_config = backed.contains(&service.id);
+        let backups_to = backed.get(&service.id).cloned();
         let server_called = service.server.as_ref().and_then(|on| called.get(on)).copied();
-        view(&ShownService::of(service, &projects, has_backup_config, server_called, now))
+        view(&ShownService::of(service, &projects, backups_to, bucket.as_ref(), server_called, now))
     });
     Ok(Json(shown.collect()))
 }
@@ -212,6 +223,36 @@ fn answered(dry_run: bool, answer: impl Serialize) -> Response {
     if dry_run { (Extension(DryRun), Json(answer)).into_response() } else { Json(answer).into_response() }
 }
 
+/// Where `body` says the backups go: the team's own bucket, or one with all that opens it, and never both or neither.
+fn backup_bucket(body: &MarketplaceBackupConfigBody) -> Result<BackupBucket, Failure> {
+    let MarketplaceBackupConfigBody { endpoint, region, bucket, access_key, secret, prefix, .. } = body;
+    let needed = [endpoint, region, bucket, access_key, secret];
+    let refused = |why: String| Err(Failure::new(ErrorCode::InvalidInput, why));
+    if body.own_bucket {
+        if needed.into_iter().chain([prefix]).any(Option::is_some) {
+            return refused(
+                "own_bucket takes the team's bucket as it is connected: leave out endpoint, region, bucket, access_key, \
+                 secret and prefix, or leave out own_bucket to use another bucket"
+                    .to_owned(),
+            );
+        }
+        return Ok(BackupBucket::Teams);
+    }
+    if let [Some(endpoint), Some(region), Some(bucket), Some(access_key), Some(secret)] =
+        needed.map(Clone::clone)
+    {
+        let prefix = prefix.clone();
+        return Ok(BackupBucket::Given(GivenBucket { endpoint, region, bucket, prefix, access_key, secret }));
+    }
+    let names = ["endpoint", "region", "bucket", "access_key", "secret"];
+    let missing: Vec<&str> =
+        names.into_iter().zip(needed).filter(|(_, given)| given.is_none()).map(|(name, _)| name).collect();
+    refused(format!(
+        "no bucket to back up to: say own_bucket for the team's own, or give another's {} too",
+        missing.join(", ")
+    ))
+}
+
 async fn backup_config<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
@@ -227,12 +268,7 @@ async fn backup_config<S: Stores>(
                 &team,
                 &service,
                 weft_application::ConfigureBackup {
-                    endpoint: input.endpoint,
-                    region: input.region,
-                    bucket: input.bucket,
-                    prefix: input.prefix,
-                    access_key: input.access_key,
-                    secret: input.secret,
+                    bucket: backup_bucket(&input)?,
                     schedule: input.schedule,
                 },
             )

@@ -10,6 +10,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use serde_json::{Value, json};
 use weft_ports::{ComputeProvider, ProviderError};
+use weft_reach::Trust;
 
 use super::{Hetzner, run, serve};
 
@@ -57,7 +58,10 @@ pub(super) fn vultr(key: &str, all: &Value, most: usize, asked: &Asked) -> Value
 async fn listed(answer: fn(usize) -> (StatusCode, Json<Value>)) -> Result<usize, ProviderError> {
     let app = Router::new()
         .route("/v1/servers", get(move |Query(asked): Query<Asked>| async move { answer(number(&asked)) }));
-    Hetzner::at(&serve(app).await).list("provider-token", "weft").await.map(|listed| listed.len())
+    Hetzner::at(&serve(app).await, &Trust::default())
+        .list("provider-token", "weft")
+        .await
+        .map(|listed| listed.len())
 }
 
 fn one_server(next_page: Option<usize>) -> (StatusCode, Json<Value>) {

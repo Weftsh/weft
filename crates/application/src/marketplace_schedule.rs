@@ -17,7 +17,7 @@ pub struct BackupTurn {
     pub began: Result<Option<BackupRecord>, MarketplaceError>,
 }
 
-impl<M, P, E, S, X, C, I, T> Marketplace<'_, M, P, E, S, X, C, I, T>
+impl<M, P, E, S, B, X, C, I, T> Marketplace<'_, M, P, E, S, B, X, C, I, T>
 where
     M: ScheduledBackups,
     X: ?Sized,

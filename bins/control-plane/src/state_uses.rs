@@ -32,6 +32,16 @@ pub(crate) type BuildsOf<'a, S> = Builds<
     Option<BillingOf<'a, S>>,
 >;
 
+/// The team's marketplace services, with every store they touch.
+pub(crate) type MarketplaceOf<'a, S> = weft_application::TeamMarketplace<
+    'a,
+    <S as Stores>::Marketplace,
+    <S as Stores>::Projects,
+    <S as Stores>::Env,
+    <S as Stores>::Servers,
+    <S as Stores>::Storage,
+>;
+
 /// A project's custom domains, with what proves one another team holds (decision 0182).
 pub(crate) type CustomDomainsOf<'a, S> = CustomDomains<
     'a,
@@ -69,7 +79,7 @@ impl<S: Stores> AppState<S> {
 
     /// The provider for `kind`.
     pub(crate) fn provider(&self, kind: CloudKind) -> Option<&Cloud> {
-        self.providers.iter().find(|(k, _)| *k == kind).map(|(_, p)| p)
+        self.vendors.clouds.iter().find(|(k, _)| *k == kind).map(|(_, p)| p)
     }
 
     /// `team`'s cloud accounts and the servers Weft made in them (decision 0041).
@@ -153,14 +163,13 @@ impl<S: Stores> AppState<S> {
     }
 
     /// Marketplace services (decision 0214).
-    pub fn marketplace(
-        &self,
-    ) -> weft_application::TeamMarketplace<'_, S::Marketplace, S::Projects, S::Env, S::Servers> {
+    pub fn marketplace(&self) -> MarketplaceOf<'_, S> {
         weft_application::Marketplace {
             services: &self.marketplace,
             projects: &self.projects,
             env: &self.env,
             servers: &self.servers,
+            storage: &self.storage,
             sealer: &*self.sealer,
             clock: &*self.clock,
             ids: &*self.ids,

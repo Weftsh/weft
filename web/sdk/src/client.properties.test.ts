@@ -22,7 +22,7 @@ const typed = fc.oneof(
 
 /** An operation, and a value for each of its inputs: every one it needs, and any of those it may take. */
 const asked = fc.constantFrom(...IDS).chain((id) => {
-  const [, template, ...rest] = ROUTES[id];
+  const [, template = "", ...rest] = ROUTES[id].split(" ");
   const inPath = template.split("/").flatMap((part) => PLACEHOLDER.exec(part)?.[1] ?? []);
   const required = Object.fromEntries(inPath.map((name) => [name, typed]));
   const optional: Record<string, fc.Arbitrary<string>> = {};

@@ -10,7 +10,7 @@ use axum::http::Method;
 use serde_json::{Value, json};
 use weft_adapter_postgres::RoutingServing;
 use weft_domain::marketplace::{
-    MarketplaceBackupConfig, MarketplaceName, MarketplaceService, NewWork, ServiceChange,
+    BackupKey, MarketplaceBackupConfig, MarketplaceName, MarketplaceService, NewWork, ServiceChange,
 };
 use weft_domain::{
     AgentReport, Awake, BackupId, BucketPlace, EnvTarget, ProjectId, ProjectSlug, Removed, RevisionId,
@@ -154,8 +154,7 @@ impl<'a, S: Stores> Served<'a, S> {
             service: db.id.clone(),
             team: team.clone(),
             place: place.clone(),
-            access_key: ACCESS_KEY.to_owned(),
-            sealed_secret: BUCKET_SECRET.into(),
+            key: BackupKey::Own { access_key: ACCESS_KEY.to_owned(), sealed_secret: BUCKET_SECRET.into() },
             schedule: None,
             connected_at: NOW,
         };
