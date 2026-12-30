@@ -7,12 +7,10 @@
 use std::path::Path;
 
 use crate::let_go_ports::test_code;
+use crate::only_tests_build::TestFiles;
 use crate::scan::{blank_literals, strip_comments_preserving_newlines};
 
 const PROGRAMS: [&str; 4] = ["bash", "sh", "node", "git"];
-/// What only tests use, and has no `_tests` in its name.
-pub(crate) const FOR_TESTS: [&str; 2] =
-    ["xtask/src/deploy_scripts_sandbox.rs", "xtask/src/changelog_repo.rs"];
 /// Where `weft_testkit::git` is, the one place of the crates' test code that starts git by name.
 const GIT_HELPER: &str = "crates/testkit/src/git.rs";
 
@@ -29,25 +27,26 @@ pub(crate) fn program(name: &str) -> std::process::Command {
     command
 }
 
-pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
+pub(crate) fn shape(root: &Path, files: &[String], tests: &TestFiles) -> Vec<String> {
     let mut problems = Vec::new();
     for file in files {
-        let (for_xtasks_tests, of_a_crate) = (is_for_tests(file), is_of_a_crate(file));
+        let (for_tests, of_a_crate) = (tests.has(file), is_of_a_crate(file));
         let of_xtask = file.starts_with("xtask/src/") && file.ends_with(".rs");
+        let for_xtasks_tests = of_xtask && for_tests;
         if !of_xtask && !of_a_crate {
             continue;
         }
         let Ok(text) = std::fs::read_to_string(root.join(file)) else { continue };
         // All of a file for xtask's tests is read below, for `git` among the others.
         if !for_xtasks_tests {
-            problems.extend(git_in_the_callers_repository(file, &text).into_iter().map(|(line, instead)| {
+            problems.extend(git_in_the_callers_repository(file, &text, for_tests).into_iter().map(|(line, instead)| {
                 format!(
                     "{file}:{line}: starts `git` with its caller's variables, and one that names a repository has it \
                      work there, whatever folder it is told of: {instead}"
                 )
             }));
         }
-        if is_a_crates_test(file) {
+        if of_a_crate && for_tests {
             problems.extend(bash_in_the_callers_language(&text).into_iter().map(|line| {
                 format!(
                     "{file}:{line}: starts `bash` with its caller's language, and one that is not installed adds a \
@@ -68,22 +67,13 @@ pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
     problems
 }
 
-fn is_for_tests(file: &str) -> bool {
-    (file.starts_with("xtask/src/") && file.ends_with("_tests.rs")) || FOR_TESTS.contains(&file)
-}
-
 fn is_of_a_crate(file: &str) -> bool {
     (file.starts_with("crates/") || file.starts_with("bins/")) && file.ends_with(".rs")
 }
 
-fn is_a_crates_test(file: &str) -> bool {
-    is_of_a_crate(file)
-        && (file.ends_with("_tests.rs") || file.ends_with("/tests.rs") || file.contains("/tests/"))
-}
-
 /// The lines of `text`, which is `file`, that start `git` by name where they may not, and what to do instead: test code
-/// anywhere, and what ships of a crate or a program outside `SHIPS_GIT`.
-fn git_in_the_callers_repository(file: &str, text: &str) -> Vec<(usize, &'static str)> {
+/// anywhere, which is all of a file `for_tests`, and what ships of a crate or a program outside `SHIPS_GIT`.
+fn git_in_the_callers_repository(file: &str, text: &str, for_tests: bool) -> Vec<(usize, &'static str)> {
     const CALL: &str = "Command::new(\"git\")";
     const BARE: &str = "Command::new(git)";
     if file == GIT_HELPER || !text.contains(CALL) {
@@ -93,7 +83,7 @@ fn git_in_the_callers_repository(file: &str, text: &str) -> Vec<(usize, &'static
     let lines = |code: &str| -> Vec<usize> {
         code.lines().enumerate().filter(|(_, line)| line.contains(BARE)).map(|(at, _)| at + 1).collect()
     };
-    let in_tests = lines(&test_code(file, &unquoted));
+    let in_tests = lines(&test_code(&unquoted, for_tests));
     if !is_of_a_crate(file) {
         let instead = "start it with `crate::test_programs::program(\"git\")`";
         return in_tests.into_iter().map(|line| (line, instead)).collect();

@@ -166,6 +166,201 @@ GitHub could not be reached: io: invalid peer certificate: UnknownIssuer
    "apps_domain": "weft-demo.example",
    "demo": "This is Weft's demo team: all of it is made-up sample data, and nothing in it can be changed."
   }
+> GET http://127.0.0.1:<port>/v1/projects/blog
+>   (as a browser in the demo)
+>   cookie: weft_session=<value>
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+<   x-weft-team: demo
+  {
+   "id": "prj_demoblog",
+   "name": "blog",
+   "repo": "weft-demo/sample-blog",
+   "production_branch": "main",
+   "branch_previews_enabled": true,
+   "auto_deploy": true,
+   "url": "https://blog-demoblog.weft-demo.example",
+   "freeze": {
+    "previews": "default",
+    "production": "default",
+    "previews_after_minutes": 15,
+    "default_previews_after_minutes": 15
+   },
+   "memory": {
+    "previews": {
+     "setting": "default",
+     "next_deploy_mb": 256
+    },
+    "production": {
+     "setting": "default",
+     "next_deploy_mb": 512
+    }
+   },
+   "created_at": <ms>,
+   "production": {
+    "id": "rev_<id>",
+    "branch": "main",
+    "commit": "<hash>",
+    "commit_title": "A page for each author",
+    "status": "ready",
+    "production": true,
+    "runs_as_production": true,
+    "url": "https://blog-demoblog.weft-demo.example",
+    "created_at": <ms>,
+    "timeline": {
+     "kind": "deploy",
+     "title": "Deploy main",
+     "steps": [
+      {
+       "id": "clone",
+       "name": "Clone",
+       "state": "complete"
+      },
+      {
+       "id": "build",
+       "name": "Build",
+       "state": "complete"
+      },
+      {
+       "id": "health",
+       "name": "Health check",
+       "state": "complete"
+      },
+      {
+       "id": "cutover",
+       "name": "Cutover",
+       "state": "complete"
+      }
+     ],
+     "started_at": <ms>,
+     "current_index": 3
+    }
+   },
+   "newest": {
+    "id": "rev_<id>",
+    "branch": "posts-from-the-api",
+    "commit": "<hash>",
+    "commit_title": "Read the posts from the API instead of from files",
+    "status": "failed",
+    "error": "`npm run build` exited with 1:\n> sample-blog@2.5.0 build\n> node scripts/fetch-posts.mjs && astro build\nFetching the posts ...\nError: the environment variable POSTS_API_URL is not set, so there is nowhere to fetch the posts from",
+    "production": false,
+    "url": "https://posts-from-the-api--blog-demoblog.preview.weft-demo.example",
+    "created_at": <ms>,
+    "timeline": {
+     "kind": "deploy",
+     "title": "Deploy posts-from-the-api",
+     "steps": [
+      {
+       "id": "clone",
+       "name": "Clone",
+       "state": "failed"
+      },
+      {
+       "id": "build",
+       "name": "Build",
+       "state": "pending"
+      },
+      {
+       "id": "health",
+       "name": "Health check",
+       "state": "pending"
+      },
+      {
+       "id": "cutover",
+       "name": "Cutover",
+       "state": "pending"
+      }
+     ],
+     "started_at": <ms>,
+     "current_index": 0
+    }
+   }
+  }
+> GET http://127.0.0.1:<port>/v1/projects/blog/deployments/rev_<id>/logs
+>   (as a browser in the demo)
+>   cookie: weft_session=<value>
+< 200
+<   cache-control: no-store
+<   content-type: application/json
+<   x-content-type-options: nosniff
+<   x-weft-team: demo
+  {
+   "lines": [
+    {
+     "seq": <n>,
+     "revision": "rev_<id>",
+     "process": "build",
+     "at": <ms>,
+     "text": "weft:progress step=clone"
+    },
+    {
+     "seq": <n>,
+     "revision": "rev_<id>",
+     "process": "build",
+     "at": <ms>,
+     "text": "weft:progress step=clone done"
+    },
+    {
+     "seq": <n>,
+     "revision": "rev_<id>",
+     "process": "build",
+     "at": <ms>,
+     "text": "weft:progress step=build"
+    },
+    {
+     "seq": <n>,
+     "revision": "rev_<id>",
+     "process": "build",
+     "at": <ms>,
+     "text": "$ npm ci"
+    },
+    {
+     "seq": <n>,
+     "revision": "rev_<id>",
+     "process": "build",
+     "at": <ms>,
+     "text": "added 318 packages in <n> s"
+    },
+    {
+     "seq": <n>,
+     "revision": "rev_<id>",
+     "process": "build",
+     "at": <ms>,
+     "text": "$ npm run build"
+    },
+    {
+     "seq": <n>,
+     "revision": "rev_<id>",
+     "process": "build",
+     "at": <ms>,
+     "text": "> sample-blog@2.5.0 build"
+    },
+    {
+     "seq": <n>,
+     "revision": "rev_<id>",
+     "process": "build",
+     "at": <ms>,
+     "text": "> node scripts/fetch-posts.mjs && astro build"
+    },
+    {
+     "seq": <n>,
+     "revision": "rev_<id>",
+     "process": "build",
+     "at": <ms>,
+     "text": "Fetching the posts ..."
+    },
+    {
+     "seq": <n>,
+     "revision": "rev_<id>",
+     "process": "build",
+     "at": <ms>,
+     "text": "Error: the environment variable POSTS_API_URL is not set, so there is nowhere to fetch the posts from"
+    }
+   ],
+   "next": <n>
+  }
 > POST http://127.0.0.1:<port>/v1/projects
 >   (as a browser in the demo)
 >   cookie: weft_session=<value>

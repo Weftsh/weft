@@ -1,7 +1,10 @@
 //! The demo beside a real Postgres (decision 2431): it makes no trip to it, and answers the same once it is gone.
 
-use axum::Router;
+use std::net::SocketAddr;
+
+use axum::extract::ConnectInfo;
 use axum::http::{Method, StatusCode, header};
+use axum::{Extension, Router};
 use serde_json::Value;
 use weft_contracts::OPERATIONS;
 
@@ -12,15 +15,18 @@ use super::teams::{HERE, plane};
 use crate::http::router;
 
 /// Each operation's answer to the browser that carries `cookie`, asked with an idempotency key, as a write is kept under.
+/// Each comes from an address of its own: the demo's limit on one address then holds however many operations there are.
 async fn answers(app: &Router, cookie: &str) -> Vec<(StatusCode, Value)> {
     let mut all = Vec::new();
-    for op in OPERATIONS {
+    for (nth, op) in (0_u16..).zip(OPERATIONS) {
+        let [high, low] = nth.to_be_bytes();
+        let from = app.clone().layer(Extension(ConnectInfo(SocketAddr::from(([198, 18, high, low], 4000)))));
         let headers = [
             (header::COOKIE, cookie),
             (header::ORIGIN, HERE),
             (header::HeaderName::from_static("idempotency-key"), op.id),
         ];
-        let sent = send(app, method(op), &op.path.replace(['{', '}'], ""), &headers, None).await;
+        let sent = send(&from, method(op), &op.path.replace(['{', '}'], ""), &headers, None).await;
         all.push((sent.status, serde_json::from_slice(&sent.body).unwrap_or_default()));
     }
     all

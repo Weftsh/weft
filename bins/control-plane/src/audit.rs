@@ -24,6 +24,8 @@ pub(crate) enum Done {
     /// A change, or why it was `not` one (a dry run, a removal of what was not there), and what it named beside its
     /// path.
     Change { not: Option<&'static str>, also: String },
+    /// A change that is made later, or not at all, and what the request began towards it.
+    Begun(&'static str),
     /// A read that handed out a secret (`weft_contracts::secrets`): every other read reveals nothing a member cannot
     /// see, and is not written down.
     SecretRead,
@@ -55,6 +57,7 @@ pub(crate) async fn write<S: Stores>(state: &AppState<S>, asked: &Asked<'_>, don
     let (what, why, done) = match done {
         Done::Change { not: Some(why), also } => (format!("{operation} {path} ({why})"), also, false),
         Done::Change { not: None, also } => (format!("{operation} {path}"), also, true),
+        Done::Begun(what) => (format!("{operation} {path} ({what})"), String::new(), true),
         Done::SecretRead => (format!("{operation} {path}"), String::new(), true),
         Done::Refused(why) => {
             let key = format!("{team}\n{}", caller.identity());

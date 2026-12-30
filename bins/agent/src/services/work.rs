@@ -124,7 +124,8 @@ impl Command {
     }
 }
 
-/// One work, as the thread that does it knows it.
+/// One work, as the thread that does it knows it. What does the work takes it whole, so its dump is off the disk before
+/// anybody can be told how the work ended.
 pub(super) struct Doing {
     service: AgentService,
     pub(super) bucket: AgentBucket,
@@ -305,13 +306,14 @@ impl Running {
             .map_err(|e| format!("cannot write down that it begins: {e}"))?;
         let (tell, end) = channel();
         let (folder, floor) = (self.folder.clone(), Arc::clone(&self.floor));
+        let its_command = Arc::clone(&command);
         let thread = std::thread::Builder::new()
             .spawn(move || {
                 let ended = match &expected {
-                    None => backing_up::backed_up(&doing),
-                    Some(expected) => restoring::restored(&doing, expected, &folder, &floor),
+                    None => backing_up::backed_up(doing),
+                    Some(expected) => restoring::restored(doing, expected, &folder, &floor),
                 };
-                doing.command.ended();
+                its_command.ended();
                 // Nobody listens any more once it was let go of.
                 drop(tell.send(ended.unwrap_or_else(|why| WorkEnd::Failed { why })));
             })

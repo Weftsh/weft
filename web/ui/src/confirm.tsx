@@ -35,7 +35,8 @@ export interface ConfirmProps {
   readonly action: () => Promise<unknown>;
   /** Exact impact above the consequence: apps, infrastructure, billing. */
   readonly details?: ReactNode;
-  /** Another way to do it, a box to tick, under the consequence: ticked, the page gives another `consequence`. */
+  /** Another way to do it, a box to tick, under the consequence: ticked, the page gives another `consequence`,
+   * and what the button was refused with under the last one is not shown. */
   readonly choice?: ReactNode;
   /** Keeps the button shut, also once the name is typed: while the page does not know the consequence. */
   readonly held?: boolean;
@@ -73,9 +74,13 @@ export function Confirm({
   undoable = false,
 }: ConfirmProps) {
   const [typed, setTyped] = useState("");
+  /** The consequence its button was last pressed under. */
+  const [pressed, setPressed] = useState<string>();
   const ready = undoable || typed === subject;
   const triggerName = name ?? `${verb} ${subject}`;
   const confirmName = confirmLabel ?? `${verb} ${subject}`;
+  // With a `choice` made since, the button does something else than what was refused.
+  const stands = !choice || pressed === consequence;
   const changed = (now: boolean) => {
     setTyped("");
     onOpenChange?.(now);
@@ -124,12 +129,15 @@ export function Confirm({
         )}
         <AlertDialogClose
           value="confirm"
-          action={action}
+          action={() => {
+            setPressed(consequence);
+            return action();
+          }}
           disabled={!ready || held}
           data-agent-confirm={consequence}
           render={(props, state) => (
             <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
-              {state.error ? (
+              {state.error && stands ? (
                 <p role="alert" className="min-w-0 wrap-anywhere text-sm text-danger">
                   {/* The API's words, its commands drawn as code, as every Notice draws them. */}
                   <Words text={state.error instanceof Error ? state.error.message : String(state.error)} />

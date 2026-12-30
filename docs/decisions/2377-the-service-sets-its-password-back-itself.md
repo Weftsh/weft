@@ -25,7 +25,7 @@ Postgres keeps another, or none.
   transaction open around a long `SELECT`, kept the others out for good. The other projects' sessions end too, as nothing
   tells one project's from another's. They connect again, with the password that leads in by then, and a linked app could
   end them already, as each role may end its own sessions.
-- **It ends none but for what an app did.** A restore signs in on the container's own socket and goes on. The first try
+- **It ends none but for what an app did.** A restore signs in on the container's own socket, and no try is made meanwhile (2379). The first try
   after a start ends none either: the apps have just come back. Where an app holds the role's row, that try's statement
   fails and the next try ends the sessions. One whose connection is cut off, as by a Postgres that repairs itself, says
   nothing of an app, and the next one is as the first. `psql` tells the two apart by how it ends (3 and 2).
@@ -47,6 +47,6 @@ Postgres.
 - An app may leave a trigger, or a function in an index, that changes the password when another project writes to that table
   or Postgres reads it by itself. The service sets it back each time. Only taking it out of the database ends it, which any
   linked project can, as all own it.
-- The other ways an app can leave its database shut to the others: #2379.
+- The other ways an app can leave its database shut to the others: decision 2379.
 - Where the shell cannot start one more program (no memory left, say), it gives up quietly, and the password is next set
   back at the next start. Killed from outside, it takes the sessions with it, as any process of Postgres does.

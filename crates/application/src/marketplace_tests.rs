@@ -14,7 +14,7 @@ use weft_testkit::block_on;
 use crate::projects::{NewProject, Projects};
 
 use super::{
-    BackupBucket, ConfigureBackup, GivenBucket, Marketplace, MarketplaceError, TeamMarketplace,
+    BackupBucket, ConfigureBackup, GivenBucket, HowToDelete, Marketplace, MarketplaceError, TeamMarketplace,
     password_context,
 };
 
@@ -22,6 +22,8 @@ use super::{
 mod backups;
 #[path = "marketplace_deleting_tests.rs"]
 mod deleting;
+#[path = "marketplace_last_backup_tests.rs"]
+mod last_backup;
 #[path = "marketplace_own_bucket_tests.rs"]
 mod own_bucket;
 #[path = "marketplace_placing_tests.rs"]
@@ -34,6 +36,11 @@ mod wiring;
 pub(super) fn team() -> TeamId {
     TeamId::parse("team_a").unwrap()
 }
+
+/// Without a last backup, for tests of what a delete takes away.
+pub(super) const AT_ONCE: HowToDelete =
+    HowToDelete { without_backup: true, no_redeploy: false, dry_run: false };
+pub(super) const WOULD: HowToDelete = HowToDelete { dry_run: true, ..AT_ONCE };
 
 pub(super) struct World {
     services: MemoryMarketplace,
@@ -70,6 +77,13 @@ impl World {
             tokens: TestTokens::default(),
             buckets: FakeBuckets::default(),
         }
+    }
+
+    /// The agent of `srv_1` calls now.
+    pub(super) fn srv_1_calls(&self) {
+        let report = AgentReport { runs_services: true, ..AgentReport::new("0.1.0", None) };
+        let srv_1 = ServerId::parse("srv_1").unwrap();
+        block_on(self.servers.called(&srv_1, &team(), &report, self.clock.now())).unwrap();
     }
 
     pub(super) fn marketplace(
@@ -248,7 +262,7 @@ fn delete_unsets_linked_env_vars() {
     let vars = crate::EnvVars { store: &world.env, sealer: &world.sealer, clock: &world.clock };
     assert!(block_on(vars.values(&project.id, EnvTarget::Production)).unwrap().contains_key("DATABASE_URL"));
 
-    assert!(block_on(m.delete(&team(), "shop-db", true, false)).unwrap().is_some());
+    assert!(block_on(m.delete(&team(), "shop-db", AT_ONCE)).unwrap().is_some());
 
     assert!(!block_on(vars.values(&project.id, EnvTarget::Production)).unwrap().contains_key("DATABASE_URL"));
 }
