@@ -186,3 +186,22 @@ async fn a_server_with_a_service_shows_its_memory_as_set_aside_and_room_for_fewe
     let expected = [json!(["srv_1", 512, 1536, 3, 6]), json!(["srv_2", 0, 2048, 4, 8])];
     assert_eq!(shown.collect::<Vec<_>>(), expected);
 }
+
+#[tokio::test]
+async fn a_server_says_whether_its_agent_runs_services() {
+    let state = state();
+    for (id, runs_services) in [("srv_1", true), ("srv_2", false)] {
+        let (id, now) = (ServerId::parse(id).unwrap(), Timestamp::from_millis(1000));
+        let report = AgentReport { runs_services, ..AgentReport::new("0.1.0", Some(2048)) };
+        assert!(state.servers.seen(&id, &TeamId::first(), &report, now).await.unwrap());
+    }
+    let (_, servers) = call(&router(state), Method::GET, "/v1/servers", None, Some(TOKEN)).await;
+    let shown: Vec<_> = servers
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| (s["id"].as_str().unwrap(), s.get("runs_services")))
+        .collect();
+    // Left out where it runs none, as weft_logs is.
+    assert_eq!(shown, [("srv_1", Some(&json!(true))), ("srv_2", None)]);
+}

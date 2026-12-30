@@ -20,6 +20,9 @@ pub struct MarketplaceCatalogItem {
     pub backup_scheduled: bool,
     pub backup_restore: bool,
     pub recommended: bool,
+    /// The memory a service of it takes on its server. Absent for an app that has no template yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_mb: Option<u64>,
 }
 
 /// A provisioned service as shown.

@@ -17,6 +17,7 @@ export type Done = (said?: string) => void;
 export function Reveal({
   heading,
   action,
+  name,
   openAtFirst = false,
   quiet = false,
   children,
@@ -24,6 +25,8 @@ export function Reveal({
   heading: ReactNode;
   /** The button's words, which name the action: "New project". */
   action: string;
+  /** The button's name, when its words alone do not tell it from another on the page. */
+  name?: string;
   /** Open without being asked, while there is nothing else to do. */
   openAtFirst?: boolean;
   /** A section's action, beside the page's own: its button never takes the primary colour. */
@@ -62,6 +65,7 @@ export function Reveal({
         <Button
           id={`${id}-button`}
           variant={open || quiet ? "secondary" : "primary"}
+          aria-label={name}
           aria-expanded={open}
           aria-controls={id}
           onClick={toggle}

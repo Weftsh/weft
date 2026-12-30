@@ -15,6 +15,8 @@ export interface MarketplaceCatalogItem {
   readonly backup_scheduled: boolean;
   readonly backup_restore: boolean;
   readonly recommended: boolean;
+  /** The memory a service of it takes; left out for an app that has no template yet. */
+  readonly memory_mb?: number;
 }
 
 /** `MarketplaceServiceView`: a provisioned service as shown. */

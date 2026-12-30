@@ -11,7 +11,7 @@ import { test } from "./fixtures.ts";
 
 const { Given, When, Then } = createBdd(test);
 
-function screenshotDir(): string {
+export function screenshotDir(): string {
   return process.env.WEFT_SCREENSHOT_DIR ?? join(tmpdir(), "weft-dashboard-screenshots");
 }
 
@@ -153,7 +153,7 @@ Given("the team has the service {string} linked to {string}", async ({ page }, n
   await runningService(page, name, [project]);
 });
 
-const serviceCard = (page: Page, name: string) => page.getByRole("region", { name });
+export const serviceCard = (page: Page, name: string) => page.getByRole("region", { name });
 
 Then("{string} leads to the variables of {string}", async ({ page }, name: string, project: string) => {
   const linked = serviceCard(page, name).getByRole("list", { name: `Projects linked to ${name}` });

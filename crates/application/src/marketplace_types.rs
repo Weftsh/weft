@@ -64,6 +64,8 @@ pub struct CatalogItem {
     pub exports: Vec<String>,
     pub backup: BackupCapability,
     pub recommended: bool,
+    /// What a service of it takes of its server; none is known without a template to run.
+    pub memory_mb: Option<u64>,
 }
 
 impl From<&ServiceTemplate> for CatalogItem {
@@ -78,6 +80,7 @@ impl From<&ServiceTemplate> for CatalogItem {
             exports: template.exports.iter().map(|e| e.name.to_owned()).collect(),
             backup: template.backup,
             recommended: template.recommended,
+            memory_mb: template.runtime.as_ref().map(|runtime| runtime.limits.memory_mb),
         }
     }
 }

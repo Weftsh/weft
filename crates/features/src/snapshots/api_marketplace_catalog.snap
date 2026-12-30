@@ -1,6 +1,5 @@
 ---
 source: crates/features/src/snapshots.rs
-assertion_line: 66
 ---
 GET /v1/marketplace/catalog
 200
@@ -15,6 +14,7 @@ GET /v1/marketplace/catalog
       "DATABASE_URL"
     ],
     "id": "neon",
+    "memory_mb": 512,
     "name": "Self-Hosted Neon",
     "recommended": true,
     "status": "coming_soon",
