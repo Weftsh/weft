@@ -3,8 +3,8 @@
 
 use std::process::{Command, Stdio};
 use std::sync::atomic::AtomicU32;
-use std::time::Instant;
 
+use weft_testkit::time_that_ran::Limit;
 use weft_testkit::{TempDir, write_program};
 
 use super::*;
@@ -214,11 +214,11 @@ fn a_build_sees_only_its_own_processes_and_has_no_privileges() {
 #[test]
 fn stops_a_build_at_its_time_limit_with_everything_it_started() {
     let fixture = fixture();
-    let started = Instant::now();
+    let limit = Limit::of(Duration::from_secs(8));
     let outcome =
         fixture.run_in(&fixture.checkout("rev_1"), "sleep 60 & sleep 60; echo never", Duration::from_secs(1));
     assert!(outcome.timed_out && !outcome.succeeded, "{outcome:?}");
-    assert!(started.elapsed() < Duration::from_secs(8), "took {:?}", started.elapsed());
+    assert!(!limit.is_over(), "took {:?}", limit.ran());
     assert_eq!(fixture.left(), Vec::<String>::new());
 }
 

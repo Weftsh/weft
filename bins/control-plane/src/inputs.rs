@@ -126,7 +126,7 @@ fn refused(why: String) -> Response {
 }
 
 /// What the query string says, every name in it one the operation takes there, and once.
-fn said_in_query(op: &Operation, uri: &Uri) -> Result<Map<String, Value>, String> {
+pub(crate) fn said_in_query(op: &Operation, uri: &Uri) -> Result<Map<String, Value>, String> {
     let Ok(Query(pairs)) = Query::<Vec<(String, String)>>::try_from_uri(uri) else {
         return Err("the request's query string cannot be read".to_owned());
     };

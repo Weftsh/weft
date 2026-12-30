@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use super::{Code, only_tests, without_tests};
+use super::{Code, without_tests};
 use crate::scan::{blank_literals, strip_comments_preserving_newlines};
 use crate::unnamed_files::{Module, modules};
 
@@ -86,19 +86,9 @@ fn judge(files: &[Code], listed: &[Listed]) -> Vec<String> {
     found
 }
 
-/// By file the modules it names, each with whether only its tests have it. Reading them is most of what this check may
-/// take, so a file is read once for all the clients beside it.
-type Named<'a> = HashMap<&'a str, Vec<(Module, bool)>>;
-
-fn named_by(text: &str) -> Vec<(Module, bool)> {
-    let tests = only_tests(text);
-    let tests: Vec<_> = tests.lines().map(|line| !line.is_empty()).collect();
-    let of_tests = |module: Module| {
-        let alone = tests.get(module.line).is_some_and(|test| *test);
-        (module, alone)
-    };
-    modules(text).into_iter().map(of_tests).collect()
-}
+/// By file the modules it names. Reading them is most of what this check may take, so a file is read once for all the
+/// clients beside it.
+type Named<'a> = HashMap<&'a str, Vec<Module>>;
 
 /// Whether `file` is a module that only tests build: a file that names it says so, and none names it for what ships.
 fn tests_alone<'a>(file: &str, files: &'a [Code], named: &mut Named<'a>) -> bool {
@@ -119,8 +109,8 @@ fn tests_alone<'a>(file: &str, files: &'a [Code], named: &mut Named<'a>) -> bool
             Some(path) => beside.is_some() && path == name,
             None => by_name && name.strip_suffix(".rs") == Some(module.name.as_str()),
         };
-        let modules = named.entry(other).or_insert_with(|| named_by(text));
-        said.extend(modules.iter().filter(|(module, _)| names(module)).map(|(_, tests)| *tests));
+        let modules = named.entry(other).or_insert_with(|| modules(text));
+        said.extend(modules.iter().filter(|module| names(module)).map(|module| module.for_tests));
     }
     !said.is_empty() && said.into_iter().all(|tests| tests)
 }

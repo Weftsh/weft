@@ -36,6 +36,8 @@ another folder. The line that made it necessary is one spelling, and the next ag
 looks most like it is a case as well. `cargo xtask check` writes some of these ways by itself, for ast-grep's Rust rules
 (`xtask/src/rule_pack_spellings.rs`). **What a check looks for and cannot read is a problem that names the file**, never
 passed over without a word; what it still does not see, its note says.
+A check that treats a test's file otherwise than what ships asks `TestFiles` (`xtask/src/only_tests_build.rs`), which reads
+the `mod` that names the file, and never goes by the file's name.
 A rule about tests goes into the rule pack: Semgrep reads none (`.semgrepignore`), and its fixture passes all the same.
 
 "Affected crates" means the crates a change touches and every crate that depends on them, tests included.

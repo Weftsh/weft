@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use weft_adapter_fakes::{MemoryRuntime, ScriptedRunner};
 use weft_domain::{ConfigKind, DeploySpec, Service, ServiceKind};
 use weft_ports::Runtime;
-use weft_testkit::{TempDir, traced};
+use weft_testkit::{TempDir, time_that_ran::Limit, traced};
 
 use super::{FOLLOWED_EVERY, Known, LOOKED_AT_EVERY, OTHERS_FIRST, Reader};
 use crate::claimed::beside_a_job::{SOON, build, routed, routing, running, soon, stays};
@@ -59,6 +59,7 @@ impl Plane {
             let asked = Instant::now();
             while sent["wait_seconds"].is_u64()
                 && !self.closing.load(Ordering::SeqCst)
+                // ast-grep-ignore: test-limit-counts-a-halt (a real time: how long a claim is held)
                 && self.hold.is_none_or(|hold| asked.elapsed() < hold)
             {
                 if sent["routes"] != tag(&table()) {
@@ -240,8 +241,8 @@ fn an_idle_server_reads_nothing_while_its_claims_are_held() {
     std::thread::scope(|scope| {
         scope.spawn(|| agent.run_jobs_until(stop));
         scope.spawn(|| every(LOOKED_AT_EVERY, stop, || agent.read_if_due()));
-        let asked = Instant::now();
-        while server.plane.count("claim") < 3 && asked.elapsed() < SOON * 4 {
+        let limit = Limit::of(SOON * 4);
+        while server.plane.count("claim") < 3 && !limit.is_over() {
             std::thread::sleep(Duration::from_millis(5));
         }
         stop.store(true, Ordering::SeqCst);

@@ -210,6 +210,22 @@ fn postgres_has_its_password_set_back_at_each_start_and_within_a_minute_of_a_cha
     );
 }
 
+/// The adapter's `tests_marketplace_shut.rs` runs both on a real Postgres.
+#[test]
+fn postgres_has_nothing_set_back_while_it_is_restored_and_keeps_the_settings_a_restore_leaves_to_the_app() {
+    let runtime = neon().runtime.as_ref().unwrap();
+    let keeps = file(runtime, "/etc/weft/keep-password.sh");
+    let restores = file(runtime, "/etc/weft/restore.sh");
+    assert!(keeps.contains(" flock -n \"$PGDATA/weft-first-start-done\" "), "{keeps}");
+    let held = "\nset -e\nexec 9<\"$PGDATA/weft-first-start-done\"\nflock 9\n";
+    assert!(restores.contains(held), "before all else: {restores}");
+    let left = |script: &str| {
+        let from = script.split_once("AND name NOT IN ('DateStyle', ").unwrap().1;
+        from.split_once(')').unwrap().0.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    assert_eq!(left(keeps), left(restores));
+}
+
 /// Stopped halfway through its first start, the image serves at the next one with no role `weft`.
 #[test]
 fn postgres_is_never_served_when_its_first_start_did_not_finish() {

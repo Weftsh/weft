@@ -1,11 +1,11 @@
 //! The catalog's Postgres as a service runs it: a linked app that changes the password every linked project signs in with
 //! does not keep the others out (decision 2377, `specs/tla/ServicePassword.tla`).
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::Write;
 use std::process::{Child, Stdio};
 
+use super::served::{ENTRYPOINT, OVER_THE_NETWORK, Served, kill, told};
 use super::template;
-use served::{ENTRYPOINT, OVER_THE_NETWORK, Served, kill};
 
 /// The service without `start.sh`, so nothing sets the password back.
 const ALONE: [&str; 4] = ["docker-entrypoint.sh", "postgres", "-c", "hba_file=/etc/weft/pg_hba.conf"];
@@ -209,14 +209,3 @@ fn holds(service: &Served, by: &[&str]) -> Child {
     assert_eq!(told(&mut held, sql), "held\n");
     held
 }
-
-/// The first line it answers with, or nothing where it ended.
-fn told(session: &mut Child, sql: &str) -> String {
-    session.stdin.as_mut().unwrap().write_all(sql.as_bytes()).unwrap();
-    let mut said = String::new();
-    BufReader::new(session.stdout.as_mut().unwrap()).read_line(&mut said).unwrap();
-    said
-}
-
-#[path = "tests_marketplace_served.rs"]
-mod served;

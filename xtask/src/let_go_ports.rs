@@ -5,6 +5,7 @@
 
 use std::path::Path;
 
+use crate::only_tests_build::TestFiles;
 use crate::scan::{blank_literals, strip_comments_preserving_newlines};
 use crate::security::only_tests;
 
@@ -14,7 +15,7 @@ const READ: &str = "local_addr";
 
 /// Finds each `bind` in test code whose address is written as a `free_port()`, or whose listener is gone once its own
 /// address is read.
-pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
+pub(crate) fn shape(root: &Path, files: &[String], tests: &TestFiles) -> Vec<String> {
     let mut problems = Vec::new();
     for file in files.iter().filter(|file| file.ends_with(".rs")) {
         let Ok(text) = std::fs::read_to_string(root.join(file)) else { continue };
@@ -22,7 +23,7 @@ pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
         if !text.contains(BIND) || !(text.contains(PICKED) || text.contains(READ)) {
             continue;
         }
-        let code = test_code(file, &text);
+        let code = test_code(&text, tests.has(file));
         problems.extend(on_a_free_port(&code).into_iter().map(|line| {
             format!(
                 "{file}:{line}: binds a `free_port()`, which another test may have taken since: listen on \
@@ -40,10 +41,10 @@ pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
 }
 
 /// `text` as code alone, without its comments and what its strings hold, and with nothing but the newlines of what
-/// ships.
-pub(crate) fn test_code(file: &str, text: &str) -> String {
+/// ships: `all` of it is of tests, or its test items are.
+pub(crate) fn test_code(text: &str, all: bool) -> String {
     let code = blank_literals(&strip_comments_preserving_newlines(text));
-    if a_tests_file(file) { code } else { only_tests(&code) }
+    if all { code } else { only_tests(&code) }
 }
 
 /// The lines of `code` on which a `bind` starts that has a `free_port()` inside the call.
@@ -78,18 +79,6 @@ fn asked_for_its_address(mut rest: &str) -> bool {
         }
         rest = after.strip_prefix('(').map_or(after, |given| after_call(given));
     }
-}
-
-/// Whether all of `file` is test code: a test's own file, or one of the crates only tests use.
-fn a_tests_file(file: &str) -> bool {
-    let name = file.rsplit('/').next().unwrap_or(file);
-    name.ends_with("_tests.rs")
-        || name.starts_with("tests_")
-        || file.ends_with("/tests.rs")
-        || file.contains("/tests/")
-        || file.starts_with("crates/testkit/src/")
-        || file.starts_with("crates/features/src/")
-        || crate::test_programs::FOR_TESTS.contains(&file)
 }
 
 /// What follows a call, of whose `rest` after its opening bracket this is given.

@@ -3,9 +3,9 @@
 use std::net::IpAddr;
 use std::path::Path;
 use std::process::Stdio;
-use std::time::Instant;
 
 use serde_json::{Value, json};
+use weft_testkit::time_that_ran::Limit;
 use weft_testkit::{TempDir, write_program};
 
 use super::*;
@@ -208,9 +208,9 @@ fn runs(pid: &str) -> bool {
 
 /// Waits for `what`, at most 30 seconds.
 fn until(what: &str, mut is: impl FnMut() -> bool) {
-    let start = Instant::now();
+    let limit = Limit::of(Duration::from_secs(30));
     while !is() {
-        assert!(start.elapsed() < Duration::from_secs(30), "{what}");
+        assert!(!limit.is_over(), "{what}");
         std::thread::sleep(Duration::from_millis(20));
     }
 }

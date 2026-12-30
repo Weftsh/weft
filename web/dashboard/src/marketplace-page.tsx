@@ -1,14 +1,14 @@
 "use client";
 
-// The marketplace (decision 0214): the team's own services first, each read again while it starts, then the catalog: what
-// can be installed, and what is Coming soon. Weft is open-code / source-available under FSL-1.1-ALv2.
+// The marketplace (decision 0214): the team's own services first, each read again while it starts or is backed up, then the
+// catalog: what can be installed, and what is Coming soon. Weft is open-code / source-available under FSL-1.1-ALv2.
 
 import { type MarketplaceCatalogItem, type MarketplaceService } from "@weft/sdk";
 import { Words } from "@weft/ui";
 
 import { later } from "./later.tsx";
 import { CatalogIndex } from "./marketplace-catalog.tsx";
-import { untilStarted } from "./marketplace-words.ts";
+import { untilSettled } from "./marketplace-words.ts";
 import { NotRead, Old, useUnanswered } from "./old-answer.tsx";
 import { Shell } from "./session.tsx";
 import { useOperation, type Read } from "./use-operation.ts";
@@ -78,7 +78,7 @@ function ServiceList({ read, team }: { read: Read<readonly MarketplaceService[]>
 
 function Marketplace() {
   const catalog = useOperation("marketplace.catalog", {});
-  const services = useOperation("marketplace.list", {}, untilStarted);
+  const services = useOperation("marketplace.list", {}, untilSettled);
   const projects = useOperation("projects.list", {}, undefined, { drawn: false });
   const team = (projects.data ?? []).map((project) => project.name);
   return (

@@ -41,8 +41,9 @@ by `tests_marketplace_service.rs` in `weft-adapter-postgres`.
 
 ## What stays as it is
 
-- An app can shut itself and `weft_dump` out of its database. The backup then fails and says so. A restore works: it ends
-  `ALLOW_CONNECTIONS false`, which looks like what a killed restore leaves, and keeps `CONNECTION LIMIT 0`.
+- An app can shut itself and `weft_dump` out of its database. The backup then fails and says so, until the service opens it
+  again, within a minute (decision 2379). A restore works: it ends `ALLOW_CONNECTIONS false`, which looks like what a killed
+  restore leaves, and carries `CONNECTION LIMIT 0` and every setting over. The service undoes those once it has ended.
 - A database that the app dropped comes back with none of what was kept beside it.
 - `money` as text in a materialized view has the server's currency until the app refreshes it.
 - A materialized view over a forced policy gets the rows `weft` sees, as in its own refresh.

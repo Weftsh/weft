@@ -4,12 +4,13 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use weft_adapter_fakes::{FixtureSource, MemoryRuntime, ScriptedRunner};
 use weft_contracts::{AssignedJob, Work};
 use weft_domain::{ConfigKind, DeploySpec};
 use weft_ports::{CommandError, CommandOutcome, CommandRunner, CommandSpec, Runtime};
+use weft_testkit::time_that_ran::Limit;
 use weft_testkit::{TempDir, TracedEvent, traced};
 
 use crate::Agent;
@@ -207,8 +208,8 @@ struct SlowRunner(Arc<AtomicU32>);
 
 impl CommandRunner for SlowRunner {
     fn run(&self, _spec: &CommandSpec<'_>) -> Result<CommandOutcome, CommandError> {
-        let started = Instant::now();
-        while self.0.load(Ordering::SeqCst) < RENEWED && started.elapsed() < Duration::from_secs(60) {
+        let limit = Limit::of(Duration::from_secs(60));
+        while self.0.load(Ordering::SeqCst) < RENEWED && !limit.is_over() {
             std::thread::sleep(Duration::from_millis(2));
         }
         Ok(CommandOutcome {

@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::json;
 use weft_adapter_fakes::{ManualClock, MemoryRuntime};
@@ -8,6 +8,7 @@ use weft_contracts::RoutingTable;
 use weft_domain::{ConfigKind, DeploySpec, Service, ServiceKind};
 use weft_ports::{ProcessStatus, Runtime};
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
 use super::super::shipping::Collected;
 use super::*;
@@ -76,9 +77,9 @@ fn an_app_that_crashed_and_was_started_again_at_once_has_said_why() {
     let crashes_once = "[ -e ran ] && exec sleep 60; touch ran; echo 'boom at hunter2-and-more' >&2; exit 1";
     let server = Server::new(Box::new(ProcessRuntime::new(runtime.path()).unwrap()), crashes_once);
     let runs = |wanted: bool| {
-        let started = Instant::now();
+        let limit = Limit::of(Duration::from_secs(10));
         while matches!(&server.apps.listed().unwrap()[..], [(_, ProcessStatus::Running)]) != wanted {
-            assert!(started.elapsed() < Duration::from_secs(10), "never {wanted}");
+            assert!(!limit.is_over(), "never {wanted}");
             std::thread::sleep(Duration::from_millis(5));
         }
     };
