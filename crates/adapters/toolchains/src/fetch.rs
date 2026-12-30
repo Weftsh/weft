@@ -28,6 +28,9 @@ impl Fetcher {
         let mut config = ureq::Agent::config_builder()
             .http_status_as_error(false)
             .timeout_global(Some(LIMIT))
+            // Each download on a connection of its own: the other side may close one kept for the next just as that
+            // one is asked for (#2234).
+            .max_idle_connections(0)
             .user_agent("weft-agent");
         if let Some(roots) = roots {
             let tls = weft_reach::trusts_only(roots).map_err(|e| ToolchainError::Io(e.to_string()))?;
@@ -111,3 +114,7 @@ mod tests {
         assert!(refused.to_string().contains("holds no certificate"), "{refused}");
     }
 }
+
+#[cfg(test)]
+#[path = "fetch_tests.rs"]
+mod closing;
