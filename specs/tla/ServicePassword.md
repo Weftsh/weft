@@ -44,5 +44,6 @@ sessions though no app did anything, as it did where the first start's own serve
 Taken as given: Postgres lets one transaction at a time change the role's row, and one that waited fails where the other
 was committed; a session that is told to end does; a try is not refused for ever once the app is gone. Not modelled: how
 long anything takes (a look every 30 seconds and a try of 10 at most, held by a test in `weft-domain`), a second linked
-app, which does nothing the first cannot, a restore, whose session the loop does not end and waits for, and what an app
+app, which does nothing the first cannot, a restore, during which the loop
+makes no try (`ServiceShut.tla`), and what an app
 left in the database itself (decision 2377).

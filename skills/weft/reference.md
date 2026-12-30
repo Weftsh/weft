@@ -595,7 +595,7 @@ Provision an Available marketplace template on the team (Coming soon: nothing ca
 
 ## `weft marketplace delete`
 
-Delete a marketplace service, but not its backups, which another service of its template can be restored from.
+Delete a marketplace service once one last backup of it is complete, and not at all if that fails; what apps write while it is made may not be in it. Its backups stay, and another service of its template can be restored from them.
 
 - HTTP: `DELETE /v1/marketplace/services/{service}`
 - MCP tool: `delete_marketplace_service`

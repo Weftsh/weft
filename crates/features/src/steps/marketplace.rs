@@ -38,10 +38,20 @@ async fn there_is(world: &Weft, name: &str, on: &str, status: ServiceStatus, det
 /// Its server says that the backup in hand is made.
 #[given(expr = "the service {string} is done with its backup")]
 async fn is_done_with_its_backup(world: &mut Weft, name: String) {
+    let made = WorkEnd::BackedUp(Dump { bytes: 42, sha256: Sha256Hex::parse(&"a".repeat(64)).unwrap() });
+    ended(world, &name, made).await;
+}
+
+#[given(expr = "the backup of the service {string} failed, as {string}")]
+async fn its_backup_failed(world: &mut Weft, name: String, why: String) {
+    ended(world, &name, WorkEnd::Failed(why)).await;
+}
+
+/// The server of `name` says how the backup in hand ended.
+async fn ended(world: &Weft, name: &str, end: WorkEnd) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
-    let (team, parsed) = (TeamId::first(), MarketplaceName::parse(&name).unwrap());
+    let (team, parsed) = (TeamId::first(), MarketplaceName::parse(name).unwrap());
     let found = state.marketplace.find(&team, &parsed).await.unwrap().expect("no such service");
     let work = found.work.expect("no backup in hand").id;
-    let made = WorkEnd::BackedUp(Dump { bytes: 42, sha256: Sha256Hex::parse(&"a".repeat(64)).unwrap() });
-    state.marketplace().work_ended(&team, &name, &work, made).await.unwrap().expect("it is over already");
+    state.marketplace().work_ended(&team, name, &work, end).await.unwrap().expect("it is over already");
 }

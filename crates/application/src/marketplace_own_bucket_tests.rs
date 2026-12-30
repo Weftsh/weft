@@ -100,7 +100,7 @@ fn nothing_begins_once_the_team_has_another_bucket_or_none_until_the_service_is_
         ] {
             assert!(refused.to_string().starts_with(CHANGED), "{refused}");
         }
-        let undeleted = block_on(m.delete(&team(), "shop-db", false, false)).unwrap_err().to_string();
+        let undeleted = block_on(m.delete(&team(), "shop-db", Default::default())).unwrap_err().to_string();
         assert!(undeleted.contains("is not the one its backups went to"), "{undeleted}");
         assert_eq!(
             (status(&world, "shop-db"), found(&world, "shop-db").work),

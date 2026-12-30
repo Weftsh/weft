@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use weft_domain::marketplace::{BackupsTo, MarketplaceLink, MarketplaceService, catalog_entry};
-use weft_domain::{EnvName, EnvTarget, Project, ProjectId, ServiceId, TeamId};
+use weft_domain::{EnvName, EnvTarget, Project, ProjectId, ServiceId, TeamId, Timestamp};
 use weft_ports::{
     Clock, EnvStore, Ids, MarketplaceStore, MarketplaceStoreError, MoveStore, NewLink, ProjectStore, Sealer,
     ServerStore, SpreadStore, StorageStore, StoredEnv, Tokens,
@@ -174,15 +174,20 @@ where
             _ => None,
         };
         let teams = teams.as_ref().map(|its| &its.place);
-        let server_called = match &service.server {
-            Some(on) => {
-                let servers = self.servers.list(team).await.map_err(unavailable)?;
-                servers.into_iter().find(|server| server.id == *on).map(|server| server.last_seen)
-            }
-            None => None,
-        };
+        let server_called = self.server_called(team, &service).await?;
         let now = self.clock.now();
         Ok(ShownService::of(service.into(), &projects, backups_to, teams, server_called, now))
+    }
+
+    /// When the server `service` is on last called.
+    pub(super) async fn server_called(
+        &self,
+        team: &TeamId,
+        service: &MarketplaceService,
+    ) -> Result<Option<Timestamp>, MarketplaceError> {
+        let Some(on) = &service.server else { return Ok(None) };
+        let servers = self.servers.list(team).await.map_err(unavailable)?;
+        Ok(servers.into_iter().find(|server| server.id == *on).map(|server| server.last_seen))
     }
 
     /// The variables the service exports, sealed for `project` in each of `targets` and naming the service.

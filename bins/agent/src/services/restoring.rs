@@ -37,8 +37,9 @@ pub(super) struct Expected {
     pub(super) sha256: String,
 }
 
+#[expect(clippy::needless_pass_by_value, reason = "its dump is off the disk before there is an end to tell")]
 pub(super) fn restored(
-    doing: &Doing,
+    doing: Doing,
     expected: &Expected,
     folder: &ServiceFolder,
     floor: &FloorWatch,

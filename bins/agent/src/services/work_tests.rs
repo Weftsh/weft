@@ -1,6 +1,7 @@
 //! The agent beside `specs/tla/ServiceOps.tla`, on a clock of its own: one work at a time, each begun once, over by its
 //! end, and said to have failed only once nothing of it runs.
 
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::{Value, json};
@@ -42,6 +43,14 @@ fn object(id: &str) -> String {
 pub(crate) fn ends(code: Option<i32>, printed: &str) -> CommandOutcome {
     let (succeeded, output_tail) = (code == Some(0), printed.to_owned());
     CommandOutcome { succeeded, exit_code: code, timed_out: false, output_tail }
+}
+
+/// Leaves a folder at `path` that takes far longer to remove than a look takes.
+pub(crate) fn many_files(path: &Path) {
+    std::fs::create_dir(path).unwrap();
+    for file in 0..5_000 {
+        std::fs::write(path.join(file.to_string()), "").unwrap();
+    }
 }
 
 /// A server with a database that runs, whose dumps are `ROWS`, and the agent there now. The gate `command` holds up a

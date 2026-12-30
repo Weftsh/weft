@@ -48,10 +48,14 @@ fn what_is_told_and_heard_is_of_one_server() {
     let stands = SaidOfService::Stands(ServiceChange::Stopped("it ended".to_owned()));
     let word = WordOnService { stands: Some(stands), ended: None };
     let words = BTreeMap::from([(service.id, word)]);
+    let none = |gone| panic!("no service is deleted: {gone:?}");
     let status = || block_on(marketplace.show(&team(), "shop-db")).unwrap().service.status;
-    assert_eq!(block_on(marketplace.heard(&team(), &srv_2, words.clone())), Ok(HeardOfServices::default()));
+    assert_eq!(
+        block_on(marketplace.heard(&team(), &srv_2, words.clone(), &none)),
+        Ok(HeardOfServices::default())
+    );
     assert_eq!(status(), ServiceStatus::Running);
-    assert_eq!(block_on(marketplace.heard(&team(), &srv_1(), words.clone())), Ok(heard(true)));
+    assert_eq!(block_on(marketplace.heard(&team(), &srv_1(), words.clone(), &none)), Ok(heard(true)));
     assert_eq!(status(), ServiceStatus::Stopped);
-    assert_eq!(block_on(marketplace.heard(&team(), &srv_1(), words)), Ok(heard(false)), "said again");
+    assert_eq!(block_on(marketplace.heard(&team(), &srv_1(), words, &none)), Ok(heard(false)), "said again");
 }

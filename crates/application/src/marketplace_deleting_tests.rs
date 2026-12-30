@@ -3,13 +3,13 @@
 use std::time::Duration;
 
 use weft_domain::marketplace::{
-    MarketplaceName, MarketplaceService, ServiceChange, TemplateId, WORK_LASTS, WorkEnd, catalog_entry,
+    MarketplaceName, MarketplaceService, ServiceChange, TemplateId, WorkEnd, catalog_entry,
 };
 use weft_domain::{ServerId, TeamId, Timestamp};
 use weft_ports::MarketplaceStore;
 use weft_testkit::block_on;
 
-use super::super::{Deleted, MarketplaceError};
+use super::super::{Deleted, HowToDelete, MarketplaceError};
 use super::backups::{back_up, bucket, found, work_of, world};
 use super::{World, team};
 
@@ -23,7 +23,8 @@ fn delete(
     without_backup: bool,
     dry_run: bool,
 ) -> Result<Option<Deleted>, MarketplaceError> {
-    block_on(world.marketplace().delete(&team(), name, without_backup, dry_run))
+    let how = HowToDelete { without_backup, dry_run, ..HowToDelete::default() };
+    block_on(world.marketplace().delete(&team(), name, how))
 }
 
 fn change(world: &World, name: &str, to: ServiceChange) {
@@ -176,7 +177,7 @@ fn a_service_that_never_ran_is_deleted_without_a_word() {
             }
             for dry_run in [true, false] {
                 let gone = delete(&world, "shop-db", without_backup, dry_run).unwrap().unwrap();
-                assert_eq!(gone, Deleted { projects: Vec::new(), loses: None });
+                assert_eq!(gone, Deleted::default());
             }
             assert_eq!(delete(&world, "shop-db", false, false), Ok(None));
         }
@@ -205,21 +206,6 @@ fn nothing_is_restored_into_a_service_that_never_ran_nor_is_it_said_to_be_the_wa
 }
 
 #[test]
-fn a_service_that_runs_and_has_a_bucket_is_deleted_and_says_what_is_lost_only_where_asked() {
-    for (without_backup, loses) in [(false, None), (true, Some(ALL.to_owned()))] {
-        let world = world();
-        let gone = delete(&world, "shop-db", without_backup, false).unwrap().unwrap();
-        assert_eq!(gone.loses.map(|lost| lost.to_string()), loses);
-    }
-    // A backup whose server said nothing more is over, and stands in the way no longer.
-    let world = world();
-    block_on(world.marketplace().backup(&team(), "shop-db")).unwrap();
-    assert!(delete(&world, "shop-db", false, false).is_err());
-    world.clock.advance(WORK_LASTS);
-    assert!(delete(&world, "shop-db", false, false).unwrap().is_some());
-}
-
-#[test]
 fn what_is_lost_counts_from_when_its_own_newest_complete_backup_began() {
     let world = world();
     world.seed_neon_service("other");
@@ -231,7 +217,7 @@ fn what_is_lost_counts_from_when_its_own_newest_complete_backup_began() {
     };
     // The backup a deleted service left is offered to this one, and is none of what this one holds.
     back_up(&world, "shop-db");
-    delete(&world, "shop-db", false, false).unwrap().unwrap();
+    delete(&world, "shop-db", true, false).unwrap().unwrap();
     assert_eq!(block_on(m.list_backups(&team(), "other")).unwrap().len(), 1);
     assert_eq!(loses(), ALL);
 
@@ -263,7 +249,8 @@ fn a_service_there_is_not_and_one_of_another_team_answer_the_same() {
         for dry_run in [false, true] {
             assert_eq!(delete(&world, "nobody", without_backup, dry_run), Ok(None));
             let m = world.marketplace();
-            assert_eq!(block_on(m.delete(&theirs, "shop-db", without_backup, dry_run)), Ok(None));
+            let how = HowToDelete { without_backup, dry_run, ..HowToDelete::default() };
+            assert_eq!(block_on(m.delete(&theirs, "shop-db", how)), Ok(None));
         }
     }
     found(&world, "shop-db");

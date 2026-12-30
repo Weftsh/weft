@@ -141,6 +141,50 @@ await step("a service that cannot be backed up is deleted only with --without-ba
     await gone();
   }
 }, { guarded: true });
+await step("a service is backed up one last time before it is deleted, stays if that fails, and goes once it is complete", async () => {
+  const S3 = "http://127.0.0.1:5056";
+  const { url, psql, gone } = await database("weft_walk_market_last");
+  const { at, start, op } = ownControl(4799);
+  const agent = "walk-agent".repeat(4);
+  // The password of the row below is sealed under no key, which would keep it from starting again.
+  const env = { WEFT_DATABASE_URL: url, WEFT_STORAGE_PRIVATE_ENDPOINTS: "1", WEFT_AGENT_TOKEN: agent, WEFT_SECRET_KEY_LOST: "1" };
+  let stop = await start("market-last", env);
+  // What its server, which is none here, is told and says.
+  const told = async () => (await ask(`${at}/v1/agent/services?server=srv_last`, { headers: { authorization: `Bearer ${agent}` } })).json();
+  const says = async (end) => {
+    const [{ id, work }] = (await told()).services;
+    const word = { server: "srv_last", services: [{ id, state: { is: "running", port: 20001 }, ended: { id: work.id, end } }] };
+    const headers = { authorization: `Bearer ${agent}`, "content-type": "application/json" };
+    equal((await ask(`${at}/v1/agent/services`, { method: "POST", headers, body: JSON.stringify(word) })).status, 200, "the answer to its server's word");
+  };
+  try {
+    // None can be made yet, so these are rows as a server that runs one would leave them.
+    await psql(`INSERT INTO servers (id, team, agent_version, first_seen, last_seen) VALUES ('srv_last', 'team_default', '0.0.0', 1, ${Date.now()})`);
+    await psql("INSERT INTO marketplace_services (id, team, name, template, status, server, port, sealed_password, created_at) VALUES ('mks_last', 'team_default', 'last', 'neon', 'running', 'srv_last', 20001, '\\x00', 1)");
+    await ask(`${S3}/walk-last`, { method: "PUT" });
+    await op(["storage", "connect", "--endpoint", S3, "--region", "us-east-1", "--bucket", "walk-last", "--access-key-id", "walk-key"], { stdin: "walk-secret\n", code: 0 });
+    await op("marketplace backup-config last --own-bucket", { code: 0 });
+    includes((await op("marketplace delete last --dry-run", { code: 0 })).out, "Would back up last to walk-last first.", "what the dry run says");
+    const first = (await op("marketplace delete last", { code: 0 })).out;
+    check(/^Backing up last to walk-last first \(bak_\w+\)\. It is deleted once that is complete, and stays if it fails\.$/.test(first.trim()), first);
+    equal((await op("marketplace delete last", { code: 0 })).out, first, "what asking again says");
+    includes((await op("marketplace show last", { code: 0 })).out, "deleted once this last backup is complete", "the service, while it waits");
+    await says({ how: "failed", why: "the bucket is full" });
+    includes((await op("marketplace show last", { code: 0 })).out, "not deleted, as its last backup failed: the bucket is full", "the service, once that failed");
+    await op("marketplace delete last", { code: 0 });
+    await stop();
+    stop = await start("market-last", env);
+    equal((await told()).deleted ?? [], [], "what its server is to remove before the backup is complete");
+    await says({ how: "backed_up", bytes: 42, sha256: "a".repeat(64) });
+    equal((await op("--json marketplace list", { code: 0 })).json(), [], "services left");
+    equal((await told()).deleted, ["mks_last"], "what its server is to remove");
+    const log = (await op("activity", { code: 0 })).out;
+    for (const said of ["began its last backup, not deleted yet", "did not delete the marketplace service last", "deleted the marketplace service last"]) includes(log, said, "the activity log");
+  } finally {
+    await stop();
+    await gone();
+  }
+}, { guarded: true });
 await step("a service says which server it runs on, and since when nothing is known of it while that server is offline, and why it is stopped", async () => {
   const { url, psql, gone } = await database("weft_walk_market_silent");
   const { start, op } = ownControl(4799);
@@ -252,7 +296,9 @@ await step("the dashboard deletes a service that cannot be backed up only once a
     await remove.click();
     await dialog.getByRole("alert").filter({ hasText: "it has no bucket for its backups" }).waitFor();
     await box.click();
-    await dialog.getByText("It has no complete backup, so all it holds is lost.").first().waitFor();
+    // The whole text: the refusal ends with the same sentence.
+    await dialog.getByText("It has no complete backup, so all it holds is lost.", { exact: true }).waitFor();
+    equal(await dialog.getByRole("alert").count(), 0, "refusals on screen once the box is ticked");
     for (const width of [1280, 375]) {
       await page.setViewportSize({ width, height: 812 });
       equal(await sideways(page), 0, `pixels it scrolls sideways at ${width}`);
