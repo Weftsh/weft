@@ -82,10 +82,10 @@ pub enum KeySeen<'a> {
 ///   (`specs/tla/ServiceRuns.tla`), to retired, all judged in one step. Each says whether it did.
 ///   A `stand` to draining records who drains the server, the autoscaler with `autoscaler` and a person without
 ///   (`MoveStore::drained_by`), also of one that drains already, whose drain a person takes over so; one to active
-///   forgets it. For the autoscaler, `stand` drains only a server beside which another of its team stays active and
-///   that no app is leaving for memory, and makes none active again that a person drains. A `stand` from active to
-///   draining ends the server's spreads in the same step (`SpreadStore`): a starting one at once, a serving one by
-///   leaving. An agent's call (`seen`) never changes a server's standing.
+///   forgets it. For the autoscaler, `stand` drains only a server beside which another of its team stays active, that no
+///   app is leaving for memory and that no marketplace service is on, and makes none active again that a person drains. A
+///   `stand` from active to draining ends the server's spreads in the same step (`SpreadStore`): a starting one at once, a
+///   serving one by leaving. An agent's call (`seen`) never changes a server's standing.
 /// - `bury` gives up on a server whose agent never called in (`specs/tla/ServerLifecycle.tla`): it writes a
 ///   record for it, retired and its team's, only if there is none, and says whether it did. An agent that calls in first keeps
 ///   its server; one that calls in after finds it retired, and nothing is placed on it.

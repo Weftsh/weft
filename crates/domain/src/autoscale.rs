@@ -13,24 +13,23 @@
 //! spread ends once its servers are quiet (decision 0178). Where it would hold for any of this, steady or at the limit, an
 //! app may still move to even a full and an empty server out (`crate::autoscale_even`, decision 0246).
 
-use std::collections::BTreeSet;
 use std::time::Duration;
 
 use crate::autoscale_even::{may_even, or_even};
-use crate::autoscale_load::{ServerLoad, cpu_used};
+use crate::autoscale_load::cpu_used;
 use crate::autoscale_spread::{busy_ones, ending, made_for_nothing, may_end, may_spread, relief};
 pub use crate::autoscale_spread::{hangs_on, spreading};
-use crate::connect::{Arch, known_to_differ};
 use crate::env::EnvTarget;
 use crate::ids::{ProjectId, ServerId};
-use crate::moves::MoveCause;
-use crate::placement::{Need, PRODUCTION_MEMORY_MB, ServerLabel};
-use crate::spreads::Spread;
+use crate::placement::PRODUCTION_MEMORY_MB;
 use crate::time::Timestamp;
 
 #[path = "autoscale_limit.rs"]
 mod limit;
 pub use limit::PoolLimit;
+#[path = "autoscale_pool.rs"]
+mod pool;
+pub use pool::{Pool, PoolServer};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PoolState {
@@ -40,67 +39,6 @@ pub enum PoolState {
     Active,
     /// Takes no new apps; its apps are being moved off before it is destroyed.
     Draining,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PoolServer {
-    pub id: ServerId,
-    pub state: PoolState,
-    /// Made by Weft in a cloud account, so it may be drained and destroyed; a server connected over SSH is
-    /// the team's, and only ever adds capacity.
-    pub removable: bool,
-    /// Whether its apps may move to another server (decision 0071): not while one is a production whose custom
-    /// domain reaches it by this server's address, which only the domain's owner can point elsewhere, nor while one has
-    /// its only build here, or a deploy that waits for memory (decision 1846).
-    pub movable: bool,
-    /// Kept for its team's edge (`EdgeRecord::keeps`, decision 0086). Removing one it names, as the holder of the edge
-    /// address or the one standing by, would leave the address with one server, or none, until a look at the edge finds
-    /// another; and one the address may still be routed to passes on the visitors who arrive there.
-    pub edge: bool,
-    /// Whether a production may spread to it (decision 0178): labelled for production, and its agent says it takes
-    /// spreads.
-    pub takes_spreads: bool,
-    /// Whether its agent holds each app to the figure its project says (decision 0257).
-    pub takes_memory: bool,
-    /// What its team lets it take (decision 0024): an app is moved to it only while it takes the app's kind.
-    pub labels: BTreeSet<ServerLabel>,
-    /// Its processor's kind, as its agent said (decision 0094): no app goes from one kind to the other.
-    pub arch: Option<Arch>,
-    pub memory_total_mb: u64,
-    pub memory_reserved_mb: u64,
-    pub apps: u32,
-    /// What its apps did lately; empty where nothing was told.
-    pub load: ServerLoad,
-}
-
-impl PoolServer {
-    /// Whether it is labelled for an app of this environment, as placing one asks.
-    pub(crate) fn takes(&self, environment: EnvTarget) -> bool {
-        self.labels.contains(&Need::for_environment(environment).label)
-    }
-
-    /// Whether what runs on `from` may go here as far as their processors go.
-    pub(crate) fn runs_builds_of(&self, from: &Self) -> bool {
-        !known_to_differ(self.arch, from.arch)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Pool {
-    pub servers: Vec<PoolServer>,
-    /// Memory wanted by apps the scheduler could not place anywhere.
-    pub waiting_mb: u64,
-    /// The draining servers that some of those apps are counted for, since a new one would not hold them.
-    pub waited_for: BTreeSet<ServerId>,
-    /// The most servers it may have, which is not the number its team set as the account's limit.
-    pub limit: PoolLimit,
-    /// The productions' spreads on these servers, in every phase (decision 0178).
-    pub spreads: Vec<Spread>,
-    /// Who asked for each move of the team's that has not reached its new server yet: nothing is evened out meanwhile.
-    pub under_way: Vec<MoveCause>,
-    /// The apps whose newest deploy waits for more memory than the server they run on has for them (decision 1846). The
-    /// autoscaler moves none of them, for that deploy would be handed what the app has.
-    pub wait_for_memory: BTreeSet<(ProjectId, EnvTarget)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -308,7 +246,8 @@ pub fn still_valid(decision: &Scaling, policy: &ScalingPolicy, pool: &Pool) -> b
         Scaling::Hold(_) => true,
         Scaling::ScaleOut => !pool.limit.is_reached_by(pool_size(pool)),
         Scaling::Drain(id) => {
-            state_of(id).is_some_and(|s| s.state == PoolState::Active && s.movable && !s.edge)
+            state_of(id)
+                .is_some_and(|s| s.state == PoolState::Active && s.movable && !s.edge && !s.has_services)
                 && active_count(pool) > 1
         }
         Scaling::Undrain(id) => state_of(id).is_some_and(|s| s.state == PoolState::Draining && s.removable),
@@ -361,9 +300,9 @@ pub(crate) fn above(part: u64, whole: u64, percent: u8) -> bool {
     u128::from(part) * 100 > u128::from(whole) * u128::from(percent)
 }
 
-/// Whether a draining server may be destroyed: only one Weft made, with no apps, that the edge does not keep.
+/// Whether a draining server may be destroyed: only one Weft made, with no apps and no services, that the edge does not keep.
 const fn may_go(server: &PoolServer) -> bool {
-    server.removable && server.apps == 0 && !server.edge
+    server.removable && server.apps == 0 && !server.has_services && !server.edge
 }
 
 /// The draining server Weft made to put back to work: one that an app waits for before any other, then the lowest id.
@@ -374,12 +313,12 @@ fn draining_to_keep(pool: &Pool) -> Option<&PoolServer> {
         .min_by_key(|s| (!pool.waited_for.contains(&s.id), &s.id))
 }
 
-/// The active server Weft may remove, whose apps may move and which its team's edge does not name, that has the
-/// least set aside on it.
+/// The active server Weft may remove, whose apps may move, that no service is on and which its team's edge does not name,
+/// that has the least set aside on it.
 fn lightest_active(pool: &Pool) -> Option<&PoolServer> {
     pool.servers
         .iter()
-        .filter(|s| s.state == PoolState::Active && s.removable && s.movable && !s.edge)
+        .filter(|s| s.state == PoolState::Active && s.removable && s.movable && !s.has_services && !s.edge)
         .min_by(|a, b| a.memory_reserved_mb.cmp(&b.memory_reserved_mb).then_with(|| a.id.cmp(&b.id)))
 }
 
@@ -394,3 +333,7 @@ mod kinds_tests;
 #[cfg(test)]
 #[path = "autoscale_signals_tests.rs"]
 mod signals_tests;
+
+#[cfg(test)]
+#[path = "autoscale_services_tests.rs"]
+mod services_tests;

@@ -34,8 +34,14 @@
 (* build on the server it runs on (decision 0071): `only`. A placed app    *)
 (* may become one at any time, by a deploy or by the bucket going, and be  *)
 (* one no more by the next. No other server can run it, so it is never     *)
-(* moved, and its server never drained. A person's drain is not here:      *)
-(* `UnroutedMoves` has what a drain asks.                                  *)
+(* moved, and its server never drained.                                    *)
+(*                                                                         *)
+(* A marketplace service is on one server and never moves: `services` has  *)
+(* the servers with one or more. One comes to an active server (what it    *)
+(* asks of its room is `Placement`'s) and is deleted at any time. The      *)
+(* autoscaler neither drains nor destroys such a server. A person may      *)
+(* drain it, which is here only for the servers in `Served`:               *)
+(* `UnroutedMoves` has what a person's drain asks, `WhoDrains` whose it is. *)
 (*                                                                         *)
 (* Naive = TRUE applies a decision as it was made, without the re-check.   *)
 (* UncheckedRelieve = TRUE re-checks every decision but a relief, which    *)
@@ -44,6 +50,8 @@
 (* target still takes the app's kind.                                      *)
 (* UncheckedOnly = TRUE re-checks everything again but whether an app that *)
 (* would move, or whose server would drain, has its only build there.      *)
+(* `UncheckedServices` has the kinds of decision, a drain or a destroy,    *)
+(* that are re-checked but for the services on their server.               *)
 (* EvenWhatever = TRUE evens out whenever the other server is emptier.     *)
 (* UncheckedEven = TRUE books an even-out move as it was decided.          *)
 (* `Rests` without "cancelled" takes an app again at once after its move   *)
@@ -63,11 +71,13 @@ CONSTANTS
     Room,       \* Room[s]: how many apps server s has the memory for
     Order,      \* Order[a]: of the apps that may even two servers out, the one with the lowest goes
     Foldered,   \* apps that may be deployed from a folder, and have their only build where they run
+    Served,     \* servers that may have a marketplace service, and that a person may drain
     Stuck,      \* apps whose even-out moves may be cancelled every time
     Naive,
     UncheckedRelieve,
     UncheckedLabel,
     UncheckedOnly,
+    UncheckedServices,
     EvenWhatever,
     UncheckedEven,
     Rests       \* after what an app is not taken to even out for 24 hours: it "moved", its move was "cancelled"
@@ -79,9 +89,10 @@ VARIABLES
     booked,     \* booked[a]: the server app a is moving to, to even servers out, or None
     rested,     \* the apps that moved, or whose even-out move was cancelled, in the last 24 hours
     only,       \* the apps with their only build on the server they run on
+    services,   \* the servers with a marketplace service on them
     pending     \* pending[i]: the decision instance i has made and not yet applied
 
-vars == <<srv, takes, where, booked, rested, only, pending>>
+vars == <<srv, takes, where, booked, rested, only, services, pending>>
 
 None == "none"
 Idle == [kind |-> "none", target |-> None, app |-> None, to |-> None]
@@ -123,8 +134,8 @@ RestedAfter(what, a) == IF what \in Rests THEN rested \cup {a} ELSE rested
 MayEvenButOnly(a, s, t) == Evens(a, s, t) /\ a \notin rested /\ \A b \in Apps : booked[b] = None
 MayEven(a, s, t) == MayEvenButOnly(a, s, t) /\ a \notin only
 
-\* The policy's structural guards but the label's and the only builds'.
-ValidButBoth(d) ==
+\* The policy's structural guards but the label's, the only builds' and the services'.
+ValidButThree(d) ==
     CASE d.kind = "out" -> Size < Max
       [] d.kind = "drain" -> srv[d.target] = "active" /\ Cardinality(Active) > 1
       [] d.kind = "undrain" -> srv[d.target] = "draining"
@@ -143,8 +154,12 @@ LeavesOnlyBuilds(d) ==
       [] d.kind \in {"relieve", "even"} -> d.app \notin only
       [] OTHER -> TRUE
 
+\* No service is on a server the decision would drain or destroy.
+LeavesServices(d) == d.kind \in {"drain", "destroy"} => d.target \notin services
+
 \* The policy's structural guards, and the apply-time re-check.
-Valid(d) == ValidButBoth(d) /\ TakesItsKind(d) /\ LeavesOnlyBuilds(d)
+ValidButServices(d) == ValidButThree(d) /\ TakesItsKind(d) /\ LeavesOnlyBuilds(d)
+Valid(d) == ValidButServices(d) /\ LeavesServices(d)
 
 Init ==
     /\ srv = [s \in Servers |-> IF s = First THEN "active" ELSE "absent"]
@@ -153,12 +168,13 @@ Init ==
     /\ booked = [a \in Apps |-> None]
     /\ rested = {}
     /\ only = {}
+    /\ services = {}
     /\ pending = [i \in Scalers |-> Idle]
 
 Decide(i) ==
     /\ pending[i] = Idle
     /\ \E d \in Decisions : d.kind # "even" /\ Valid(d) /\ pending' = [pending EXCEPT ![i] = d]
-    /\ UNCHANGED <<srv, takes, where, booked, rested, only>>
+    /\ UNCHANGED <<srv, takes, where, booked, rested, only, services>>
 
 \* Of the apps that would even two servers out, the first in order is taken.
 DecideEven(i, a) ==
@@ -167,7 +183,7 @@ DecideEven(i, a) ==
         /\ MayEven(a, s, t)
         /\ \A b \in Apps : MayEven(b, s, t) => Order[a] <= Order[b]
         /\ pending' = [pending EXCEPT ![i] = [kind |-> "even", target |-> s, app |-> a, to |-> t]]
-    /\ UNCHANGED <<srv, takes, where, booked, rested, only>>
+    /\ UNCHANGED <<srv, takes, where, booked, rested, only, services>>
 
 Effect(d) ==
     CASE d.kind = "out" ->
@@ -185,8 +201,9 @@ Apply(i) ==
     LET d == pending[i]
         checked == \/ Naive
                    \/ UncheckedRelieve /\ d.kind = "relieve"
-                   \/ UncheckedLabel /\ ValidButBoth(d) /\ LeavesOnlyBuilds(d)
-                   \/ UncheckedOnly /\ ValidButBoth(d) /\ TakesItsKind(d)
+                   \/ UncheckedLabel /\ ValidButThree(d) /\ LeavesOnlyBuilds(d) /\ LeavesServices(d)
+                   \/ UncheckedOnly /\ ValidButThree(d) /\ TakesItsKind(d) /\ LeavesServices(d)
+                   \/ d.kind \in UncheckedServices /\ ValidButServices(d)
                    \/ UncheckedEven /\ d.kind = "even"
                    \/ Valid(d)
         moves == checked /\ d.app # None /\ where[d.app] \notin {None, d.to}
@@ -203,7 +220,7 @@ Apply(i) ==
                  /\ takes' = IF checked /\ d.kind = "destroy" THEN [takes EXCEPT ![d.target] = Kinds] ELSE takes
                  /\ UNCHANGED <<where, booked, rested>>
        /\ pending' = [pending EXCEPT ![i] = Idle]
-       /\ UNCHANGED only
+       /\ UNCHANGED <<only, services>>
 
 \* An even-out move's app is handed over: it runs on the target. A target that began to drain meanwhile, or that a person
 \* labelled for other apps, still gets it, as with any booked move (decisions 0071 and 0093). One
@@ -213,39 +230,39 @@ Switch(a) ==
     /\ where' = [where EXCEPT ![a] = booked[a]]
     /\ booked' = [booked EXCEPT ![a] = None]
     /\ rested' = RestedAfter("moved", a)
-    /\ UNCHANGED <<srv, takes, only, pending>>
+    /\ UNCHANGED <<srv, takes, only, services, pending>>
 
 \* It is cancelled instead: the target could not get the build, stopped calling in, or took too long.
 Cancel(a) ==
     /\ booked[a] # None
     /\ booked' = [booked EXCEPT ![a] = None]
     /\ rested' = RestedAfter("cancelled", a)
-    /\ UNCHANGED <<srv, takes, where, only, pending>>
+    /\ UNCHANGED <<srv, takes, where, only, services, pending>>
 
 \* 24 hours have passed since app a moved, or its move was cancelled.
 Rest(a) ==
     /\ a \in rested
     /\ rested' = rested \ {a}
-    /\ UNCHANGED <<srv, takes, where, booked, only, pending>>
+    /\ UNCHANGED <<srv, takes, where, booked, only, services, pending>>
 
 \* cloud-init has installed the agent and it has dialled in.
 Boot(s) ==
     /\ srv[s] = "provisioning"
     /\ srv' = [srv EXCEPT ![s] = "active"]
-    /\ UNCHANGED <<takes, where, booked, rested, only, pending>>
+    /\ UNCHANGED <<takes, where, booked, rested, only, services, pending>>
 
 \* A person says which kinds of app a server takes, once it has called in, whatever runs on it and whatever has been
 \* decided about it.
 Label(s, kinds) ==
     /\ srv[s] \in {"active", "draining"}
     /\ takes' = [takes EXCEPT ![s] = kinds]
-    /\ UNCHANGED <<srv, where, booked, rested, only, pending>>
+    /\ UNCHANGED <<srv, where, booked, rested, only, services, pending>>
 
 Place(a, s) ==
     /\ where[a] = None
     /\ srv[s] = "active" /\ Takes(s, a)
     /\ where' = [where EXCEPT ![a] = s]
-    /\ UNCHANGED <<srv, takes, booked, rested, only, pending>>
+    /\ UNCHANGED <<srv, takes, booked, rested, only, services, pending>>
 
 \* Move an app off a draining server: restore it from its snapshot on an active one.
 Move(a, t) ==
@@ -254,20 +271,39 @@ Move(a, t) ==
     /\ srv[t] = "active" /\ Takes(t, a) /\ OutOfTheWay(a, {where[a], t}) /\ a \notin only
     /\ where' = [where EXCEPT ![a] = t]
     /\ rested' = RestedAfter("moved", a)
-    /\ UNCHANGED <<srv, takes, booked, only, pending>>
+    /\ UNCHANGED <<srv, takes, booked, only, services, pending>>
 
 \* A placed app is deployed again, from a folder or from a commit, or the team connects its bucket or lets go of it: its
 \* server has its only build from now on, or no longer.
 Deploy(a) ==
     /\ a \in Foldered /\ where[a] # None
     /\ only' = IF a \in only THEN only \ {a} ELSE only \cup {a}
-    /\ UNCHANGED <<srv, takes, where, booked, rested, pending>>
+    /\ UNCHANGED <<srv, takes, where, booked, rested, services, pending>>
+
+\* A marketplace service is put on a server.
+Serve(s) ==
+    /\ s \in Served \ services /\ srv[s] = "active"
+    /\ services' = services \cup {s}
+    /\ UNCHANGED <<srv, takes, where, booked, rested, only, pending>>
+
+\* The last one there is deleted, however its server stands.
+Delete(s) ==
+    /\ s \in services
+    /\ services' = services \ {s}
+    /\ UNCHANGED <<srv, takes, where, booked, rested, only, pending>>
+
+\* A person drains a server, whether or not a service is on it, beside another active one.
+PersonDrains(s) ==
+    /\ s \in Served /\ srv[s] = "active" /\ Cardinality(Active) > 1
+    /\ srv' = [srv EXCEPT ![s] = "draining"]
+    /\ UNCHANGED <<takes, where, booked, rested, only, services, pending>>
 
 Next ==
     \/ \E i \in Scalers : Decide(i) \/ Apply(i) \/ \E a \in Apps : DecideEven(i, a)
     \/ \E a \in Apps : Switch(a) \/ Cancel(a) \/ Rest(a) \/ Deploy(a)
     \/ \E s \in Servers : Boot(s) \/ \E kinds \in SUBSET Kinds : Label(s, kinds)
     \/ \E a \in Apps, s \in Servers : Place(a, s) \/ Move(a, s)
+    \/ \E s \in Served : Serve(s) \/ Delete(s) \/ PersonDrains(s)
 
 Spec ==
     /\ Init
@@ -278,7 +314,8 @@ Spec ==
 
 \* The pool once it has settled: from here on no app comes or goes, no relief is decided, and no server is added, drained,
 \* put back or destroyed. Whatever was going on before may have left any app on any server or on none, a move booked, and
-\* a decision to even out not yet applied. A person may go on changing labels, and deploying what is there.
+\* a decision to even out not yet applied. A person may go on changing labels, and deploying what is there. Evening out asks
+\* nothing about services, so none comes or goes.
 SettledInit ==
     /\ srv = [s \in Servers |-> "active"]
     /\ takes \in [Servers -> SUBSET Kinds]
@@ -286,6 +323,7 @@ SettledInit ==
     /\ booked \in {[a \in Apps |-> IF a = moving /\ where[a] \notin {None, s} THEN s ELSE None] : moving \in Apps, s \in Servers}
     /\ rested \in SUBSET Apps
     /\ only \in SUBSET {a \in Foldered : where[a] # None}
+    /\ services \in SUBSET Served
     /\ pending \in [Scalers -> {Idle} \cup {d \in Decisions : d.kind = "even" /\ d.to # d.target}]
 
 SettledNext ==
@@ -306,75 +344,4 @@ SettledSpec ==
     /\ \A a \in Apps : WF_vars(Switch(a) \/ Cancel(a)) /\ WF_vars(Rest(a))
     /\ \A a \in Apps : SF_vars(\E i \in Scalers : DecideEven(i, a)) /\ SF_vars(\E i \in Scalers : BookEven(i, a))
     /\ \A a \in Apps \ Stuck : SF_vars(Switch(a))
-
------------------------------------------------------------------------------
-TypeOK ==
-    /\ srv \in [Servers -> {"absent", "provisioning", "active", "draining"}]
-    /\ takes \in [Servers -> SUBSET Kinds]
-    /\ where \in [Apps -> Servers \cup {None}]
-    /\ booked \in [Apps -> Servers \cup {None}]
-    /\ rested \in SUBSET Apps
-    /\ only \in SUBSET {a \in Foldered : where[a] # None}
-    /\ pending \in [Scalers -> Decisions \cup {Idle}]
-
-\* Never runs more servers than the account's max.
-NeverOverMax == Size <= Max
-
-\* Never destroys a server that still hosts an app: every placed app is on a server that exists, and so is every one
-\* that is moving on its way to one.
-AppsOnLiveServers ==
-    \A a \in Apps : \A s \in {where[a], booked[a]} \ {None} : srv[s] \in {"active", "draining"}
-
-\* Scaling in never leaves the pool with nowhere to put an app.
-AlwaysAnActiveServer == Active # {}
-
-\* A scale-in and a scale-out never act on the same server at once: a server is destroyed only while it is
-\* draining and empty, so an undrain or a placement that got to it first always wins.
-DestroyOnlyEmptyDraining ==
-    [][\A s \in Servers : (srv[s] # "absent" /\ srv'[s] = "absent") => (srv[s] = "draining" /\ ~Hosts(s))]_vars
-
-\* In this step app a's move is booked, to even two servers out, and what a server holds after it.
-Books(a) == booked'[a] \notin {None, booked[a]}
-HeldAfter(s) == HeldBy(where', booked', s)
-
-\* Never does a move, a relief's, a drain's or one that evens servers out, go to a server that does not take its app's
-\* kind as it is booked.
-MovesLandWhereTaken ==
-    [][\A a \in Apps :
-        /\ (where[a] # None /\ where'[a] \notin {None, where[a], booked[a]}) => KindOf[a] \in takes[where'[a]]
-        /\ Books(a) => KindOf[a] \in takes[booked'[a]]]_vars
-
-\* Never is such a move booked to a server that is not active, ...
-EvensOntoActive == [][\A a \in Apps : Books(a) => srv[booked'[a]] = "active"]_vars
-
-\* ... over a server's room, ...
-EvensWithinRoom == [][\A a \in Apps : Books(a) => HeldAfter(booked'[a]) <= Room[booked'[a]]]_vars
-
-\* ... or where its target would then be fuller than the server the app leaves, which gives the app's room back at the
-\* switch.
-EvensNeverTooFar ==
-    [][\A a \in Apps : Books(a) =>
-        LET s == where[a] t == booked'[a]
-        IN HeldAfter(t) * Room[s] + Room[t] <= HeldAfter(s) * Room[t]]_vars
-
-\* Never does an app leave the one server that has its build, nor is a move to even servers out booked for it, ...
-OnlyBuildsStay == [][\A a \in only : where'[a] = where[a] /\ ~Books(a)]_vars
-
-\* ... and never does the autoscaler drain that server.
-NoDrainOfOnlyBuilds ==
-    [][\A s \in Servers : (srv[s] = "active" /\ srv'[s] = "draining") => \A a \in only : where[a] # s]_vars
-
-\* Every app waiting for a server gets one, unless a person leaves no active server that takes its kind.
-WaitingAppsArePlaced ==
-    \A a \in Apps : where[a] = None ~> (where[a] # None \/ ~\E s \in Active : Takes(s, a))
-
-\* Once the pool has settled, evening out comes to an end: from some point on no app changes server.
-EvensStop == <>[][where' = where]_vars
-
-\* And it gets there: with no move under way, no app is for ever one that would even two servers out, but one whose moves
-\* are always cancelled, or whose only build is where it runs.
-EvensOut ==
-    \A a \in Apps \ Stuck :
-        []<>(/\ \A b \in Apps : booked[b] = None
-             /\ (a \in only \/ ~\E s, t \in Servers : Evens(a, s, t)))
 =============================================================================

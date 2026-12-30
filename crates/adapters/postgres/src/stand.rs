@@ -48,7 +48,7 @@ pub(crate) async fn stood(
 }
 
 /// Whether the autoscaler may have `server` stand as `to`: drain it only beside another active server of its team and
-/// while no app leaves it for memory, and end no drain of a person's.
+/// while no app leaves it for memory and no marketplace service is on it, and end no drain of a person's.
 async fn autoscaler_may(
     tx: &mut sqlx::Transaction<'static, sqlx::Postgres>,
     server: &ServerId,
@@ -60,7 +60,7 @@ async fn autoscaler_may(
                  AND team = (SELECT team FROM servers WHERE id = $1)) \
              AND NOT EXISTS (SELECT 1 FROM moves WHERE from_server = $1 AND cause = $2 AND ",
             crate::moves::under_way!(),
-            ")"
+            ") AND NOT EXISTS (SELECT 1 FROM marketplace_services WHERE server = $1)"
         )
     } else {
         "SELECT NOT EXISTS (SELECT 1 FROM servers WHERE id = $1 AND drained_by = $2)"

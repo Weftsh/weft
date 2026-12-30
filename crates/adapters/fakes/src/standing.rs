@@ -21,6 +21,7 @@ impl MemoryServers {
         let mut servers = lock(&self.0);
         let moves = lock(&self.3);
         let mut spreads = lock(&self.7);
+        let services = lock(&self.25);
         let mut drained_by = lock(&self.22);
         let Some(team) = servers.get(server).map(|s| s.team.clone()) else { return Ok(false) };
         let autoscaler_may = if to == Standing::Draining {
@@ -30,7 +31,8 @@ impl MemoryServers {
             let leaves_for_memory = moves
                 .values()
                 .any(|m| m.cause == MoveCause::Memory && &m.from == server && m.phase.under_way());
-            servers.values().any(other) && !leaves_for_memory
+            let served = services.values().any(|s| s.server.as_ref() == Some(server));
+            servers.values().any(other) && !leaves_for_memory && !served
         } else {
             drained_by.get(server) != Some(&MoveCause::Drain)
         };
