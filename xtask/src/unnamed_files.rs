@@ -5,16 +5,13 @@
 use std::collections::HashSet;
 use std::path::Path;
 
+use crate::only_tests_build::TestFiles;
 use crate::scan::{blank_literals, strip_comments_preserving_newlines};
+use crate::security::in_tests_of_code;
 
-pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
-    let sources: Vec<(&str, String)> = files
-        .iter()
-        .filter(|file| file.ends_with(".rs") && file.contains("/src/"))
-        .filter_map(|file| Some((file.as_str(), std::fs::read_to_string(root.join(file)).ok()?)))
-        .collect();
+pub(crate) fn shape(root: &Path, files: &[String], tests: &TestFiles) -> Vec<String> {
     let mut problems = crate::test_files::shape(root, files);
-    problems.extend(unnamed(&sources).into_iter().map(|file| {
+    problems.extend(tests.unnamed().iter().filter(|file| file.contains("/src/")).map(|file| {
         format!(
             "{file}: no `mod` names this file, so Rust never compiles it and its tests never run: name it in the module \
              it belongs to, or delete it"
@@ -23,28 +20,9 @@ pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
     problems
 }
 
-/// The files of `sources`, each with its text, that no `mod` in another of them names.
-fn unnamed<'a>(sources: &[(&'a str, String)]) -> Vec<&'a str> {
-    let there: HashSet<&str> = sources.iter().map(|(file, _)| *file).collect();
-    let named: HashSet<String> = sources
-        .iter()
-        .flat_map(|(file, text)| {
-            let there = &there;
-            modules(text).into_iter().filter_map(move |module| {
-                module.places(file).into_iter().find(|place| there.contains(place.as_str()))
-            })
-        })
-        .collect();
-    sources
-        .iter()
-        .map(|(file, _)| *file)
-        .filter(|file| !named.contains(*file) && !found_without_a_mod(file))
-        .collect()
-}
-
 /// Cargo finds a crate's root and those of its binaries itself (`src/bin/<name>.rs` and `src/bin/<name>/main.rs`), and
 /// `xtask/build.rs` names each check in `xtask/src/security/`.
-fn found_without_a_mod(file: &str) -> bool {
+pub(crate) fn found_without_a_mod(file: &str) -> bool {
     file.ends_with("/src/lib.rs")
         || file.ends_with("/src/main.rs")
         || file.split_once("/src/bin/").is_some_and(|(_, below)| match below.split_once('/') {
@@ -58,13 +36,18 @@ fn found_without_a_mod(file: &str) -> bool {
 pub(crate) struct Module {
     pub(crate) name: String,
     pub(crate) path: Option<String>,
-    /// The line it is on, counted from nought.
-    pub(crate) line: usize,
+    /// It stands under a `#[cfg(test)]`, so what ships has it not.
+    pub(crate) for_tests: bool,
     /// It stands in a `mod tests { .. }`, whose name is a folder on the way to its file.
     pub(crate) inline: bool,
 }
 
 impl Module {
+    /// Its file among those that are `there`, when `file` names it.
+    pub(crate) fn file<'a>(&self, file: &str, there: &HashSet<&'a str>) -> Option<&'a str> {
+        self.places(file).iter().find_map(|place| there.get(place.as_str()).copied())
+    }
+
     /// Where its file may be when `file` names it, the likelier first. A file that a `#[path]` names itself looks for
     /// its modules beside it, any other but a root in the folder of its own name: which of the two it is, is not known
     /// here.
@@ -98,13 +81,14 @@ pub(crate) fn modules(text: &str) -> Vec<Module> {
     // What a string holds names nothing, but for the path of an attribute that is code itself.
     let code = blank_literals(&said);
     let mut path = None;
-    for (at, (whole, said)) in code.lines().zip(said.lines().map(str::trim)).enumerate() {
+    let lines = code.lines().zip(said.lines().map(str::trim)).zip(in_tests_of_code(&code));
+    for ((whole, said), for_tests) in lines {
         let line = whole.trim();
         if line.starts_with("#[path = ") {
             path = said.split('"').nth(1).map(str::to_owned);
         } else if let Some(name) = module_name(line) {
             let inline = whole.starts_with(char::is_whitespace);
-            found.push(Module { name: name.to_owned(), path: path.take(), line: at, inline });
+            found.push(Module { name: name.to_owned(), path: path.take(), for_tests, inline });
         } else if !line.is_empty() && !line.starts_with("#[") {
             path = None;
         }

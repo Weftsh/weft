@@ -3,6 +3,8 @@
 
 use std::path::Path;
 
+use crate::only_tests_build::TestFiles;
+
 /// What such a test's name holds: `another_teams_build`, `the_other_team`.
 const NAMED: &str = "other_team";
 /// What its body holds once a team beside the first is in it: one read from text, or an id written out.
@@ -10,10 +12,8 @@ const HAS_ANOTHER: [&str; 3] = ["TeamId::parse(", "team(\"", "\"team_"];
 /// The first team's own id, which is not another's.
 const FIRST: &str = "\"team_default";
 
-pub(super) fn shape(root: &Path, files: &[String]) -> Vec<String> {
-    let ours = |file: &&String| {
-        (file.starts_with("bins/") || file.starts_with("crates/")) && file.ends_with("tests.rs")
-    };
+pub(super) fn shape(root: &Path, files: &[String], tests: &TestFiles) -> Vec<String> {
+    let ours = |file: &&String| (file.starts_with("bins/") || file.starts_with("crates/")) && tests.has(file);
     let read = |file: &String| Some((file.clone(), std::fs::read_to_string(root.join(file)).ok()?));
     files.iter().filter(ours).filter_map(read).flat_map(|(file, text)| problems(&file, &text)).collect()
 }
@@ -102,5 +102,22 @@ fn moves_a_row() {
         }
         let helper = AS_IT_WAS.replace("#[tokio::test]\n", "");
         assert_eq!(problems("a_tests.rs", &helper), Vec::<String>::new());
+    }
+
+    #[test]
+    fn reads_every_file_that_only_tests_build_and_none_that_ships() {
+        let root = crate::temp_folder::TempFolder::new("another-team");
+        let files = ["bins/control-plane/src/fixtures.rs", "crates/domain/src/wake_conformance.rs"];
+        for file in files {
+            std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+            std::fs::write(root.join(file), AS_IT_WAS).unwrap();
+        }
+        let named = files.map(str::to_owned);
+        let found = shape(&root, &named, &TestFiles::these(&files));
+        assert!(
+            found.len() == 2 && files.iter().zip(&found).all(|(file, said)| said.starts_with(file)),
+            "{found:?}"
+        );
+        assert_eq!(shape(&root, &named, &TestFiles::these(&[])), Vec::<String>::new());
     }
 }
