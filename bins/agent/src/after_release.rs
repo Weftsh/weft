@@ -18,6 +18,7 @@ use weft_domain::UPTIME_USER_AGENT;
 use crate::Agent;
 use crate::answered::{Note, Saw, Served, served};
 use crate::crons::own_key;
+use crate::kept_file::read_if_there;
 
 const NOTE: &str = "answered";
 /// How long one app may take to answer.
@@ -39,11 +40,13 @@ pub(crate) struct Answers {
 
 impl Answers {
     /// The note in `data_dir`, as the agent starts. One of another release goes: this server went back from it, or
-    /// never came to run it.
+    /// never came to run it. One that cannot be read may be of this one, and stays.
     pub(crate) fn at_start(data_dir: &Path) -> Self {
         let answers = Self { path: path(data_dir), changing: Mutex::default(), looked: Mutex::default() };
-        if answers.path.exists() && !read(&answers.path).is_some_and(|note| note.is_of(VERSION)) {
-            answers.replace(None);
+        match read(&answers.path) {
+            Ok(Some(note)) if note.is_of(VERSION) => {}
+            Ok(_) => answers.put(None),
+            Err(error) => answers.unread(&error),
         }
         answers
     }
@@ -52,12 +55,28 @@ impl Answers {
         self.changing.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Puts `note` in place of the one there, or none; gives the one that was there.
-    pub(crate) fn replace(&self, note: Option<&Note>) -> Option<Note> {
+    /// Puts `note` in place of the one there; gives the one that was there. One that cannot be read stays, and the
+    /// error is given: whoever replaced nothing has nothing to put back.
+    pub(crate) fn replace(&self, note: Option<&Note>) -> std::io::Result<Option<Note>> {
         let _turn = self.turn();
-        let before = read(&self.path);
+        let before = read(&self.path).inspect_err(|error| self.unread(error))?;
         self.put(note);
-        before
+        Ok(before)
+    }
+
+    /// Removes the note there, if it can be read.
+    pub(crate) fn forget(&self) {
+        // Why it stays is in the log.
+        let _ = self.replace(None);
+    }
+
+    fn unread(&self, error: &std::io::Error) {
+        tracing::warn!(
+            path = %self.path.display(),
+            %error,
+            "cannot read which apps answered before a release: the note stays as it is, and none is said to have \
+             stopped answering"
+        );
     }
 
     /// Writes `note`, or removes what is there: also where it cannot be written, so that no older one stands for it.
@@ -86,7 +105,8 @@ impl Answers {
     /// Changes the note of the release running, if there is one.
     fn change(&self, change: impl FnOnce(&mut Note)) {
         let _turn = self.turn();
-        let Some(before) = read(&self.path).filter(|note| note.is_of(VERSION)) else { return };
+        // `due` says why one cannot be read.
+        let Some(before) = read(&self.path).ok().flatten().filter(|note| note.is_of(VERSION)) else { return };
         let mut note = before.clone();
         change(&mut note);
         if note != before {
@@ -96,13 +116,23 @@ impl Answers {
 
     /// The note of the release running, when its apps are to be asked at `now`. Gone once its hour is over.
     fn due(&self, now: u64) -> Option<Note> {
-        let note = read(&self.path).filter(|note| note.is_of(VERSION))?;
+        let mut looked = self.looked.lock().unwrap_or_else(PoisonError::into_inner);
+        let lately = looked.is_some_and(|at| now.abs_diff(at) < LOOK_EVERY_MS);
+        let note = match read(&self.path) {
+            Ok(note) => note.filter(|note| note.is_of(VERSION))?,
+            Err(error) => {
+                if !lately {
+                    *looked = Some(now);
+                    self.unread(&error);
+                }
+                return None;
+            }
+        };
         if note.is_over(now) {
-            self.replace(None);
+            self.forget();
             return None;
         }
-        let mut looked = self.looked.lock().unwrap_or_else(PoisonError::into_inner);
-        if !note.looks(now) || looked.is_some_and(|at| now.abs_diff(at) < LOOK_EVERY_MS) {
+        if lately || !note.looks(now) {
             return None;
         }
         *looked = Some(now);
@@ -112,8 +142,8 @@ impl Answers {
 
 impl Agent {
     /// Asks each app served here, before `version` is taken, and notes those that answer; gives the note this one
-    /// replaced. An app there was no time to ask is not noted.
-    pub(crate) fn note_what_answers(&self, version: &str) -> Option<Note> {
+    /// replaced, or why it replaced none. An app there was no time to ask is not noted.
+    pub(crate) fn note_what_answers(&self, version: &str) -> std::io::Result<Option<Note>> {
         let until = Instant::now() + HELD_UP;
         let left = || until.checked_duration_since(Instant::now()).filter(|left| !left.is_zero());
         let apps = self.last_routes().map(|table| served(&table)).unwrap_or_default();
@@ -215,7 +245,8 @@ impl Agent {
 /// What every call at `now` says of the apps of the agent on `data_dir`: which stopped answering after the release it
 /// runs, of those its routing table still has here.
 pub(crate) fn silent(data_dir: &Path, now: u64) -> Option<AppsSilent> {
-    let note = read(&path(data_dir))?;
+    // `due` says why one cannot be read.
+    let note = read(&path(data_dir)).ok()??;
     // Read for each call, and in most hours no app is silent: the table is read only when one is.
     if !note.says_any() {
         return None;
@@ -227,8 +258,9 @@ fn path(data_dir: &Path) -> PathBuf {
     data_dir.join("releases").join(NOTE)
 }
 
-fn read(path: &Path) -> Option<Note> {
-    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+/// The note at `path`: none where there is none, or what is there is no note.
+fn read(path: &Path) -> std::io::Result<Option<Note>> {
+    Ok(read_if_there(path)?.and_then(|held| serde_json::from_slice(&held).ok()))
 }
 
 /// Writes `note` whole, on the disk before it takes the place of the one there: a power cut leaves one or the other.

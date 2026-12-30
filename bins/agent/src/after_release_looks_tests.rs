@@ -114,7 +114,7 @@ fn an_app_asleep_moving_deployed_again_removed_private_or_stopped_for_the_disk_n
 fn a_server_with_no_note_asks_nothing_and_says_nothing() {
     let (router, clock) = (both(BROKEN, BROKEN), clock());
     let (data, agent) = on_the_release(&router, &clock);
-    agent.answers.replace(None);
+    agent.answers.forget();
     agent.answers.called_in(1);
     look(&agent, &clock, 11);
     assert_eq!((note(&data), router.asked().len(), said(&agent)), (None, 0, None));

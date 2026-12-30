@@ -7,11 +7,12 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use weft_adapter_fakes::{MemoryRuntime, ScriptedRunner};
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, traced};
 
 use crate::claimed::beside_a_job::{build, routing, running};
 use crate::claimed::tests::{agent_of, answering_tagged};
 use crate::held::EVERY;
+use crate::kept_file::tests::{unreadable, warned_of};
 
 /// What a control plane says to one claim, and what happens before it does.
 struct Answer {
@@ -182,4 +183,17 @@ fn a_member_removed_before_a_claim_that_gives_a_job_is_kept_out_before_the_job_i
     let ran = calls(true, table, answers(true), &Arc::default());
     let first = ["read", "claim ", "claim , older", "read", "report [\"stays\",\"goes\"]"];
     assert_eq!(ran[..5], first, "{ran:?}");
+}
+
+#[test]
+fn a_table_on_disk_that_cannot_be_read_is_none_and_the_log_says_why() {
+    let data = TempDir::new("agent-table-unread");
+    let path = data.path().join("routes.json");
+    let read = || traced(|| crate::last_routes(data.path()));
+    let (table, events) = read();
+    assert!(table.is_none() && events.is_empty(), "there is none yet: {events:?}");
+    unreadable(&path);
+    let (table, events) = read();
+    assert!(table.is_none());
+    assert_eq!((warned_of(&events, &path), events.len()), (1, 1), "{events:?}");
 }

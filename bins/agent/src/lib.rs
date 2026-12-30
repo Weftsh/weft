@@ -106,6 +106,7 @@ pub use crate::lines_leaving::LinesLeaving;
 pub use crate::releases::{Moved, Releases};
 pub use crate::runtime_service::serve_runtime;
 use crate::sending::Report;
+pub(crate) use crate::table::last_routes;
 
 /// The agent's own readers of what reaches it from outside, which the fuzz targets reach (decision 0117): a folder
 /// someone uploaded to deploy, unpacked, and the sums a release is checked against.
@@ -383,11 +384,6 @@ impl Agent {
         self.watch_bucket();
         Ok(())
     }
-}
-
-/// The routing table last written in `data_dir`, if there is one.
-pub(crate) fn last_routes(data_dir: &std::path::Path) -> Option<RoutingTable> {
-    serde_json::from_slice(&std::fs::read(data_dir.join("routes.json")).ok()?).ok()
 }
 
 #[cfg(test)]

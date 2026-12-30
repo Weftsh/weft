@@ -9,6 +9,7 @@
 //! under, as it does beside one no server could take back or this one may not keep; a routed app's build without it is sent again the same way, so
 //! long as the app wrote nothing into it since.
 
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, TryLockError};
 
@@ -16,6 +17,7 @@ use weft_domain::DiskWrites;
 
 use crate::Agent;
 use crate::archive::Made;
+use crate::kept_file::read_if_there;
 use crate::sealed::{TeamBucket, Unkept};
 use crate::shelf::{self, line};
 
@@ -44,7 +46,9 @@ impl Keeping {
 
 /// Whether the build of `project`'s `revision` waits to be kept in the team's bucket, which it must be before it goes.
 pub(crate) fn waits(data_dir: &Path, project: &str, revision: &str) -> bool {
-    note(data_dir, project, revision).is_file()
+    // Its note counts whether or not it can be read.
+    let there = note(data_dir, project, revision).symlink_metadata();
+    !there.is_err_and(|error| error.kind() == ErrorKind::NotFound)
 }
 
 /// Where a build waiting to be kept is noted.
@@ -61,7 +65,7 @@ fn wait(data_dir: &Path, project: &str, revision: &str, made: &Made) -> std::io:
     let keeping = data_dir.join("keeping");
     for dir in [&keeping, &keeping.join(project)] {
         match std::fs::create_dir(dir) {
-            Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => return Err(error),
+            Err(error) if error.kind() != ErrorKind::AlreadyExists => return Err(error),
             _ => {}
         }
     }
@@ -146,6 +150,7 @@ pub(crate) fn keep(
 /// Sends `bucket` again each build waiting to be kept, and forgets those no longer here. Returns the project and
 /// revision of each the bucket took this time. Stops at the first the bucket cannot be asked about: it is still away,
 /// and packing the rest would be for nothing. One already there is sent all the same: what is there may not be sealed.
+/// One whose note cannot be read waits on: the bucket's copy would not say what it was made from.
 pub(crate) fn again(bucket: &TeamBucket, data_dir: &Path) -> Vec<(String, String)> {
     let mut kept = Vec::new();
     for (project, revision) in waiting(data_dir) {
@@ -155,11 +160,22 @@ pub(crate) fn again(bucket: &TeamBucket, data_dir: &Path) -> Vec<(String, String
             let _ = std::fs::remove_file(&note);
             continue;
         }
+        let held = match read_if_there(&note) {
+            Ok(held) => held,
+            Err(error) => {
+                tracing::warn!(
+                    path = %note.display(),
+                    %error,
+                    "cannot read what a build waiting for the team's bucket was made from: it waits on"
+                );
+                continue;
+            }
+        };
         if !bucket.answers(&object) {
             break;
         }
-        let read = std::fs::read(&note).ok().and_then(|bytes| serde_json::from_slice::<Made>(&bytes).ok());
-        if keep(Ok(bucket), data_dir, (&project, &revision), &read.unwrap_or_default(), None).is_ok() {
+        let made = held.and_then(|held| serde_json::from_slice::<Made>(&held).ok()).unwrap_or_default();
+        if keep(Ok(bucket), data_dir, (&project, &revision), &made, None).is_ok() {
             kept.push((project, revision));
         }
     }
