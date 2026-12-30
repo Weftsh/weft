@@ -10,7 +10,7 @@ use std::time::Duration;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{Connection, PgConnection, Row as _};
 use tokio::time::{Instant, sleep, timeout};
-use weft_testkit::{heard_on_every_thread, traced_through};
+use weft_testkit::traced_through;
 
 use crate::connections::Connections;
 use crate::pool::LOCK;
@@ -137,7 +137,6 @@ fn a_connection_that_ran_many_others_has_them_still_or_after_the_next_round() {
 /// As when a release beside this one changed a table: of the statements, a plan's alone reads this one.
 #[test]
 fn a_statement_that_cannot_be_prepared_is_said_once_and_the_others_are_prepared() {
-    heard_on_every_thread();
     run(async {
         let url = empty().await;
         let shares = shares();

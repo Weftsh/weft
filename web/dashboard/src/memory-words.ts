@@ -27,10 +27,10 @@ function olderAgent({ older_agent: server, older_agent_mb: there }: AppMemory): 
   return `${whose} is from before memory settings. Update it, then deploy.`;
 }
 
-/** What to do about each server that holds an app to Weft's default whatever the project says, as the CLI words it. */
+/** What to do about each server that holds an app to Weft's default whatever the project says, as the CLI words it, each on a line of its own. */
 export function olderAgents({ production, previews }: Memory): string | undefined {
   const said = new Set([olderAgent(production), olderAgent(previews)].filter((words) => words !== undefined));
-  return said.size === 0 ? undefined : [...said].join(" ");
+  return said.size === 0 ? undefined : [...said].join("\n");
 }
 
 /** What a field holds for a setting: the number, or nothing for Weft's default. */

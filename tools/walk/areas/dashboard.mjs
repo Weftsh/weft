@@ -331,7 +331,7 @@ await step("a project is made from the form, deployed at once, and deleted once 
   await settled(page);
   const word = await page.getByText("Deleted easel.").first().innerText();
   write(word);
-  includes(word, "easel.walk.example pointed at it", "what it says of its domain");
+  equal(word.split("\n").at(-1), "easel.walk.example pointed at it: remove its DNS record.", "the last line it says, on its domain");
   for (const width of [375, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     await shot(page, `form-project-deleted-${width}`);

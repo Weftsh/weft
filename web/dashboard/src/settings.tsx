@@ -185,7 +185,7 @@ export function Settings({ project, onChanged }: { project: Project; onChanged: 
             state={
               <>
                 <p>{memoryLine(project.memory)}</p>
-                <p>{olderAgents(project.memory)}</p>
+                <p className="whitespace-pre-line">{olderAgents(project.memory)}</p>
               </>
             }
             change={{ words: "Change", name: "Change the memory" }}

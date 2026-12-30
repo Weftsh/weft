@@ -1,0 +1,47 @@
+id: step-limit-counts-a-halt
+# Its macros are written as the calls that the look inside macros makes of them (`xtask/src/rule_pack_macros.rs`).
+valid:
+  # The ways to wait.
+  - 'async fn f() { let waited = Limit::of(WITHIN); loop { let last = waited.is_over(); if there().await { return; } assert(!last, "it never came"); sleep(LOOK).await; } }'
+  - 'async fn f() { match Limit::of(ANSWERED_WITHIN).wait_for(answered).await { Ok(_) => {} Err(_) => late() } }'
+  # A date, and a time of the scenario's own clock.
+  - 'fn f() { let today = SystemTime::now(); }'
+  - 'fn f(world: &Weft) { let now = world.clock.now(); }'
+  # A word, not a limit.
+  - 'fn f() { app(world).github.withhold_events(GitHubError::Unavailable("timeout: global".to_owned())); }'
+  - 'fn f(settings: &Settings) { let given = settings.timeout; let shown = timeouts(given); }'
+  - 'use std::time::Instant;'
+  # A test of a step has a clock of its own.
+  - 'mod tests { async fn t() { let since = Instant::now(); tokio::time::timeout(WITHIN, step).await.unwrap(); } }'
+invalid:
+  # As they were in `comes_to.rs` and `https.rs`.
+  - 'fn f() { let deadline = Instant::now() + limit; }'
+  - 'fn f() { let last = Instant::now() >= deadline; }'
+  - 'fn within(within: Duration) -> Self { Self { within, since: Instant::now(), left: None } }'
+  - 'async fn f() { let ended = match tokio::time::timeout(ANSWERED_WITHIN, answered).await { Ok(_) => return, Err(_) => late() }; }'
+  # As they are in `moves.rs`, `failover.rs` and `turns.rs`.
+  - 'fn f() { assert(Instant::now() < deadline, "the move of shop to {to} is at {:?}", shop.phase); }'
+  - 'fn f() { let deadline = std::time::Instant::now() + ANSWERED_WITHIN; }'
+  - 'async fn f() { last = match tokio::time::timeout_at(since + within, turn()).await { Ok(done) => done, Err(_) => break }; }'
+  # The other spellings.
+  - 'fn f() { let deadline = tokio::time::Instant::now() + WITHIN; }'
+  - 'async fn f() { let ended = timeout(WITHIN, answered).await; }'
+  - 'async fn f() { let ended = time::timeout_at(deadline, answered).await; }'
+  - 'async fn f() { let ended = timeout::<Answered>(WITHIN, answered).await; }'
+  - 'async fn f() { let ended = answered.timeout(WITHIN).await; }'
+  - 'fn f() { let since = came.then(Instant::now); }'
+  - 'fn f() { let since = since.get_or_insert_with(std::time::Instant::now); }'
+  - 'use std::time::{Duration, Instant as Clock};'
+  - 'use tokio::time::timeout as within;'
+  # `ureq`'s own clock, as in `smoke.rs`, and a channel's.
+  - |
+    fn agent() -> ureq::Agent {
+        ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .timeout_global(Some(ANSWERED_WITHIN))
+            .build()
+            .into()
+    }
+  - 'fn f() { written.recv_timeout(Duration::from_secs(10)).expect("the agent never kept apps.json"); }'
+  - 'fn f() { let (held, late) = woken.wait_timeout(held, WITHIN).unwrap(); }'
+  - 'fn f() { stream.set_read_timeout(Some(WITHIN)).unwrap(); }'

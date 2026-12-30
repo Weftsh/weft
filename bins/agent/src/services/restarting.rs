@@ -71,6 +71,10 @@ impl Printed {
     /// the runtime's own, as that its network ended.
     pub(super) fn why_ended(&self, service: &AgentService, code: Option<i32>, tail: &str) -> String {
         let how = code.map_or_else(|| "it exited".to_owned(), |code| format!("it exited with code {code}"));
+        if service.cannot_start.is_some() {
+            // A line of `tail` may be the service's own, as what it printed may not have been read to its end.
+            return how;
+        }
         let tail = tail.trim_end();
         let last = tail.rsplit_once('\n').map(|(_, last)| last).or((self.next == 0).then_some(tail));
         let own = last.filter(|last| !last.is_empty() && !self.kept.trim_end().ends_with(last));
@@ -79,8 +83,12 @@ impl Printed {
     }
 }
 
-/// The end of what was `printed`, cut only once the values of `service`'s variables are out.
+/// The end of what was `printed`, cut only once the values of `service`'s variables are out. Nothing of one that cannot be
+/// started: its password no longer opens, so no variable here says what to take out.
 pub(super) fn quoted(service: &AgentService, printed: String) -> String {
+    if service.cannot_start.is_some() {
+        return String::new();
+    }
     let text = clean(service, printed);
     let text = text.trim_end();
     text.get(text.ceil_char_boundary(text.len().saturating_sub(QUOTED))..).unwrap_or_default().to_owned()
@@ -91,6 +99,20 @@ pub(super) fn said_with(why: String, printed: &str) -> String {
 }
 
 impl Running {
+    /// Whether it is known what the agents before this one wrote down of it, read again at each look until it is. Until
+    /// then it may have been given up: nothing is done for it, and why is said.
+    pub(super) fn knows(&mut self, service: &AgentService) -> bool {
+        if !self.is_known {
+            match self.folder.known() {
+                Ok(known) => (self.upkeep, self.is_known) = (Upkeep::new(known), true),
+                Err(why) => {
+                    self.say(service, Stands::Starting { step: StartStep::Starting, why: Some(why) });
+                }
+            }
+        }
+        self.is_known
+    }
+
     /// Tells the rule `news`, says what it answers, and gives the service up where that is the answer.
     pub(super) fn tell(
         &mut self,
@@ -105,6 +127,16 @@ impl Running {
             (None, Some(why), _) => Some(ServiceBar::Filled(why)),
             (None, None, Some(why)) => Some(ServiceBar::NoRoom(why)),
             (None, None, None) => None,
+        };
+        // The rule says it again later, when the variables may be others, or not known any more.
+        let heard = match news {
+            ServiceNews::Ended(why) | ServiceNews::NotFetched(why) => clean(service, why.to_owned()),
+            _ => String::new(),
+        };
+        let news = match news {
+            ServiceNews::Ended(_) => ServiceNews::Ended(&heard),
+            ServiceNews::NotFetched(_) => ServiceNews::NotFetched(&heard),
+            other => other,
         };
         let at = self.upkeep.at(now);
         let next = self.upkeep.rule.next(news, bar, at);
@@ -145,13 +177,15 @@ impl Running {
     /// Never started again, by this agent or the next: that is written down first, then its container goes, and only then
     /// is it said (`SaidAsWritten`). What fails of it is done at the next look.
     fn give_up(&mut self, service: &AgentService, why: String) {
-        let written = self.folder.given_up().map_or_else(
-            || {
+        let written = match self.folder.given_up() {
+            Ok(Some(before)) => Ok(before),
+            Ok(None) => {
                 let why = fit(service, format!("{}\n{WHAT_TO_DO}", self.in_full(service, why)));
                 self.folder.note_given_up(why.as_str()).map(|()| why.as_str().to_owned())
-            },
-            Ok,
-        );
+            }
+            // What is there may be an earlier agent's word, which is not written over.
+            Err(unread) => Err(format!("cannot write down that the service was given up: {unread}")),
+        };
         let gone = written.and_then(|why| {
             self.apps.runtime().stop(&self.id).map_err(|e| e.to_string())?;
             self.apps.service_ports().ended(&self.id).map(|()| why)

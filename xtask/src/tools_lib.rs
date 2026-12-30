@@ -4,7 +4,7 @@
 //! bash takes apart, and no `*.py` under `tools/` may use what Python 3.10 brought (decision 1570). No script under
 //! `tools/` but one may ask bash for whichever job ends next, and none may take a process for ended because its command
 //! line reads empty, or start a program for each process to learn its folder, and one that writes to a repository may not
-//! reach its caller's (`tools_lib_git.rs`).
+//! reach its caller's (`tools_lib_git.rs`). A shell test gives a program a minute to write a file (`tools_lib_waits.rs`).
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
@@ -18,6 +18,9 @@ use crate::scan::strip_hash_comments;
 
 #[path = "tools_lib_git.rs"]
 mod git;
+
+#[path = "tools_lib_waits.rs"]
+mod waits;
 
 /// Where scripts with tests beside them live.
 const DIRS: [&str; 2] = ["tools/lib", "tools/factory"];
@@ -81,7 +84,7 @@ const EMPTY_IN_AN_EXEC: &str =
 const FOLDER_OF_EACH: &str = r"\breadlink\s[^;|&)]*\$\{?[A-Za-z_][^\s;|&)]*/cwd\b";
 
 /// Each `wait -n` in a `*.sh` in `dir` or below it, but for the script that may, each `EMPTY_IN_AN_EXEC`, each
-/// `FOLDER_OF_EACH`, and what `git::refused` finds.
+/// `FOLDER_OF_EACH`, and what `git::refused` and `waits::refused` find.
 fn refused_lines(root: &Path, dir: &Path) -> Vec<String> {
     let Ok(empty) = Regex::new(EMPTY_IN_AN_EXEC) else {
         return vec!["EMPTY_IN_AN_EXEC is no pattern".to_owned()];
@@ -109,6 +112,7 @@ fn refused_lines(root: &Path, dir: &Path) -> Vec<String> {
         let Ok(text) = std::fs::read_to_string(&path) else { continue };
         let text = strip_hash_comments(&text);
         problems.extend(git::refused(&rel, &text));
+        problems.extend(waits::refused(&rel, &text));
         for (number, line) in text.lines().enumerate() {
             if empty.is_match(line) {
                 problems.push(format!(

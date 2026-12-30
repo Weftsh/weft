@@ -9,7 +9,7 @@ use weft_adapter_crypto::Ed25519Signer;
 use weft_application::ServerKeys;
 use weft_domain::call_key::{KEY_HEADER, SIGNATURE_HEADER};
 use weft_domain::{ServerId, TeamId};
-use weft_testkit::{TracedEvent, heard_on_every_thread, traced_through};
+use weft_testkit::{TracedEvent, traced_through};
 
 use super::super::call_signature::tests::sign;
 use super::super::router;
@@ -100,7 +100,6 @@ async fn an_install_key_is_never_answered_unsigned() {
 /// refusal in the log by its level, by the server and the team it was for, and by the request it answered.
 #[tokio::test]
 async fn an_install_key_used_twice_is_a_warning_that_names_the_server_and_its_team() {
-    heard_on_every_thread();
     let state = state();
     let app = router(state.clone());
     let (_, install) = keys(&state);

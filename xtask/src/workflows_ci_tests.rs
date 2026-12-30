@@ -368,9 +368,12 @@ fn no_leg_goes_on_without_the_base_the_plan_compared_with() {
 fn refuses_a_leg_that_does_not_take_the_plans_base() {
     let text = ci();
     let (line, ask) = ("      BASE: ${{ needs.plan.outputs.base }}\n", "cargo xtask ci --base \"$BASE\" ");
+    let (needs, run) = ("    needs: plan\n", "        run: cargo xtask ci ");
     let legs = jobs(&text).into_iter().filter(|job| job.body.contains(ask)).map(|job| job.name);
     for leg in legs {
         let (before, job) = text.split_once(&format!("\n  {leg}:\n")).unwrap();
+        // In a step of its own: some legs' step has an `env` already.
+        let job = job.replacen(run, &format!("        run: a\n      - name: b\n{run}"), 1);
         for (had, has) in [
             (line, ""),
             (line, "      # BASE: ${{ needs.plan.outputs.base }}\n"),
@@ -378,6 +381,12 @@ fn refuses_a_leg_that_does_not_take_the_plans_base() {
             (line, "      BASE: \"\"\n"),
             (ask, "cargo xtask ci "),
             (ask, "cargo xtask ci --base origin/main "),
+            (needs, ""),
+            (needs, "    needs: [lint]\n"),
+            (run, "        env:\n          BASE: ${{ github.event.before }}\n        run: cargo xtask ci "),
+            (run, "        env:\n          A: b\n          \"BASE\": \"\"\n        run: cargo xtask ci "),
+            (run, "        env: { BASE: main }\n        run: cargo xtask ci "),
+            (run, "        env:\n          <<: *others\n        run: cargo xtask ci "),
         ] {
             let said = found(&format!("{before}\n  {leg}:\n{}", job.replacen(had, has, 1)));
             assert!(
@@ -385,5 +394,7 @@ fn refuses_a_leg_that_does_not_take_the_plans_base() {
                 "{has}: {said:?}"
             );
         }
+        let other = job.replacen(run, &format!("        env: # Why.\n          A: $BASE\n{run}"), 1);
+        assert_eq!(found(&format!("{before}\n  {leg}:\n{other}")), Vec::<String>::new());
     }
 }

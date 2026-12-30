@@ -108,8 +108,10 @@ impl ServiceImage {
         if let Some(full) = floor.refusal() {
             return Err(full);
         }
-        let images = images.ok_or("a service's image is fetched with buildah, which this server lacks")?;
-        let fetched = fetch(&self.folder, service, images);
+        // With nothing to fetch it with, that is a try that failed like any other.
+        let fetched = images
+            .ok_or_else(|| "a service's image is fetched with buildah, which this server lacks".to_owned())
+            .and_then(|images| fetch(&self.folder, service, images));
         match &fetched {
             Ok(_) => {
                 self.failed.remove(image);

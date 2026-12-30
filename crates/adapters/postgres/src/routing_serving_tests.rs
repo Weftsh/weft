@@ -5,7 +5,7 @@ use weft_domain::{ProjectId, TeamId};
 use weft_ports::{
     AppStateStore, DeploymentStore, GoneServices, MarketplaceStore, PublishedNameStore, ServerStore,
 };
-use weft_testkit::{heard_on_every_thread, traced_through};
+use weft_testkit::traced_through;
 
 use super::{Gathered, RoutingServices, RoutingServing, read};
 use crate::deployments::newest_routed;
@@ -103,7 +103,6 @@ async fn services(stores: &PgStores, team: &TeamId) -> RoutingServices {
 
 #[test]
 fn reads_what_each_table_s_own_read_does_for_one_team_alone_and_says_the_rows_it_leaves_out() {
-    heard_on_every_thread();
     run(async {
         let (stores, team) = two_teams().await;
         let (all, said) = traced_through(stores.routing_read(&team, SINCE)).await;

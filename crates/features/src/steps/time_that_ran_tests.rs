@@ -1,0 +1,138 @@
+//! What a limit does when the machine under it stands still. Both clocks are the test's own, so none of these waits.
+
+use std::cell::Cell;
+use std::sync::Arc;
+use std::time::{Duration, Instant as Real};
+
+use super::{Limit, NOTED_EVERY, Notes, is_real};
+
+const LIMIT: Duration = Duration::from_secs(10);
+const MINUTE: Duration = Duration::from_secs(60);
+const SECOND: Duration = Duration::from_secs(1);
+
+thread_local! {
+    /// The real clock of the machine in this test, which has a thread of its own.
+    static REAL: Cell<Real> = Cell::new(Real::now());
+}
+
+/// The machine under a limit, and what its process notes.
+struct Machine(Arc<Notes>);
+
+impl Machine {
+    fn new() -> Self {
+        Self(Arc::new(Notes::by(|| REAL.get())))
+    }
+
+    fn limit(&self) -> Limit {
+        Limit::by(Some(Arc::clone(&self.0)), LIMIT)
+    }
+
+    /// Both clocks go on, and nothing runs that could note it. A timer that is over by then is heard before anything
+    /// else.
+    async fn stands_still(&self, time: Duration) {
+        REAL.set(REAL.get() + time);
+        tokio::time::advance(time).await;
+        tokio::task::yield_now().await;
+    }
+
+    /// Runs for `time`, noted all along.
+    async fn runs(&self, time: Duration) {
+        let until = REAL.get() + time;
+        while REAL.get() < until {
+            REAL.set(REAL.get() + NOTED_EVERY);
+            self.0.note();
+            tokio::time::advance(NOTED_EVERY).await;
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_halt_between_two_looks_takes_a_second_of_the_limit() {
+    let machine = Machine::new();
+    let limit = machine.limit();
+    machine.runs(3 * SECOND).await;
+    machine.stands_still(MINUTE).await;
+    // Right after it, before anything has noted it.
+    assert_eq!((limit.ran(), limit.is_over()), (4 * SECOND, false));
+    // The first note after it is of the halt.
+    machine.runs(NOTED_EVERY).await;
+    assert_eq!((limit.ran(), limit.is_over()), (4 * SECOND, false));
+    machine.runs(5 * SECOND).await;
+    assert_eq!((limit.ran(), limit.is_over()), (9 * SECOND, false));
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_comes_after_a_halt_is_waited_for() {
+    let machine = Machine::new();
+    let comes = async {
+        machine.stands_still(MINUTE).await;
+        machine.runs(5 * SECOND).await;
+        "it came"
+    };
+    assert_eq!(machine.limit().wait_for(comes).await, Ok("it came"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_halt_before_a_limit_is_none_of_its_own() {
+    let machine = Machine::new();
+    machine.stands_still(MINUTE).await;
+    let limit = machine.limit();
+    // The first note after it is of the halt.
+    machine.runs(NOTED_EVERY + 5 * SECOND).await;
+    assert_eq!(limit.ran(), 5 * SECOND);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_look_of_five_seconds_takes_five_seconds() {
+    let machine = Machine::new();
+    let limit = machine.limit();
+    machine.runs(5 * SECOND).await;
+    assert_eq!((limit.ran(), limit.is_over()), (5 * SECOND, false));
+    machine.runs(5 * SECOND).await;
+    assert_eq!((limit.ran(), limit.is_over()), (LIMIT, true));
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_never_comes_ends_the_wait_after_its_limit() {
+    let machine = Machine::new();
+    let (limit, began) = (machine.limit(), tokio::time::Instant::now());
+    limit.wait_for(std::future::pending::<()>()).await.unwrap_err();
+    assert_eq!((limit.ran(), began.elapsed()), (LIMIT, LIMIT));
+    assert_eq!(limit.wait_for(async { "looked at once more" }).await, Ok("looked at once more"));
+}
+
+/// Each round takes a second of the limit for the halt, and for what ran a second less the first note.
+#[tokio::test(start_paused = true)]
+async fn what_never_comes_ends_the_wait_on_a_machine_that_stands_still_again_and_again() {
+    let (machine, rounds) = (Machine::new(), Cell::new(0));
+    let round = async || {
+        rounds.set(rounds.get() + 1);
+        machine.stands_still(MINUTE).await;
+        machine.runs(SECOND).await;
+    };
+    let limit = machine.limit();
+    while !limit.is_over() {
+        round().await;
+    }
+    assert_eq!(rounds.take(), 6);
+    let never = async {
+        loop {
+            round().await;
+        }
+    };
+    machine.limit().wait_for::<()>(never).await.unwrap_err();
+    assert_eq!(rounds.get(), 6);
+}
+
+#[tokio::test]
+async fn halts_are_left_out_on_the_real_clock() {
+    assert!(is_real() && Limit::of(LIMIT).notes.is_some());
+}
+
+/// Or a test that holds exact seconds would fail when the machine it runs on stands still.
+#[tokio::test(start_paused = true)]
+async fn halts_are_not_left_out_of_a_clock_that_has_none() {
+    assert!(Limit::of(LIMIT).notes.is_none());
+    tokio::time::advance(MINUTE).await;
+    assert!(Limit::of(LIMIT).notes.is_none());
+}

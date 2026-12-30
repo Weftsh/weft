@@ -9,7 +9,7 @@ use tokio::sync::watch;
 use weft_adapter_fakes::MemoryDns;
 use weft_domain::{Activity, ProjectId, ServerId, TeamId};
 use weft_ports::{ActivityStore, AlertStore, DnsListing, EdgeStore, EdgeWritten};
-use weft_testkit::{heard_on_every_thread, traced_through};
+use weft_testkit::traced_through;
 
 use super::*;
 use crate::http::tests::{authed, state};
@@ -111,7 +111,6 @@ async fn a_change_that_moves_no_name_asks_the_provider_nothing_and_one_that_does
 /// louder than what it did.
 #[tokio::test(start_paused = true)]
 async fn a_line_names_what_was_published_in_a_field_and_a_failed_pass_is_louder() {
-    heard_on_every_thread();
     let (state, provider) = (state(), Shared::default());
     let one_pass = || {
         let names = run(state.clone(), provider.clone(), false, Duration::ZERO);
@@ -135,7 +134,6 @@ async fn a_line_names_what_was_published_in_a_field_and_a_failed_pass_is_louder(
 /// Whoever runs the control plane has the row to mend, and reads of it once, not every half minute until it is.
 #[tokio::test(start_paused = true)]
 async fn a_name_held_back_is_said_once_with_whose_it_is_and_why_and_again_once_it_read_in_between() {
-    heard_on_every_thread();
     let (state, provider) = (state(), Shared::default());
     let shop = shop_goes_live(&state).await;
     rest::at(&state, "95.217.0.1").await;
@@ -257,7 +255,6 @@ async fn an_address_kept_for_a_row_that_does_not_read_back_tells_its_team_nothin
 
 #[tokio::test(start_paused = true)]
 async fn a_telling_that_fails_is_logged_and_the_names_loop_goes_on_and_tells_later() {
-    heard_on_every_thread();
     let (state, provider, _) = an_address_kept(10).await;
     state.activity.refuse_for(&TeamId::first());
     let loops = run(state.clone(), provider.clone(), false, Duration::ZERO);

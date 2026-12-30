@@ -6,7 +6,7 @@ use weft_domain::{
     ServerId, TeamId, Timestamp, Wants,
 };
 use weft_ports::{FigureStore as _, ServerStore as _};
-use weft_testkit::{heard_on_every_thread, traced_through};
+use weft_testkit::traced_through;
 
 use crate::PgStores;
 use crate::tests::{fresh, run};
@@ -60,7 +60,6 @@ fn an_app_whose_say_or_move_nobody_can_read_is_handed_nothing_until_it_reads() {
             "DELETE FROM moves",
         ),
     ];
-    heard_on_every_thread();
     for (shop, table, breaks, mends) in records {
         run(async move {
             let (stores, ()) = fresh().await;

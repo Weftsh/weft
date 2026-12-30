@@ -12,7 +12,8 @@ function listed(items: readonly string[]): string {
   return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }
 
-/** What setting a variable did: where it applies, and what was deployed again so it takes effect, or why not. */
+/** What setting a variable did: where it applies, and what was deployed again so it takes effect, or a line for
+ * each environment that was not, with why. */
 export function afterSet(changed: EnvChanged): string {
   const places = (environments: readonly string[]) =>
     listed(environments.map((environment) => PLACES[environment] ?? environment));
@@ -32,7 +33,8 @@ export function afterSet(changed: EnvChanged): string {
         ? undefined
         : "It applies from the next deploy.";
   const removed = gone.length > 0 ? ` and removed it from ${places(gone)}` : "";
-  return [`Set ${changed.name} for ${where}${removed}.`, then, ...kept].filter((part) => part !== undefined).join(" ");
+  const set = `Set ${changed.name} for ${where}${removed}.`;
+  return [then === undefined ? set : `${set} ${then}`, ...kept].join("\n");
 }
 
 /** The environment an edit takes the variable's value from: one it had, no longer ticked. An edit names one at the least,
