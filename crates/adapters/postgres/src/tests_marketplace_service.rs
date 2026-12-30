@@ -107,17 +107,31 @@ impl Service {
 
     /// Runs a command of the template on the dump.
     fn runs(&self, command: &[Pattern]) {
-        let words = filled(command, &self.path("dump")).unwrap();
-        let words: Vec<_> = words
-            .iter()
-            .map(|word| match word.strip_prefix("/etc/weft/") {
-                Some(file) => self.path(file),
-                // The dump's own path stays as it is.
-                None if word.contains(&self.path("dump")) => word.clone(),
-                None => self.named(word),
-            })
-            .collect();
+        let words = self.words(command);
         self.succeeds(&words.iter().map(String::as_str).collect::<Vec<_>>());
+    }
+
+    fn words(&self, command: &[Pattern]) -> Vec<String> {
+        let words = filled(command, &self.path("dump")).unwrap();
+        let ours = words.iter().map(|word| match word.strip_prefix("/etc/weft/") {
+            Some(file) => self.path(file),
+            // The dump's own path stays as it is.
+            None if word.contains(&self.path("dump")) => word.clone(),
+            None => self.named(word),
+        });
+        ours.collect()
+    }
+
+    fn restores(&self) -> Command {
+        let RestoreBy::Run(restore) = dumps().restore else { panic!("in the running service") };
+        let words = self.words(restore);
+        self.command(&words.iter().map(String::as_str).collect::<Vec<_>>())
+    }
+
+    /// The databases there are of this service.
+    fn databases(&self) -> String {
+        let all = format!("SELECT datname FROM pg_database WHERE datname LIKE '{}%' ORDER BY 1", self.role);
+        self.admin("postgres", &all)
     }
 
     fn is_backed_up(&self) {
@@ -129,13 +143,12 @@ impl Service {
         self.admin(&self.database(), "DELETE FROM kept");
         self.is_replaced();
         assert_eq!(self.admin(&self.database(), "SELECT count(*) FROM kept"), "100");
-        let beside = format!("SELECT count(*) FROM pg_database WHERE datname LIKE '{}%'", self.role);
-        assert_eq!(self.admin("postgres", &beside), "1");
+        assert_eq!(self.databases(), self.database());
     }
 
     fn is_replaced(&self) {
-        let RestoreBy::Run(restore) = dumps().restore else { panic!("in the running service") };
-        self.runs(restore);
+        let out = self.restores().output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     }
 
     /// All that Postgres knows to write of the database but its rows: its own settings, rights, limits and comment, and
@@ -330,3 +343,6 @@ fn a_linked_app_cannot_become_or_change_the_role_that_dumps() {
         assert!(!out.status.success() && said.contains("permission denied"), "{sql}: {said}");
     }
 }
+
+#[path = "tests_marketplace_restore.rs"]
+mod restore;

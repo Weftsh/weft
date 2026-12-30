@@ -4,6 +4,7 @@
 //! (`crate::figures`) and each change to a spread (`crate::spreads`) run in a transaction that holds one advisory lock,
 //! so none of them reads what another is half-way through changing.
 
+use weft_domain::marketplace::MarketplaceName;
 use weft_domain::{EnvTarget, Placement, ProjectId, ServerId, Standing, TeamId};
 use weft_ports::ServerStoreError;
 
@@ -146,9 +147,17 @@ const SAID: &[&str] = &[
 
 pub(crate) async fn retire(stores: &PgStores, server: &ServerId) -> Result<bool, ServerStoreError> {
     let mut tx = locked(stores).await?;
+    // Behind a service's deletion under way, which holds the server's row (`crate::marketplace_gone::remember`): what is
+    // asked next finds the service gone.
+    sqlx::query("SELECT 1 FROM servers WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(server.as_str())
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
     let (hosting,): (bool,) = sqlx::query_as(concat!(
         "SELECT EXISTS (SELECT 1 FROM placements WHERE server = $1) \
-         OR EXISTS (SELECT 1 FROM spreads WHERE server = $1) OR EXISTS (SELECT 1 FROM moves WHERE ",
+         OR EXISTS (SELECT 1 FROM spreads WHERE server = $1) \
+         OR EXISTS (SELECT 1 FROM marketplace_services WHERE server = $1) OR EXISTS (SELECT 1 FROM moves WHERE ",
         crate::moves::in_flight!(),
         " AND (from_server = $1 OR to_server = $1))"
     ))
@@ -221,6 +230,24 @@ pub(crate) async fn placements_in(
     .await
     .map_err(unavailable)?;
     Ok(readable(rows, placed))
+}
+
+pub(crate) async fn services_on(
+    stores: &PgStores,
+    team: &TeamId,
+    server: &ServerId,
+) -> Result<Vec<MarketplaceName>, ServerStoreError> {
+    let rows: Vec<(String,)> = sqlx::query_as(
+        "SELECT name FROM marketplace_services WHERE team = $1 AND server = $2 ORDER BY name COLLATE \"C\"",
+    )
+    .bind(team.as_str())
+    .bind(server.as_str())
+    .fetch_all(&stores.pool)
+    .await
+    .map_err(unavailable)?;
+    let bad = |e| unavailable(corrupt("marketplace_services", e));
+    // ast-grep-ignore: list-read-fails-whole -- left out, a server would be said to be free of a service that is on it
+    rows.into_iter().map(|(name,)| MarketplaceName::parse(&name).map_err(bad)).collect()
 }
 
 #[cfg(test)]

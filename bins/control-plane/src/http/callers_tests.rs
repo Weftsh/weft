@@ -141,7 +141,8 @@ fn every_operation_has_a_row_that_says_who_may_ask_for_it() {
 const NAMES_WHOSE: [&str; 3] = ["name", "network", "service"];
 
 /// The inputs that name a thing it has, or another it acts with.
-const NAMES_A_THING: [&str; 7] = ["id", "from", "project", "deployment", "upload", "domain", "backup"];
+const NAMES_A_THING: [&str; 8] =
+    ["id", "from", "project", "deployment", "upload", "domain", "backup", "server"];
 
 /// The inputs that name nothing another project could have by that name. A new input goes in one list or another.
 const SAYS_SOMETHING: &str = "

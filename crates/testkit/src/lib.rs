@@ -73,6 +73,7 @@ pub mod metric_store;
 pub mod move_store;
 pub mod network_store;
 pub mod object_store;
+mod programs;
 pub mod project_memory;
 mod project_settings;
 mod project_stops;
@@ -92,6 +93,7 @@ mod sealed_services;
 pub mod sealed_values;
 pub mod sealer;
 pub mod server_store;
+pub mod server_store_services;
 pub mod share_link_store;
 pub mod signatures;
 pub mod spread_store;
@@ -132,6 +134,7 @@ pub use hostile::{HOSTILE, HOSTILE_KEPT};
 pub use local_ports::{
     ClosedPort, closed_port, free_port, free_ports, kept_listener, listener, listeners, port_of_the_killed,
 };
+pub use programs::{copy_program, write_program};
 pub use project_settings::with_access;
 pub use project_stops::stopped_project;
 pub use run::{all_at_once, block_on};

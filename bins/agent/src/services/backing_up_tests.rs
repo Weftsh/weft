@@ -1,5 +1,7 @@
 use std::os::unix::fs::{PermissionsExt, symlink};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::json;
 use weft_contracts::ServiceWorkEnd;
@@ -8,6 +10,7 @@ use weft_testkit::traced::traced;
 
 use super::*;
 use crate::services::told::tests::PASSWORD;
+use crate::services::work::END_CAME;
 use crate::services::work::tests::{Backed, ROWS, ends, work};
 
 const KEY: &str = "made-up-bucket-key";
@@ -156,12 +159,9 @@ fn a_dump_is_stopped_once_the_disk_is_under_its_floor_or_it_is_too_large_and_non
 #[test]
 fn what_this_release_cannot_do_is_said_to_have_failed_and_nothing_runs() {
     let mut db = Backed::up("service-backup-unknown");
-    let restore = json!({ "kind": "restore", "command": ["sh"], "bytes": 1, "sha256": "0f" });
-    for (id, task) in [("w1", restore), ("w2", json!({ "kind": "from_a_newer_release" }))] {
-        let mut asked = work(id);
-        asked["task"] = task;
-        db.tells(Some(asked));
-        assert_eq!(db.failed(id), "this release of the agent does not know how to do it");
-    }
+    let mut asked = work("w1");
+    asked["task"] = json!({ "kind": "from_a_newer_release" });
+    db.tells(Some(asked));
+    assert_eq!(db.failed("w1"), "this release of the agent does not know how to do it");
     assert!(db.server.runtime.commands_run().is_empty());
 }

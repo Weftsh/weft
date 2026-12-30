@@ -1,10 +1,9 @@
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use weft_domain::ServerId;
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, copy_program, write_program};
 
 use crate::install::{InstallSettings, install_script};
 
@@ -41,10 +40,7 @@ impl Router {
         // the running process keeps its inode; rename installs the new program beside it.
         let n = ROUTER_STAGING.fetch_add(1, Ordering::Relaxed);
         let staging = folder.join(format!("weft-router.staging.{n}"));
-        // By `cp`, never by this process: a child another test starts holds what is open here from its fork to its exec,
-        // and no program that is open for writing can be started.
-        let copied = Command::new("cp").arg("/bin/bash").arg(&staging).status().unwrap();
-        assert!(copied.success(), "cp /bin/bash {}: {copied}", staging.display());
+        copy_program(Path::new("/bin/bash"), &staging);
         let _ = std::fs::remove_file(&program);
         std::fs::rename(&staging, &program).unwrap();
         // Waits on its input, which stays open until the router is dropped.
@@ -111,8 +107,7 @@ fn reinstall_over(was: &str, follows: &str, active: bool, moves_at: u32) -> Rein
     }
     let bin = test.join("bin");
     std::fs::create_dir(&bin).unwrap();
-    std::fs::write(bin.join("systemctl"), SYSTEMCTL).unwrap();
-    std::fs::set_permissions(bin.join("systemctl"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&bin.join("systemctl"), SYSTEMCTL);
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     let out = Command::new("bash")
         .env("LC_ALL", "C")

@@ -104,7 +104,8 @@ fn too_old(line: &str, why: &str) -> String {
     format!(
         "pasta {line} drops idle TCP connections that use SO_KEEPALIVE (~10 s after the first probe): need \
          git{SINCE} or later (decision 0202). {why}. On Ubuntu 24.04 the weft-runtime service upgrades pasta when \
-         the agent moves to a release that includes this check; or re-run `weft servers install`, then let the \
+         the agent moves to a release that includes this check; or, once `weft servers rotate-key` has made \
+         an SSH key to add there if Weft holds none, re-run `weft servers install`, then let the \
          agent restart each app whose pasta still maps the old binary (decision 0207)"
     )
 }
@@ -303,6 +304,8 @@ mod tests {
         host.root = false;
         let err = ensure(&host).unwrap_err();
         assert!(err.contains("not root"), "{err}");
+        let (key, install) = (err.find("`weft servers rotate-key`"), err.find("`weft servers install`"));
+        assert!(key.is_some() && key < install, "an install needs a key Weft may have given up: {err}");
         assert!(!noted.exists());
     }
 

@@ -23,8 +23,8 @@ pub use name::{MAX_SERVICE_NAME_LEN, MAX_SERVICES, MarketplaceName, MarketplaceN
 pub use schedule::{NEVER, next_due};
 pub use status::{ServiceEvent, ServiceStatus, TRANSITIONS};
 pub use template::{
-    ConfigField, Dumps, EnvExport, HealthCheck, ImageFile, Pattern, RestoreBy, RuntimeSpec, ServiceTemplate,
-    TemplateId, TemplateIdError, UnknownWord, Variable, VariableValue, filled,
+    ConfigField, Dumps, EnvExport, HealthCheck, ImageFile, NOTHING_TO_RESTORE, Pattern, RestoreBy,
+    RuntimeSpec, ServiceTemplate, TemplateId, TemplateIdError, UnknownWord, Variable, VariableValue, filled,
 };
 pub use work::{NewWork, RecordEnd, ServiceWork, WORK_LASTS, WorkEnd};
 

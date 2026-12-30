@@ -22,6 +22,9 @@ pub enum MarketplaceCommand {
         template: String,
         /// Lowercase letters, digits and hyphens, up to 30
         name: String,
+        /// The id of the server to put it on [default: the one with the most free memory that can run it]
+        #[arg(long)]
+        server: Option<String>,
     },
     /// Delete a marketplace service, but not its backups, which another service of its template can be restored from
     Delete {

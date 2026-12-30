@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
+use weft_domain::marketplace::MarketplaceName;
 use weft_domain::{
     AgentReport, BucketAway, ConnectionKey, EnvTarget, Held, Move, MoveCause, MoveId, NeedsPlan, Placement,
     ProjectId, ServerCap, ServerConnection, ServerId, ServerLabel, ServerRecord, Standing, TeamId, Timestamp,
@@ -253,6 +254,7 @@ impl ServerStore for MemoryServers {
             || placements.values().any(|p| &p.server == server)
             || spreads.values().any(|s| &s.server == server)
             || moving.iter().any(|m| m.phase.in_flight() && m.touches(server))
+            || lock(&self.25).values().any(|s| s.server.as_ref() == Some(server))
         {
             return Ok(false);
         }
@@ -279,6 +281,16 @@ impl ServerStore for MemoryServers {
 
     async fn placements_in(&self, team: &TeamId) -> Result<Vec<Placement>, ServerStoreError> {
         Ok(self.placed_in(team))
+    }
+
+    async fn services_on(
+        &self,
+        team: &TeamId,
+        server: &ServerId,
+    ) -> Result<Vec<MarketplaceName>, ServerStoreError> {
+        let services = lock(&self.25);
+        let there = services.values().filter(|s| &s.team == team && s.server.as_ref() == Some(server));
+        Ok(there.map(|s| s.name.clone()).collect())
     }
 }
 

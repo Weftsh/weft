@@ -1,10 +1,9 @@
 //! The uninstall the install leaves behind, run with every command it calls stood in for (decision 0063).
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, write_program};
 
 use super::tests::{at, script};
 use crate::uninstall::UNINSTALL;
@@ -80,8 +79,7 @@ fn uninstall_with(control_plane: bool, grep: &str, files: &[&str]) -> UninstallR
     ] {
         let stand_in = bin.join(name);
         let line = format!("#!/bin/sh\necho \"{name} $*\" >> {}\n{body}\n", log.display());
-        std::fs::write(&stand_in, line).unwrap();
-        std::fs::set_permissions(&stand_in, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_program(&stand_in, &line);
     }
     let out = Command::new("/bin/sh")
         .args(["-c", UNINSTALL])
@@ -147,7 +145,7 @@ fn leaves_weft_uninstall_behind_which_takes_it_all_off_again() {
              /etc/systemd/system/weft-router.service \
              /etc/systemd/system/weft-firewall.service /etc/systemd/system/weft-edge.service \
              /etc/systemd/system/weft-edge.path /usr/local/bin/weft-agent /usr/local/bin/weft-router \
-             /usr/local/lib/weft /usr/local/bin/weft-ssh-keys-only",
+             /usr/local/lib/weft /usr/local/bin/weft-ssh-keys-only /usr/local/bin/weft-ssh-guard",
             "systemctl daemon-reload",
             "userdel weft",
             "rmdir /etc/weft",
@@ -298,9 +296,7 @@ fn with_a_control_plane_unit_alone_keeps_weft_user_and_etc_weft_permissions() {
         ("apparmor_parser", ""),
     ] {
         let stand_in = bin.join(name);
-        std::fs::write(&stand_in, format!("#!/bin/sh\necho \"{name} $*\" >> {}\n{body}\n", log.display()))
-            .unwrap();
-        std::fs::set_permissions(&stand_in, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_program(&stand_in, &format!("#!/bin/sh\necho \"{name} $*\" >> {}\n{body}\n", log.display()));
     }
     let out = Command::new("/bin/sh")
         .args(["-c", UNINSTALL])

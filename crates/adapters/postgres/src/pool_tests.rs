@@ -3,7 +3,7 @@
 use weft_domain::{
     AgentReport, Awake, HygieneBody, ProjectId, ServerApp, ServerApps, ServerTls, TeamId, Timestamp,
 };
-use weft_ports::{AppStateStore, HygieneStore, ServerStore};
+use weft_ports::{AppStateStore, HygieneStore, MarketplaceStore, ServerStore};
 
 use super::*;
 use crate::tests::{fresh, run};
@@ -77,6 +77,24 @@ fn the_words_earlier_removals_left_are_forgotten_once() {
     });
 }
 
+/// A name another release wrote: the service is there all the same.
+#[test]
+fn a_service_whose_name_does_not_read_keeps_its_server() {
+    run(async {
+        let (stores, ()) = fresh().await;
+        let on = said(&stores, "srv_1").await;
+        let service = weft_testkit::marketplace_store::service(TeamId::first().as_str(), "shop-db", "svc_a");
+        MarketplaceStore::create(&stores, service).await.unwrap();
+        sqlx::query("UPDATE marketplace_services SET server = 'srv_1', name = 'Shop DB'")
+            .execute(&stores.pool)
+            .await
+            .unwrap();
+        assert!(stores.services_on(&TeamId::first(), &on).await.is_err());
+        assert!(stores.stand(&on, Standing::Active, Standing::Draining, false).await.unwrap());
+        assert!(!stores.retire(&on).await.unwrap());
+    });
+}
+
 /// Every column that names a server and is not cleared as the server is removed, and why its rows stay.
 const KEPT: &[(&str, &str, &str)] = &[
     ("agent_rollout_servers", "server", "how it took a release, for as long as the rollout names it"),
@@ -86,7 +104,7 @@ const KEPT: &[(&str, &str, &str)] = &[
     ("install_keys", "server", "which of its keys are spent: a removed server's stay so"),
     ("jobs", "rebuild_server", "the project's builds, cleared with it"),
     ("jobs", "run_server", "the project's commands, cleared with it"),
-    ("marketplace_services", "server", "where the team's service runs: the service outlives the server"),
+    ("marketplace_services", "server", "none is left: a server a service is on is not removed"),
     ("metric_minutes", "server", "the project's, cleared with it"),
     ("moves", "from_server", "what happened to the project's apps, cleared with it"),
     ("moves", "to_server", "what happened to the project's apps, cleared with it"),

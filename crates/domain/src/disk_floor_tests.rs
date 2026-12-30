@@ -180,3 +180,14 @@ fn a_percent_is_never_above_a_hundred_whatever_was_said() {
         assert!(serde_json::from_str::<Percent>(refused).is_err(), "{refused}");
     }
 }
+
+#[test]
+fn the_room_above_the_floor_is_what_may_be_filled_before_the_disk_is_short() {
+    let floor = DiskFloor::DEFAULT;
+    assert_eq!(floor.room(&disk(90 * GB, 500_000)), 80 * GB);
+    assert_eq!((floor.room(&disk(10 * GB, 500_000)), floor.room(&disk(GB, 500_000))), (0, 0));
+    let odd = FreeDisk { bytes_total: 1001, bytes_free: 500, files_free: 1, files_total: 1 };
+    let filled = FreeDisk { bytes_free: odd.bytes_free - floor.room(&odd), ..odd };
+    assert_eq!(floor.short(&filled), None);
+    assert_eq!(floor.short(&FreeDisk { bytes_free: filled.bytes_free - 1, ..odd }), Some(Short::Space));
+}

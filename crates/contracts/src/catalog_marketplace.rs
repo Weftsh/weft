@@ -73,6 +73,12 @@ pub(crate) const PROVISION: Operation = Operation {
             required: true,
             flag: false,
         },
+        Input {
+            name: "server",
+            summary: "The id of the server to put it on; left out, the one with the most free memory that can run it",
+            required: false,
+            flag: false,
+        },
     ],
 };
 

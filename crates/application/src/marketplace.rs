@@ -8,7 +8,8 @@ use weft_domain::marketplace::{
 };
 use weft_domain::{BucketPlace, CronSchedule, ProjectSlug, ServerId, ServiceId, TeamId, check_bucket_keys};
 use weft_ports::{
-    Buckets, Clock, EnvStore, Ids, MarketplaceStore, MarketplaceStoreError, ProjectStore, Sealer, Tokens,
+    Buckets, Clock, EnvStore, Ids, MarketplaceStore, MarketplaceStoreError, MoveStore, ProjectStore, Sealer,
+    ServerStore, SpreadStore, Tokens,
 };
 
 use crate::check_storage;
@@ -19,6 +20,8 @@ mod marketplace_backups;
 mod marketplace_deleting;
 #[path = "marketplace_error.rs"]
 mod marketplace_error;
+#[path = "marketplace_placing.rs"]
+mod marketplace_placing;
 #[path = "marketplace_running.rs"]
 mod marketplace_running;
 #[path = "marketplace_schedule.rs"]
@@ -30,6 +33,7 @@ mod marketplace_wiring;
 pub use marketplace_backups::WorkToRun;
 pub use marketplace_deleting::{Deleted, Lost};
 pub use marketplace_error::{MarketplaceError, NoLastBackup};
+pub use marketplace_placing::CannotRun;
 pub use marketplace_running::{SaidOfService, ServerServices, ServiceToRun, WordOnService};
 pub use marketplace_schedule::BackupTurn;
 pub use marketplace_types::{CatalogItem, ConfigureBackup, ShownService};
@@ -37,10 +41,12 @@ pub use marketplace_wiring::Rewired;
 
 /// Ports the marketplace use cases need.
 #[derive(Debug)]
-pub struct Marketplace<'a, M, P, E, X: ?Sized, C: ?Sized, I: ?Sized, T: ?Sized> {
+pub struct Marketplace<'a, M, P, E, S, X: ?Sized, C: ?Sized, I: ?Sized, T: ?Sized> {
     pub services: &'a M,
     pub projects: &'a P,
     pub env: &'a E,
+    /// The team's servers, and what is on them: a service goes where it has room, and is as current as its server's last call.
+    pub servers: &'a S,
     pub sealer: &'a X,
     pub clock: &'a C,
     pub ids: &'a I,
@@ -49,13 +55,15 @@ pub struct Marketplace<'a, M, P, E, X: ?Sized, C: ?Sized, I: ?Sized, T: ?Sized> 
 }
 
 /// Marketplace wired with the platform's sealer, clock, ids and tokens (control plane and tests).
-pub type TeamMarketplace<'a, M, P, E> = Marketplace<'a, M, P, E, dyn Sealer, dyn Clock, dyn Ids, dyn Tokens>;
+pub type TeamMarketplace<'a, M, P, E, S> =
+    Marketplace<'a, M, P, E, S, dyn Sealer, dyn Clock, dyn Ids, dyn Tokens>;
 
-impl<M, P, E, X, C, I, T> Marketplace<'_, M, P, E, X, C, I, T>
+impl<M, P, E, S, X, C, I, T> Marketplace<'_, M, P, E, S, X, C, I, T>
 where
     M: MarketplaceStore,
     P: ProjectStore,
     E: EnvStore,
+    S: ServerStore + MoveStore + SpreadStore,
     X: Sealer + ?Sized,
     C: Clock + ?Sized,
     I: Ids + ?Sized,
@@ -70,13 +78,14 @@ where
         self.shown(team, service).await
     }
 
+    /// Puts a service of `template` on `server`, one of the team's, or where none is named on the one with the most room.
     pub async fn provision(
         &self,
         team: &TeamId,
         template: &str,
         name: &str,
         _config: BTreeMap<String, String>,
-        server: Option<ServerId>,
+        server: Option<&str>,
     ) -> Result<ShownService, MarketplaceError> {
         let template_id = TemplateId::parse(template)?;
         let entry = catalog_entry(&template_id)
@@ -84,19 +93,18 @@ where
         if !entry.can_be_provisioned() {
             return Err(MarketplaceError::ComingSoon(template.to_owned()));
         }
-        let service = self.begun(team, entry, MarketplaceName::parse(name)?, server)?;
-        self.services.create(service.clone()).await?;
-        self.shown(team, service).await
+        self.provision_entry(team, entry, MarketplaceName::parse(name)?, server).await
     }
 
-    /// A service of `entry` that no server runs yet, its password made here.
+    /// A service of `entry` that is on no server yet, its password made here. It keeps the image and the memory `entry` has
+    /// now, whatever a later release's catalog says.
     fn begun(
         &self,
         team: &TeamId,
         entry: &ServiceTemplate,
         name: MarketplaceName,
-        server: Option<ServerId>,
     ) -> Result<MarketplaceService, MarketplaceError> {
+        let runtime = entry.runtime.as_ref();
         let id = ServiceId::parse(&self.ids.next("svc")).map_err(unavailable)?;
         let sealed_password = self.sealer.seal(&self.tokens.issue(), &password_context(&id));
         Ok(MarketplaceService {
@@ -105,9 +113,9 @@ where
             name,
             template: entry.id.clone(),
             status: ServiceStatus::Provisioning,
-            server,
-            image: None,
-            memory_mb: None,
+            server: None,
+            image: runtime.map(|runtime| runtime.image.to_owned()),
+            memory_mb: runtime.map(|runtime| runtime.limits.memory_mb),
             // Its server says it, once it listens: one without a port never ran (`never_ran`).
             port: None,
             work: None,

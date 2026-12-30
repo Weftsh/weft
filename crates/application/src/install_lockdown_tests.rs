@@ -3,7 +3,7 @@
 use std::process::Command;
 
 use weft_domain::{LOCKDOWN_TABLE, SECURITY_UPDATES, SSH_BY_KEY, lockdown_rules};
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, write_program};
 
 use super::tests::at;
 use super::*;
@@ -91,8 +91,7 @@ fn ssh_part(check: i32) -> (String, bool) {
         ("systemctl", format!("echo \"$*\" >> {}/calls", dir.path().display())),
     ] {
         let file = dir.path().join(name);
-        std::fs::write(&file, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        write_program(&file, &format!("#!/bin/sh\n{body}\n"));
     }
     let part = lines(&script(true), "mkdir -p /etc/ssh/sshd_config.d", "fi")
         .replace("/etc/ssh/sshd_config.d", &dir.path().join("sshd_config.d").to_string_lossy())

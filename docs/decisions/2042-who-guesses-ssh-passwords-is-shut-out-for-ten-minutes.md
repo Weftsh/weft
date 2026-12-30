@@ -44,7 +44,8 @@ is shut out, for how long, by what, and what keeps that from ever shutting out t
   however it ends. A block comes up to ten seconds late.
 - **It keeps nothing of its own.** As it starts it reads seven days again, and finds the same blocks. Until it has read them
   all, and while the journal cannot be read, it blocks nobody new.
-- **Each `on` root writes counts from then**, by its file's time; sign-ins from before count too.
+- **Each `on` root writes counts from then**, by its file's time; sign-ins from before count too. `weft-ssh-guard on`
+  (#2032) writes no second one.
 - **It reports `on` only while it blocks and `off` only once the table is gone.** In between there is no report.
 
 ## Not chosen

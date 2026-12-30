@@ -1,8 +1,7 @@
 //! The agent beside `specs/tla/ServiceOps.tla`, on a clock of its own: one work at a time, each begun once, over by its
 //! end, and said to have failed only once nothing of it runs.
 
-use std::collections::BTreeSet;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::{Value, json};
 use weft_adapter_fakes::{ManualClock, MemoryStore};
@@ -14,11 +13,12 @@ use weft_testkit::traced::{heard_on_every_thread, traced};
 
 use super::*;
 use crate::Agent;
+use crate::services::gates::Gates;
 use crate::services::running::tests::{DB, Server, tell, told};
 
 const KEY: &str = "made-up-bucket-key";
 const NOW: u64 = 1_800_000_000_000;
-const HOUR: Duration = Duration::from_secs(3_600);
+pub(crate) const HOUR: Duration = Duration::from_secs(3_600);
 pub(crate) const ROWS: &[u8] = b"PGDMP all the rows";
 
 /// The work `id`, over an hour after `NOW`.
@@ -43,26 +43,6 @@ pub(crate) fn ends(code: Option<i32>, printed: &str) -> CommandOutcome {
     CommandOutcome { succeeded, exit_code: code, timed_out: false, output_tail }
 }
 
-/// Where a gate named here is shut, whatever comes to it waits.
-#[derive(Default)]
-struct Gates(Mutex<BTreeSet<&'static str>>);
-
-impl Gates {
-    fn shut(&self, gate: &'static str) {
-        self.0.lock().unwrap().insert(gate);
-    }
-
-    fn open(&self, gate: &str) {
-        self.0.lock().unwrap().remove(gate);
-    }
-
-    fn pass(&self, gate: &str) {
-        while self.0.lock().unwrap().contains(gate) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
-}
-
 /// A server with a database that runs, whose dumps are `ROWS`, and the agent there now. The gate `command` holds up a
 /// dump until the next command in the service, and the gate `bucket` one on its way there.
 pub(crate) struct Backed {
@@ -71,7 +51,7 @@ pub(crate) struct Backed {
     pub(crate) agent: Agent,
     pub(crate) running: Running,
     pub(crate) full: Arc<AtomicBool>,
-    gates: Arc<Gates>,
+    pub(crate) gates: Arc<Gates>,
     clock: Arc<ManualClock>,
     began: Instant,
     after: Duration,
@@ -90,9 +70,7 @@ impl Backed {
             }
             let name = words[1].strip_prefix("--file=/var/lib/weft-dumps/").unwrap();
             std::fs::write(dumps.join(name), ROWS).unwrap();
-            let is_held = held.0.lock().unwrap().contains("command");
-            held.pass("command");
-            if is_held { ends(None, "") } else { ends(Some(0), "") }
+            if held.pass("command") { ends(None, "") } else { ends(Some(0), "") }
         });
         let (store, full, clock) =
             (Arc::new(MemoryStore::default()), Arc::default(), Arc::new(ManualClock::at(NOW)));
@@ -145,7 +123,7 @@ impl Backed {
     }
 
     /// The agent stops as a process does, and the next one is told the same.
-    fn next_agent(&mut self, work: Option<Value>) {
+    pub(crate) fn next_agent(&mut self, work: Option<Value>) {
         let (agent, running) = Self::agent(&self.server, &self.store, &self.full, &self.gates, &self.clock);
         (self.agent, self.running) = (agent, running);
         self.tells(work);
@@ -207,7 +185,7 @@ impl Backed {
     }
 
     /// Waits until `seen`, with no look meanwhile.
-    fn soon(&self, seen: impl Fn(&Self) -> bool) {
+    pub(crate) fn soon(&self, seen: impl Fn(&Self) -> bool) {
         let asked = Instant::now();
         while !seen(self) {
             assert!(asked.elapsed() < Duration::from_secs(20));

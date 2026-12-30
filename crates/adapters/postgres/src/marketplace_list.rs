@@ -1,11 +1,12 @@
 //! What `marketplace.list` shows of a team, in one statement however many services it has (decision 0265,
-//! `crate::gathered`): its services with their links, its projects, and which services have their backups set up.
+//! `crate::gathered`): its services with their links, its projects, which services have their backups set up, and when
+//! each of its servers last called.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value};
 use weft_domain::marketplace::ListedService;
-use weft_domain::{Project, ServiceId, TeamId, Timestamp};
+use weft_domain::{Project, ServerId, ServiceId, TeamId, Timestamp};
 use weft_ports::MarketplaceStoreError;
 
 use crate::gathered::{gathered, gathered_by_name, rows};
@@ -13,7 +14,7 @@ use crate::marketplace::{ServiceRow, unavailable};
 use crate::marketplace_backups::configured;
 use crate::marketplace_links::linked;
 use crate::projects::{project, project_columns};
-use crate::{PgStores, readable};
+use crate::{PgStores, readable, timestamp};
 
 /// A team's services, and what they are shown with, all of it the team's.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -23,6 +24,8 @@ pub struct MarketplaceList {
     pub projects: Vec<Project>,
     /// The services whose backups go to a bucket of the team's.
     pub backed: BTreeSet<ServiceId>,
+    /// When each of the team's servers last called.
+    pub called: BTreeMap<ServerId, Timestamp>,
 }
 
 /// What `ServiceRow` reads but for the password, in `ListedRow`'s order.
@@ -58,6 +61,8 @@ pub(crate) const LIST: &str = concat!(
         concat!("marketplace_backup_config WHERE team = $1 AND ", of_its_services!()),
         "service"
     ),
+    ", ",
+    gathered!("id, last_seen", "servers WHERE team = $1", "id"),
 );
 
 type ListedRow = (
@@ -78,7 +83,7 @@ type ListedRow = (
 );
 
 /// One text a table, in the order `LIST` selects them.
-type Gathered = (Option<String>, Option<String>, Option<String>, Option<String>);
+type Gathered = (Option<String>, Option<String>, Option<String>, Option<String>, Option<String>);
 
 /// The row its reader takes, with nothing where the password is.
 fn without_password(
@@ -126,12 +131,14 @@ impl PgStores {
         team: &TeamId,
         now: Timestamp,
     ) -> Result<MarketplaceList, MarketplaceStoreError> {
-        let (services, links, projects, backed): Gathered =
+        let (services, links, projects, backed, called): Gathered =
             sqlx::query_as(LIST).bind(team.as_str()).fetch_one(&self.pool).await.map_err(unavailable)?;
         let services: Vec<ListedRow> = rows(services.as_deref()).map_err(unavailable)?;
         let services = services.into_iter().map(without_password).collect();
         let links = rows(links.as_deref()).map_err(unavailable)?;
         let projects: Vec<Map<String, Value>> = rows(projects.as_deref()).map_err(unavailable)?;
+        let called: Vec<(String, i64)> = rows(called.as_deref()).map_err(unavailable)?;
+        let at = |(id, at): (String, i64)| Some((ServerId::parse(&id).ok()?, timestamp(at)));
         let as_it_stands = |mut service: weft_domain::marketplace::MarketplaceService| {
             service.settle(now);
             service.into()
@@ -140,6 +147,7 @@ impl PgStores {
             services: linked(services, links).into_iter().map(as_it_stands).collect(),
             projects: readable(&projects, project),
             backed: configured(rows(backed.as_deref()).map_err(unavailable)?),
+            called: called.into_iter().filter_map(at).collect(),
         })
     }
 }

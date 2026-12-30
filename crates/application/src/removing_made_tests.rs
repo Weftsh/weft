@@ -1,6 +1,7 @@
 //! A person removing a server Weft made, whatever phase it is in (`specs/tla/ServerLifecycle.tla`, `RemoveByHand`).
 
 use super::*;
+use crate::server_removal::tests::{deletes, marketplace, serves};
 
 /// Asks for a server in `kind`'s account whose answer the provider loses after it has made it.
 fn lost_answer(world: &World, kind: CloudKind) -> CloudServer {
@@ -237,4 +238,66 @@ fn asks_after_a_lost_answer_beside_an_account_whose_token_is_refused() {
         wrote[0].contains("which hetzner refuses to destroy"),
         "it says what it could not destroy: {wrote:?}"
     );
+}
+
+#[test]
+fn removes_by_hand_only_a_server_no_service_is_on() {
+    let world = World::new(4096, "2", ScalingMode::Off);
+    let made = world.made_and_called_in(2048);
+    let services = marketplace(&world.servers);
+    serves((&world.servers, &services), &made.id, "shop-db", world.clock.now());
+    let refused = remove(&world, &made).unwrap_err();
+    assert!(refused.to_string().starts_with(&format!("{} runs shop-db, and", made.id)), "{refused}");
+    assert_eq!((world.machines(), world.standing(&made.id)), (1, Standing::Active), "it goes back to work");
+    deletes(&services, "shop-db");
+    remove(&world, &made).unwrap();
+    assert_eq!((world.machines(), world.standing(&made.id)), (0, Standing::Retired));
+}
+
+#[test]
+fn never_forgets_a_quiet_server_in_no_list_while_a_service_is_on_it() {
+    let world = World::new(4096, "2", ScalingMode::Off);
+    let row = called_in_and_unlisted(&world);
+    let services = marketplace(&world.servers);
+    serves((&world.servers, &services), &row.id, "shop-db", world.clock.now());
+    goes_quiet(&world);
+    let refused = remove(&world, &row).unwrap_err().to_string();
+    assert!(refused.starts_with(&format!("{} is offline and runs shop-db: ", row.id)), "{refused}");
+    world.tick();
+    assert_eq!(kept(&world), std::slice::from_ref(&row), "by a person or a look");
+    assert_eq!(world.standing(&row.id), Standing::Active);
+    deletes(&services, "shop-db");
+    remove(&world, &row).unwrap();
+    assert_eq!(
+        (kept(&world).len(), world.standing(&row.id)),
+        (0, Standing::Retired),
+        "it never answered again"
+    );
+}
+
+/// `must-fail-looked`, the other way round: the pool was read with the server draining and empty.
+#[test]
+fn a_look_destroys_no_server_a_service_came_to_since_it_read_the_pool() {
+    for came in [false, true] {
+        let world = World::new(4096, "2", ScalingMode::On);
+        let made = world.made_and_called_in(4096);
+        let (active, draining) = (Standing::Active, Standing::Draining);
+        assert!(block_on(world.servers.stand(&made.id, active, draining, true)).unwrap());
+        let rows = block_on(world.read_with_apps(std::slice::from_ref(&world.team))).unwrap();
+        let services = marketplace(&world.servers);
+        if came {
+            assert!(block_on(world.servers.stand(&made.id, draining, active, false)).unwrap());
+            serves((&world.servers, &services), &made.id, "shop-db", world.clock.now());
+            assert!(block_on(world.servers.stand(&made.id, active, draining, true)).unwrap());
+        }
+        let again = || async { panic!("the rows are new") };
+        let looked =
+            block_on(world.autoscaling().tick_on(&rows, again, |_| Some(&world.cloud), &test_release()))
+                .unwrap();
+        let said: Vec<_> = looked.wrote.into_iter().map(|entry| entry.what).collect();
+        let destroyed = format!("destroyed {} in hetzner", made.id);
+        let (expected, machines): (&[_], _) = if came { (&[], 1) } else { (&[destroyed], 0) };
+        assert_eq!((said.as_slice(), world.machines()), (expected, machines), "came: {came}");
+        assert_eq!(looked.failed, [""; 0], "came: {came}");
+    }
 }

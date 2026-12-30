@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use weft_domain::marketplace::MarketplaceName;
 use weft_domain::{
     AgentReport, Arch, ConnectionKey, NeedsPlan, Placement, ProjectId, ServerCap, ServerConnection, ServerId,
     ServerLabel, ServerRecord, SshTarget, Standing, TeamId, Timestamp, without_nul,
@@ -343,6 +344,14 @@ impl ServerStore for PgStores {
 
     async fn placements_in(&self, team: &TeamId) -> Result<Vec<Placement>, ServerStoreError> {
         crate::pool::placements_in(self, team).await
+    }
+
+    async fn services_on(
+        &self,
+        team: &TeamId,
+        server: &ServerId,
+    ) -> Result<Vec<MarketplaceName>, ServerStoreError> {
+        crate::pool::services_on(self, team, server).await
     }
 }
 

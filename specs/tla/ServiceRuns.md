@@ -72,7 +72,9 @@ The routes are held to `DeletedStaysDeleted` and `ForgottenIsGone` by `bins/cont
 and to the order of the two reads by `database_trips_agents_services_tests.rs` beside it, on Postgres.
 `weft_testkit::marketplace_gone_contract!` holds both stores to `DeletedStaysDeleted`, `ForgottenIsGone`,
 `KeepsDataOfWhatIsKept` and `NoneOnARetiredServer`, and `tests_marketplace_gone.rs` puts a delete beside a retirement on
-Postgres, each of them first once.
+Postgres, each of them first once. `weft_testkit::server_services_contract!` holds both to the other half of
+`NoneOnARetiredServer`, that a server is not retired while a service is on it, and `tests_marketplace_gone.rs` puts a placing
+beside a retirement too (`must-fail-looked`).
 
 Not modelled: a second server, whose word on this one's services changes nothing (the same contract holds that); a
 draining server; a password that no longer opens; how long the agent waits between two starts; the disk floor, which is
