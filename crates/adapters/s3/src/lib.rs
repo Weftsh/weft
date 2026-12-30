@@ -267,6 +267,9 @@ fn config(answers_within: Duration) -> ureq::config::ConfigBuilder<ureq::typesta
         .timeout_global(Some(LONGEST))
         // The endpoint alone: a redirect is never followed (decision 0111).
         .max_redirects(0)
+        // Each call on a connection of its own: a bucket may close one kept for the next just as that call is written
+        // on it (#2234).
+        .max_idle_connections(0)
 }
 
 /// How a request that was answered went wrong.
@@ -379,6 +382,8 @@ pub use limits::Turn;
 #[cfg(feature = "bucket")]
 #[path = "bucket_tests.rs"]
 mod bucket_tests;
+#[cfg(test)]
+mod closing_tests;
 #[cfg(test)]
 mod stand_in;
 #[cfg(test)]

@@ -15,6 +15,7 @@ use weft_ports::{ProcessStatus, Runtime};
 use weft_testkit::TempDir;
 
 use crate::host::Host;
+use crate::runtime::memory_stops::{FILLS_WITHIN, output_once_filled};
 use crate::runtime::tests::{Fixture, build, eventually, memory_limit, output_of, spec};
 use crate::{BuildContainers, Engine, RuncRuntime};
 
@@ -182,7 +183,9 @@ fn a_command_that_runs_as_the_app_reaches_its_service_by_name_and_a_builds_comma
 #[test]
 fn an_app_that_takes_more_memory_than_it_may_is_counted_as_stopped_for_it() {
     let fixture = fixture();
-    output_of(&fixture, "head -c 600m /dev/zero | tail > /dev/null; exec sleep 60");
+    // It sleeps for longer than the wait, so within it nothing but the stop ends the app.
+    let sleeps = 2 * FILLS_WITHIN.as_secs();
+    output_once_filled(&fixture, &format!("head -c 600m /dev/zero | tail > /dev/null; exec sleep {sleeps}"));
     let told = fixture.runtime().memory_stops("prj_1.rev_1.web").expect("its cgroup can be read");
     assert!(told.over_since(&weft_ports::MemoryStops::default()), "{told:?}");
 }

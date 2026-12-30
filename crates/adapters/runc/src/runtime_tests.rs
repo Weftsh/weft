@@ -173,9 +173,9 @@ fn an_app_sees_only_its_own_processes_and_has_no_privileges() {
 
 #[test]
 fn an_app_that_uses_more_memory_than_it_may_is_stopped() {
-    let fixture = fixture();
     // One line of 600 MB, which `tail` must hold whole: more than the preview's 256 MB.
-    let said = output_of(&fixture, "head -c 600m /dev/zero | tail > /dev/null; echo \"tail ended with $?\"");
+    let command = "head -c 600m /dev/zero | tail > /dev/null; echo \"tail ended with $?\"";
+    let said = memory_stops::output_once_filled(&fixture(), command);
     assert!(said.contains("tail ended with 137"), "killed for its memory: {said}");
 }
 

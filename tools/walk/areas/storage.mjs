@@ -11,6 +11,7 @@
 // Covers: crates/application/src/only_builds bins/control-plane/src/kept_builds
 import crypto from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import { address, area, ask, built, check, deploy, done, E, equal, includes, lacks, put, quietly, repo, run, SCRATCH, sha256, step, until, weft, write } from "../lib.mjs";
 import { database, ownControl } from "../own-control.mjs";
 import { installKey, newcomer, server } from "../team.mjs";
@@ -55,6 +56,33 @@ await step("connecting a bucket tries a write, a read and a delete, leaves nothi
   const shown = await zoe.weft("--json storage show", { code: 0 });
   lacks(shown.all, "walk-secret");
   includes(shown.out, "walk-key");
+});
+await step("a bucket that closes its connection just as the next call arrives on it is connected all the same", async () => {
+  let resets = 0;
+  const answered = new WeakSet();
+  // Keeps each connection open after its answer, which moto never does, and resets it on the call after that.
+  const front = http.createServer((q, r) => {
+    if (answered.has(q.socket)) {
+      resets += 1;
+      return q.socket.resetAndDestroy();
+    }
+    answered.add(q.socket);
+    const far = http.request(`${S3}${q.url}`, { method: q.method, headers: q.headers }, async (answer) => {
+      const body = Buffer.concat(await answer.toArray());
+      r.writeHead(answer.statusCode, { "content-length": body.length }).end(body);
+    });
+    q.pipe(far.on("error", () => q.socket.destroy()));
+  });
+  await new Promise((listening) => front.listen(0, "127.0.0.1", listening));
+  try {
+    const closing = `http://127.0.0.1:${front.address().port}`;
+    const said = await zoe.weft(["storage", "connect", "--endpoint", closing, "--region", "us-east-1", "--bucket", bucket, "--access-key-id", "walk-key"], { stdin: "walk-secret\n", code: 0 });
+    includes(said.out, /writing, reading and deleting all worked/);
+    equal(resets, 0, "calls written on a connection that had its answer");
+  } finally {
+    front.close();
+    await connect([], { code: 0 });
+  }
 });
 await step("files go straight to the bucket and come back whole; signed links open without a token, for as long as asked", async () => {
   const folder = `${SCRATCH}/blobs`;

@@ -19,9 +19,11 @@ Do that again after a change to the rules.
 `MainDeploysAgainMC` with `Commits = 3` and `MaxAgain = 1` breaks `PassedGoesLive`, by hand on 2026-12-30. CI passes a commit
 on a run the job asked for, and GitHub starts no deploy after it. Then pushes go on for ever, and each look finds a CI run that
 is red or lost: the job asks for that one again, and never comes to the deploy it owes. In the model it is the owed commit's own
-run, which a person started again: a newer commit's run loses its place to it, that commit is forgotten, and the owed one's ends
-red. The job goes by `main`'s history, which forgets none, so for real a newer commit's run would have to be red or lost at every
-look, half a minute apart. `NewestIsLive`, `NewestIsChecked` and every invariant hold at that size (6,264,512 states)
+run: a person starts it once, and from then on the job does, because `tried` holds only the newest commit. So once a newer one
+has had a run and is forgotten, the owed one's next red counts as a first attempt again. `main_again.py` asks for a red run at
+its first attempt only and goes by `main`'s history, which forgets none, so for real a newer commit's run would have to be red
+or lost at every look, half a minute apart. `NewestIsLive`, `NewestIsChecked` and every invariant hold at that size
+(6,264,512 states)
 
 ## What `MainDeploys` claims
 

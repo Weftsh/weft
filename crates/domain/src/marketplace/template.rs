@@ -122,7 +122,8 @@ pub enum RestoreBy {
 pub struct RuntimeSpec {
     /// OCI image reference, e.g. `postgres:16-alpine`.
     pub image: &'static str,
-    /// Container port the service listens on. No other template's, not 80 and not one in `APP_PORTS`.
+    /// Container port the service listens on. 1024 or higher (an app linked to one on a lower port would not start), no
+    /// other template's and not one in `APP_PORTS`.
     pub port: u16,
     /// Runs in place of the image's ENTRYPOINT and CMD; empty keeps both.
     pub command: &'static [&'static str],
