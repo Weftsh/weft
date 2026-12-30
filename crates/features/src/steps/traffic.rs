@@ -16,6 +16,8 @@ use std::time::Duration;
 use tokio::time::Instant;
 use weft_contracts::RouterLoad;
 
+use super::time_that_ran::Limit;
+
 /// A request's status and body.
 type Answer = (u16, String);
 
@@ -100,20 +102,21 @@ pub(super) async fn answers_go_on(
 ) {
     let counted = || answers.lock().unwrap().iter().filter(|answer| counts(answer)).count();
     let before = counted();
-    let mut last = (before, Instant::now());
-    while last.0 < before + more {
+    let (mut came, mut limit) = (before, Limit::of(within));
+    while came < before + more {
         tokio::time::sleep(Duration::from_millis(10)).await;
         // Judged before the look, so that however long this step was held up, one look is taken after the limit.
-        let over = last.1.elapsed() >= within;
+        let over = limit.is_over();
         let now = counted();
-        if now > last.0 {
-            last = (now, Instant::now());
+        if now > came {
+            came = now;
+            limit = Limit::of(within);
             continue;
         }
         assert!(
             !over,
             "{} of {wanted} came, and {within:?} went by without one more of them; {}; {}",
-            last.0 - before,
+            came - before,
             by_status(answers),
             waiting()
         );
@@ -128,11 +131,16 @@ pub(super) async fn reported(
     (sent, traffic): (&str, &Traffic),
     enough: impl Fn(&RouterLoad) -> bool,
 ) {
+    let limit = Limit::of(within);
+    // Only told: when the router reported what, and the longest between two looks.
+    // ast-grep-ignore: step-limit-counts-a-halt
     let since = Instant::now();
     let (mut looked, mut longest) = (since, Duration::ZERO);
     let mut held: Vec<(Duration, String)> = Vec::new();
     loop {
         longest = longest.max(looked.elapsed());
+        // Only told, as above.
+        // ast-grep-ignore: step-limit-counts-a-halt
         looked = Instant::now();
         let report = read(load);
         if enough(&report) {
@@ -144,7 +152,7 @@ pub(super) async fn reported(
             held.push((at, says));
         }
         assert!(
-            at < within,
+            !limit.is_over(),
             "{sent}, {}; the router reported {}; the longest between two looks was {:.1} s",
             by_status(&traffic.answers),
             held.iter().map(|(at, says)| format!("[{:.1} s: {says}]", at.as_secs_f64())).collect::<String>(),

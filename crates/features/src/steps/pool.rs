@@ -8,7 +8,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use weft_adapter_fakes::{ManualClock, TestCa};
 use weft_control_plane::{AppState, InMemory};
@@ -19,6 +19,7 @@ use super::builds::{Kit, repository, start};
 use super::comes_to::{EachComes, all_come, missing};
 use super::held::{Running, answered_words, running};
 use super::places::Places;
+use super::time_that_ran::Limit;
 use super::under_way::{UnderWay, waiting};
 use crate::world::Weft;
 
@@ -213,13 +214,13 @@ pub(super) async fn join_at(
         data: started.data,
     });
     let state = world.control_plane.as_ref().expect("the control plane is not running");
-    let deadline = Instant::now() + WITHIN;
+    let limit = Limit::of(WITHIN);
     loop {
         let records = state.servers.list(&TeamId::first()).await.unwrap();
         if records.iter().any(|r| r.id.as_str() == id && r.memory_mb == Some(memory_mb)) {
             return;
         }
-        assert!(Instant::now() < deadline, "{id} never called in");
+        assert!(!limit.is_over(), "{id} never called in");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }

@@ -5,13 +5,14 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use cucumber::{given, then, when};
 use tokio::task::JoinHandle;
 use weft_agent::Done;
 
 use super::https::ANSWERED_WITHIN;
+use super::time_that_ran::Limit;
 use crate::world::Weft;
 
 /// The files such a build writes as it begins, and waits for.
@@ -46,10 +47,10 @@ pub(super) async fn begins(world: &Weft) -> JoinHandle<Option<Done>> {
     let agent = Arc::clone(world.agent.as_ref().expect("no server is connected"));
     let (began, _) = marks(world);
     let building = tokio::task::spawn_blocking(move || agent.run_once().unwrap());
-    let deadline = Instant::now() + ANSWERED_WITHIN;
+    let limit = Limit::of(ANSWERED_WITHIN);
     while !began.exists() {
         assert!(!building.is_finished(), "the server's turn ended, and no build waited for this step");
-        assert!(Instant::now() < deadline, "the server began no build");
+        assert!(!limit.is_over(), "the server began no build");
         tokio::time::sleep(Duration::from_millis(2)).await;
     }
     building

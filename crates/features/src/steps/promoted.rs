@@ -2,7 +2,7 @@
 //! real servers (`pool.rs`), one labelled for production and one for previews, with requests arriving throughout.
 
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use cucumber::{given, then, when};
 use weft_domain::{EnvTarget, RevisionId, RevisionStatus, TeamId};
@@ -12,6 +12,7 @@ use super::moves::ANSWER;
 use super::pool::{WITHIN, pool, server};
 use super::projects::weft;
 use super::spreads_roll::asked;
+use super::time_that_ran::Limit;
 use super::traffic::answers_go_on;
 use crate::world::{TOKEN, Weft};
 
@@ -22,7 +23,7 @@ async fn a_preview_runs_on(world: &mut Weft, branch: String, id: String) {
     assert_eq!(outcome.code, 0, "{outcome:?}");
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     let project = state.projects().get(&TeamId::first(), "shop").await.unwrap().id;
-    let deadline = Instant::now() + WITHIN;
+    let limit = Limit::of(WITHIN);
     loop {
         let listed = state.deployments().list(&project).await.unwrap();
         let preview =
@@ -30,7 +31,7 @@ async fn a_preview_runs_on(world: &mut Weft, branch: String, id: String) {
         if preview.status == RevisionStatus::Ready {
             break;
         }
-        assert!(Instant::now() < deadline, "the preview of {branch} is {:?}", preview.status);
+        assert!(!limit.is_over(), "the preview of {branch} is {:?}", preview.status);
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     let placed = state.servers.placements().await.unwrap();
@@ -105,13 +106,13 @@ async fn goes_on_serving(world: &mut Weft, id: String, n: usize) {
 
 #[then(regex = r"^(srv_\d+) (?:answers|comes to answer) shop's visitors with status (\d+)$")]
 async fn answers_with_status(world: &mut Weft, id: String, status: u16) {
-    let deadline = Instant::now() + WITHIN;
+    let limit = Limit::of(WITHIN);
     loop {
         let answer = asked(world, &id).await;
         if answer.0 == status {
             return;
         }
-        assert!(Instant::now() < deadline, "{id}'s router answered {answer:?}");
+        assert!(!limit.is_over(), "{id}'s router answered {answer:?}");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }

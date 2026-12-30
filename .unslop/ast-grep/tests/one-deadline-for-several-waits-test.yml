@@ -19,6 +19,17 @@ valid:
   # It fails for something else than the time.
   - 'fn f() { let deadline = Instant::now() + WITHIN; for app in apps { if Instant::now() < deadline { for one in app { if one.bad() { panic("{one}"); } } } } }'
   - 'fn f() { let deadline = Instant::now() + WITHIN; for app in apps { if app.bad() { let late = Instant::now() > deadline; panic!("{app}, late: {late}"); } } }'
+  # The same with a limit in time that ran.
+  - 'async fn f() { for id in SERVERS { let limit = Limit::of(WITHIN); loop { if there(id).await { break; } assert(!limit.is_over(), "{id}"); sleep(LOOK).await; } } }'
+  - 'async fn f() { for id in SERVERS { let limit = Limit::of(WITHIN); loop { let last = limit.is_over(); if there(id).await { break; } assert(!last, "{id}"); sleep(LOOK).await; } } }'
+  - 'async fn f() { let mut limit = Limit::of(WITHIN); for id in SERVERS { while !there(id).await { assert(!limit.is_over(), "{id}"); sleep(LOOK).await; } limit = Limit::of(WITHIN); } }'
+  - 'async fn f() { let mut limit = Limit::of(WITHIN); while came < enough { let over = limit.is_over(); if one_more() { came += 1; limit = Limit::of(WITHIN); } else { assert(!over); } sleep(LOOK).await; } }'
+  - 'async fn f() { for id in SERVERS { let (data, limit) = (data_of(id), Limit::of(WITHIN)); loop { if there(&data).await { break; } assert(!limit.is_over(), "{id}"); sleep(LOOK).await; } } }'
+  - 'async fn f() { let limit = Limit::of(WITHIN); loop { if there().await { return; } assert(!limit.is_over(), "it never came"); sleep(LOOK).await; } }'
+  - 'fn f() { let limit = Limit::of(WITHIN); while !limit.is_over() { look(); } }'
+  - 'fn f() { let limit = Limit::of(WITHIN); for app in apps { if limit.is_over() { break; } ask(app); } }'
+  # `all_come`'s limit begins anew by itself, with each that comes.
+  - 'async fn f() { let mut each = EachComes::within(WITHIN); for round in ROUNDS { loop { let over = each.is_over(); each.sees(&still(round).await); assert(!over); } } }'
 invalid:
   # `pool.rs` as it was (#1998).
   - |
@@ -89,6 +100,39 @@ invalid:
             tokio::time::sleep(EVERY).await;
         }
     }
+  # The two written with a limit in time that ran.
+  - |
+    pub(crate) async fn everyone_calls_in(world: &Weft) {
+        let Some(pool) = &world.pool else { return };
+        let state = world.control_plane.as_ref().expect("the control plane is not running");
+        let now = state.clock.now();
+        let limit = Limit::of(WITHIN);
+        for server in pool.servers.iter().filter(|server| server.running.is_some()) {
+            loop {
+                state.changes.announce(None).await;
+                let records = state.servers.list(&TeamId::first()).await.unwrap();
+                if records.iter().any(|r| r.id.as_str() == server.id && r.last_seen >= now) {
+                    break;
+                }
+                assert(!limit.is_over(), "{} did not call in again", server.id);
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }
+    }
+  - |
+    async fn more_come(world: &Weft, more: usize) {
+        let came = &visitors(world).came;
+        let enough = came.load(Ordering::SeqCst) + more;
+        let limit = Limit::of(WITHIN);
+        while came.load(Ordering::SeqCst) < enough {
+            assert(!limit.is_over(), "visitors stopped coming");
+            tokio::time::sleep(EVERY).await;
+        }
+    }
+  - 'fn f() { let (data, limit) = (data_of(FIRST), Limit::of(WITHIN)); for id in SERVERS { loop { let last = limit.is_over(); if there(&data, id) { break; } assert(!last, "{id}"); sleep(LOOK); } } }'
+  - 'fn f() { let limit = super::time_that_ran::Limit::of(WITHIN); for id in SERVERS { while !there(id) { if limit.is_over() { panic("{id} never came"); } sleep(LOOK); } } }'
+  - 'fn f() { let limit = Limit::of(WITHIN); for id in SERVERS { wait(id); assert(!limit.is_over(), "{id}"); } }'
+  - 'fn f() { let limit = Limit::of(WITHIN); for id in SERVERS { wait(id); if limit.is_over() { panic!("{id} came late"); } } }'
   # Other spellings.
   - 'fn f() { let deadline = std::time::Instant::now() + WITHIN; for id in SERVERS { loop { if there(id) { break; } assert(std::time::Instant::now() < deadline, "{id}"); sleep(LOOK); } } }'
   - 'fn f() { let deadline = Instant::now() + WITHIN; for id in SERVERS { while !there(id) { if Instant::now() > deadline { panic("{id} never came"); } sleep(LOOK); } } }'

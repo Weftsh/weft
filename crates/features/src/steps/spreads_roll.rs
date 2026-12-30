@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use cucumber::{given, then, when};
 
@@ -17,6 +17,7 @@ use super::networks::revision;
 use super::pool::{WITHIN, server};
 use super::projects::weft;
 use super::spreads::route;
+use super::time_that_ran::Limit;
 use crate::world::{TOKEN, Weft};
 
 /// The revisions of `project` whose processes `id` runs, by the record its process runtime keeps of each one while it
@@ -56,7 +57,7 @@ fn can_fetch_again(world: &mut Weft, id: String) {
 
 #[then(regex = r#"^(srv_\d+) answers shop's visitors "([^"]+)" from shop's new revision$"#)]
 async fn answers_from_the_new_revision(world: &mut Weft, id: String, text: String) {
-    let deadline = Instant::now() + WITHIN;
+    let limit = Limit::of(WITHIN);
     loop {
         let (project, live) = revision(world, "shop", "production").await;
         let answer = asked(world, &id).await;
@@ -67,7 +68,7 @@ async fn answers_from_the_new_revision(world: &mut Weft, id: String, text: Strin
         let why = format!(
             "{id}'s router answered {answer:?}; it runs {runs:?} of shop's, whose production is {live}"
         );
-        assert!(Instant::now() < deadline, "{why}");
+        assert!(!limit.is_over(), "{why}");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
@@ -76,7 +77,7 @@ async fn answers_from_the_new_revision(world: &mut Weft, id: String, text: Strin
     regex = r#"^(srv_\d+)'s router answers shop's visitors "([^"]+)", sent on while it runs none of shop's new revision$"#
 )]
 async fn sends_the_new_revision_on(world: &mut Weft, id: String, text: String) {
-    let deadline = Instant::now() + WITHIN;
+    let limit = Limit::of(WITHIN);
     loop {
         let (project, live) = revision(world, "shop", "production").await;
         let answer = asked(world, &id).await;
@@ -88,34 +89,34 @@ async fn sends_the_new_revision_on(world: &mut Weft, id: String, text: String) {
         let why = format!(
             "{id}'s router answered {answer:?}; it runs {runs:?} of shop's, whose production is {live}"
         );
-        assert!(Instant::now() < deadline, "{why}");
+        assert!(!limit.is_over(), "{why}");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
 
 #[then(regex = r"^the revision before stops on (srv_\d+)$")]
 async fn the_revision_before_stops(world: &mut Weft, id: String) {
-    let deadline = Instant::now() + WITHIN;
+    let limit = Limit::of(WITHIN);
     loop {
         let (project, live) = revision(world, "shop", "production").await;
         let runs = revisions_running(world, &id, project.as_str());
         if runs == BTreeSet::from([live.clone()]) {
             return;
         }
-        assert!(Instant::now() < deadline, "{id} runs {runs:?} of shop's, whose production is {live}");
+        assert!(!limit.is_over(), "{id} runs {runs:?} of shop's, whose production is {live}");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
 
 #[then(regex = r"^(srv_\d+)'s routing table says it is shop's production's home$")]
 async fn table_says_home(world: &mut Weft, id: String) {
-    let deadline = Instant::now() + WITHIN;
+    let limit = Limit::of(WITHIN);
     loop {
         let found = route(world, &id).await;
         if found.as_ref().is_some_and(|r| r.spread_from.is_none()) {
             return;
         }
-        assert!(Instant::now() < deadline, "{id}'s table never named it shop's home: {found:?}");
+        assert!(!limit.is_over(), "{id}'s table never named it shop's home: {found:?}");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
@@ -123,13 +124,13 @@ async fn table_says_home(world: &mut Weft, id: String) {
 /// What a deployment says of its servers follows what each last said it runs, a call or two behind.
 #[then(regex = r#"^`weft deployments list shop` comes to say "([^"]+)"$"#)]
 async fn the_list_comes_to_say(world: &mut Weft, text: String) {
-    let deadline = Instant::now() + WITHIN;
+    let limit = Limit::of(WITHIN);
     loop {
         let outcome = weft(world, "weft deployments list shop", TOKEN).await;
         if outcome.stdout.contains(&text) {
             return;
         }
-        assert!(Instant::now() < deadline, "never said {text:?}:\n{}", outcome.stdout);
+        assert!(!limit.is_over(), "never said {text:?}:\n{}", outcome.stdout);
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }

@@ -1,7 +1,7 @@
 //! `moves.feature`: production and the preview it was promoted from, one revision, moving one after the other
 //! (`specs/tla/SharedMoves.tla`).
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use cucumber::{given, then, when};
 use weft_domain::{
@@ -11,6 +11,7 @@ use weft_ports::{Clock, MoveStore, ServerStore};
 
 use super::pool::{WITHIN, runs_a_process_of, server};
 use super::projects::weft;
+use super::time_that_ran::Limit;
 use crate::world::{TOKEN, Weft};
 
 async fn shop(world: &Weft) -> ProjectId {
@@ -20,14 +21,14 @@ async fn shop(world: &Weft) -> ProjectId {
 
 /// Runs `weft <command>` until `done` finds in its answer what it waits for.
 async fn eventually(world: &mut Weft, command: &str, done: impl Fn(&serde_json::Value) -> bool) {
-    let deadline = Instant::now() + WITHIN;
+    let limit = Limit::of(WITHIN);
     loop {
         let outcome = weft(world, command, TOKEN).await;
         let answer = serde_json::from_str(&outcome.stdout).unwrap_or_default();
         if done(&answer) {
             return;
         }
-        assert!(Instant::now() < deadline, "{command}: {outcome:?}");
+        assert!(!limit.is_over(), "{command}: {outcome:?}");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
@@ -86,7 +87,7 @@ pub(super) async fn book(world: &Weft, environment: EnvTarget, from: &str, to: &
 #[then(regex = r"^shop's previews run on (srv_\d+)$")]
 async fn previews_run_on(world: &mut Weft, id: String) {
     let project = shop(world).await;
-    let deadline = Instant::now() + WITHIN;
+    let limit = Limit::of(WITHIN);
     loop {
         let state = world.control_plane.as_ref().expect("the control plane is not running");
         let moves = state.servers.moving().await.unwrap();
@@ -94,7 +95,7 @@ async fn previews_run_on(world: &mut Weft, id: String) {
         if previews.is_some_and(|m| m.to.as_str() == id && m.phase == MovePhase::Started) {
             return;
         }
-        assert!(Instant::now() < deadline, "shop's previews are not on {id}: {moves:?}");
+        assert!(!limit.is_over(), "shop's previews are not on {id}: {moves:?}");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }

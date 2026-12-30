@@ -6,7 +6,7 @@
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use cucumber::{given, then, when};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -26,6 +26,7 @@ use super::networks::{call_from, revision};
 use super::places::channel_at;
 use super::pool::{WITHIN, join_at, server};
 use super::projects::weft;
+use super::time_that_ran::Limit;
 use crate::world::{TOKEN, Weft};
 
 const FIRST: &str = "srv_1";
@@ -83,14 +84,14 @@ async fn api_runs_on_the_second(world: &mut Weft) {
         moving.relieve(&from, &to, &api, EnvTarget::Production, &builds, "it is busy").await.unwrap();
     assert!(booked.is_some(), "the move of api's production to {SECOND} was not booked");
     state.changes.announce(Some(&team)).await;
-    let deadline = Instant::now() + WITHIN;
+    let limit = Limit::of(WITHIN);
     loop {
         let moving = state.servers.moving().await.unwrap();
         let moved = moving.iter().find(|m| m.project == api).map(|m| m.phase);
         if matches!(moved, Some(weft_domain::MovePhase::Started | weft_domain::MovePhase::Done)) {
             break;
         }
-        if Instant::now() > deadline || moved == Some(weft_domain::MovePhase::Cancelled) {
+        if limit.is_over() || moved == Some(weft_domain::MovePhase::Cancelled) {
             let activity = weft(world, "weft activity", TOKEN).await.stdout;
             panic!("api's move to {SECOND} is at {moved:?}; the activity log says:\n{activity}");
         }
@@ -152,13 +153,13 @@ async fn web_spreads_to_a_third(world: &mut Weft) {
     let state = world.control_plane.clone().expect("the control plane is not running");
     let (web, third) = web_on_the_third(world).await;
     super::spreads::spread(world, web.clone(), third).await;
-    let deadline = Instant::now() + WITHIN;
+    let limit = Limit::of(WITHIN);
     loop {
         let spreads = state.servers.spreads_of(std::slice::from_ref(&web)).await.unwrap();
         if spreads.iter().any(|spread| spread.phase == SpreadPhase::Serving) {
             break;
         }
-        assert!(Instant::now() < deadline, "web never served from {THIRD}: {spreads:?}");
+        assert!(!limit.is_over(), "web never served from {THIRD}: {spreads:?}");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
@@ -166,13 +167,13 @@ async fn web_spreads_to_a_third(world: &mut Weft) {
 /// Asked again until the second server, which takes its own turns, has read of the spread.
 #[then(regex = r#"^web's production on the third server gets "([^"]+)" from "http://([^/"]+)(/[^"]*)"$"#)]
 async fn gets_on_the_third(world: &mut Weft, text: String, host: String, path: String) {
-    let (data, deadline) = (data_of(world, THIRD), Instant::now() + WITHIN);
+    let (data, limit) = (data_of(world, THIRD), Limit::of(WITHIN));
     loop {
         let answer = call_from(world, data, ("web", "production"), &host, &path).await;
         if answer == (200, text.clone()) {
             break;
         }
-        assert!(Instant::now() < deadline, "it was answered {answer:?}");
+        assert!(!limit.is_over(), "it was answered {answer:?}");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
@@ -199,13 +200,13 @@ async fn takes_no_more_calls_from_the_third(world: &mut Weft) {
     let port = world.https.expect("the first server serves no HTTPS").port();
     let channel = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 2)), port);
     let key = RouterKey::kept_at(&data_of(world, THIRD).join(ROUTER_KEY_FILE)).unwrap();
-    let deadline = Instant::now() + WITHIN;
+    let limit = Limit::of(WITHIN);
     loop {
         let answer = through_the_channel(channel, Some(key.certificate(HOP_NAME).unwrap()), &web).await;
         if answer.starts_with("refused") {
             break;
         }
-        assert!(Instant::now() < deadline, "it was answered: {answer}");
+        assert!(!limit.is_over(), "it was answered: {answer}");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
@@ -276,7 +277,7 @@ async fn through_the_channel(
         return format!("refused as it wrote: {error}");
     }
     let mut answer = Vec::new();
-    match tokio::time::timeout(ANSWERED_WITHIN, tls.read_to_end(&mut answer)).await {
+    match Limit::of(ANSWERED_WITHIN).wait_for(tls.read_to_end(&mut answer)).await {
         Ok(Ok(_)) => {
             String::from_utf8_lossy(&answer).lines().next().unwrap_or("closed with no answer").to_owned()
         }
