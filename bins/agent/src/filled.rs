@@ -67,7 +67,9 @@ impl Apps {
                     sizes.push(bytes);
                 }
             } else if *status == ProcessStatus::Running {
-                tracing::warn!(process = id, "cannot tell what the output of an app takes of the disk");
+                if self.is_to_say(&["output not sized", id]) {
+                    tracing::warn!(process = id, "cannot tell what the output of an app takes of the disk");
+                }
                 *of_app = None;
             }
         }

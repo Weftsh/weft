@@ -215,13 +215,17 @@ impl Agent {
                     error = %refusal,
                     "stopped an app, which was writing files or output"
                 ),
-                Err(reason) => tracing::error!(
-                    project,
-                    revision,
-                    error = %refusal,
-                    %reason,
-                    "could not stop an app, which was writing files or output"
-                ),
+                Err(reason) => {
+                    if self.apps.is_to_say(&["app not stopped", app, refusal, &reason]) {
+                        tracing::error!(
+                            project,
+                            revision,
+                            error = %refusal,
+                            %reason,
+                            "could not stop an app, which was writing files or output"
+                        );
+                    }
+                }
             }
         } else if let Some(service) = grew_most(&before.services, &now.services, what) {
             let_go();
@@ -242,7 +246,9 @@ impl Agent {
             .filter_map(|(key, outputs)| {
                 let (project, revision) = key.split_once('/')?;
                 let folder = written(&builds.join(project), revision).inspect_err(|error| {
-                    tracing::warn!(project, revision, %error, "cannot tell what an app wrote in its folder");
+                    if self.apps.is_to_say(&["app not measured", &key, &error.to_string()]) {
+                        tracing::warn!(project, revision, %error, "cannot tell what an app wrote in its folder");
+                    }
                 });
                 let written = match (folder, outputs) {
                     (Ok(folder), Some(outputs)) => {
@@ -280,21 +286,27 @@ impl Agent {
             if self.apps.builds(&key) || self.apps.build_logs.printing(project, revision) {
                 continue;
             }
-            match remove_build(data, project, revision) {
-                Ok(()) => {
-                    removed = true;
-                    tracing::info!(
-                        project,
-                        revision,
-                        "the disk is nearly full: removed a build, which nothing here runs"
-                    );
-                }
-                Err(error) => {
+            removed |= self.removed_to_free(&key, project, revision);
+        }
+        removed
+    }
+
+    /// Removes the build `key`, of `project`'s `revision`. Whether it is gone; one that is not is tried again each look.
+    fn removed_to_free(&self, key: &str, project: &str, revision: &str) -> bool {
+        let gone = remove_build(&self.config.data_dir, project, revision);
+        match &gone {
+            Ok(()) => tracing::info!(
+                project,
+                revision,
+                "the disk is nearly full: removed a build, which nothing here runs"
+            ),
+            Err(error) => {
+                if self.apps.is_to_say(&["build not removed", key, &error.to_string()]) {
                     tracing::error!(project, revision, %error, "could not remove a build to free the disk");
                 }
             }
         }
-        removed
+        gone.is_ok()
     }
 }
 

@@ -1,6 +1,6 @@
 // What goes on on a server while it builds something that takes minutes, and what its agent waits for no longer than it
 // should: a repository that says nothing, a build it lacks, an app that prints, an agent that stops half way.
-// Covers: bins/agent/src/{building,build_logs,missing,minutes,last_words,restarts,crons,app_states,lines,sealed,sending}
+// Covers: bins/agent/src/{building,build_logs,missing,minutes,last_words,restarts,crons,app_states,lines,sealed,sending,said}
 // Covers: bins/agent/src/{gone_builds,builds_here,shipping}
 // Covers: crates/domain/src/{log_line,app_states} crates/contracts/src/app_states crates/ports/src/app_states
 // Covers: crates/application/src/{rebuilds,builds} bins/control-plane/src/http/app_states
@@ -165,6 +165,31 @@ await step("a minute of who came to an app that its server cannot read at first 
   fs.renameSync(whole, minute);
   await until("the app's log to have it", async () => (await logs("mw-gate")).includes(text), { timeout: 60_000 });
   await until("the server to let go of it", () => !fs.existsSync(minute), { timeout: 60_000 });
+}, { guarded: true });
+
+await step("what its server cannot do for as long as it is wrong is in the server's own log once, not at every look, and is still tried at each", async () => {
+  const project = (await quietly(() => bea.weft("--json projects get mw-gate", { code: 0 }))).json().id;
+  const [kept, message] = [`${box.data}/logs/${project}`, "a project's whole log on this server lacks lines"];
+  const times = () => box.said().split("\n").filter((l) => l.includes(message)).length;
+  const before = times();
+  // A file where the folder of the project's whole log was: no line can be kept there.
+  fs.renameSync(kept, `${box.data}/whole.walk`);
+  fs.writeFileSync(kept, "no folder");
+  try {
+    // As the server's router leaves them: each is sent in a turn of its own, which cannot keep it.
+    for (let n = 1; n <= 5; n += 1) {
+      const at = Math.floor(Date.now() / 60_000) * 60_000 - (n + 2) * 60_000;
+      const minute = `${box.data}/access/${at}.json`;
+      fs.writeFileSync(`${box.data}/access/.${at}.walk`, JSON.stringify([{ project, revision: gate.one.id, process: "access", at, text: `mw-lasting ${n}` }]));
+      fs.renameSync(`${box.data}/access/.${at}.walk`, minute);
+      await until("the server to have sent it", () => !fs.existsSync(minute), { timeout: 60_000 });
+    }
+  } finally {
+    fs.rmSync(kept);
+    fs.renameSync(`${box.data}/whole.walk`, kept);
+  }
+  equal(times() - before, 1, "times the server said that it cannot keep them");
+  await until("the app's log to have all five", async () => { const all = await logs("mw-gate"); return [1, 2, 3, 4, 5].every((n) => all.includes(`mw-lasting ${n}`)); }, { timeout: 60_000 });
 }, { guarded: true });
 
 await step("weft run on an app whose settings its server cannot read runs nothing and says which file, and runs once it can be read", async () => {

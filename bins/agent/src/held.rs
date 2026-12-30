@@ -188,7 +188,7 @@ impl Agent {
     pub(crate) fn keep_house(&self) {
         self.ship_logs();
         self.table_for_the_house();
-        for problem in self.apps.keep_routed_unless_busy() {
+        for problem in self.apps.not_said_lately(self.apps.keep_routed_unless_busy()) {
             tracing::error!(reason = %problem, "an app here is not run as its route says");
         }
         // Server Hygiene & Patch Status goes off the path of a deploy going live, never from sync (decision 0212); and

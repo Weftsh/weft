@@ -94,6 +94,7 @@ use left::Left;
 use limits::Held;
 use snapshots::Snapshots;
 
+use crate::said::Said;
 use crate::services::ports::Ports;
 
 pub(crate) struct Apps {
@@ -110,6 +111,8 @@ pub(crate) struct Apps {
     outputs: last_words::Outputs,
     /// When it was last said that a minute of the access log cannot be read, in milliseconds (`shipping`).
     said_unread: Mutex<Option<u64>>,
+    /// What was said lately of failures that last (`said`).
+    pub(crate) said: Said,
     clock: Box<dyn Clock + Send + Sync>,
     /// Processes that crashed lately: when each last started, how many crashes in a row, and when it may
     /// start again.
@@ -209,6 +212,7 @@ impl Apps {
             down: Mutex::default(),
             sent: Mutex::new(remembered.sent),
             said_unread: Mutex::default(),
+            said: Said::default(),
             outputs: last_words::Outputs::default(),
             replicas: Mutex::new(remembered.replicas),
             retiring: Mutex::default(),

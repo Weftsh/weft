@@ -117,7 +117,9 @@ impl Agent {
                     found.insert(id, written);
                 }
                 Err(error) => {
-                    tracing::warn!(service = id, %error, "cannot tell what a service takes of the disk");
+                    if self.apps.is_to_say(&["service not measured", &id, &error.to_string()]) {
+                        tracing::warn!(service = id, %error, "cannot tell what a service takes of the disk");
+                    }
                     if let Some(was) = before.get(&id) {
                         found.insert(id, *was);
                     }
@@ -141,7 +143,9 @@ impl Agent {
                 self.stop_filled(id);
             }
             Err(reason) => {
-                tracing::error!(service = id, error = %refusal, %reason, "could not stop a service, which was writing");
+                if self.apps.is_to_say(&["service not stopped", id, refusal, &reason]) {
+                    tracing::error!(service = id, error = %refusal, %reason, "could not stop a service, which was writing");
+                }
             }
         }
     }
