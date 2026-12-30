@@ -40,6 +40,23 @@ fn a_read_answered_says_nothing_of_writes() {
     assert!(watch.away().is_some(), "writes are still refused");
 }
 
+/// Whoever may write to the bucket may put something larger there: that says nothing of whether it can be read.
+#[test]
+fn an_object_larger_than_was_asked_for_is_an_answer_and_ends_a_refusal() {
+    let (store, watch, bucket) = watched();
+    let dir = weft_testkit::TempDir::new("bucket-watch-larger");
+    let to = dir.path().join("fetched");
+    bucket.put(&a_key(), b"built".to_vec()).unwrap();
+    store.deny(StoreOperation::Get);
+    assert!(bucket.get_file(&a_key(), &to, 4).is_err());
+    assert!(watch.away().is_some());
+    store.allow(StoreOperation::Get);
+    assert_eq!(bucket.get_file(&a_key(), &to, 4).unwrap(), Held::Larger);
+    assert_eq!(watch.away(), None, "the read was answered");
+    assert_eq!(bucket.get(&a_key(), 4).unwrap(), Held::Larger);
+    assert_eq!(watch.away(), None);
+}
+
 #[test]
 fn says_each_reason_once_and_every_kind_refused() {
     let watch = BucketWatch::default();

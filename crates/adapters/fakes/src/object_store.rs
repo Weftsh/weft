@@ -133,10 +133,7 @@ impl ObjectStore for MemoryStore {
         }
         let found = lock(&self.objects).get(key).cloned();
         match found {
-            Some(bytes) if bytes.len() as u64 > most => Err(StoreError::Unavailable {
-                operation: StoreOperation::Get,
-                detail: weft_ports::Unread::TooLong(most).to_string(),
-            }),
+            Some(bytes) if bytes.len() as u64 > most => Err(too_long(most)),
             found => Ok(found),
         }
     }
@@ -167,11 +164,14 @@ impl ObjectStore for MemoryStore {
         Ok(())
     }
 
-    async fn get_file(&self, key: &ObjectKey, to: &Path) -> Result<bool, StoreError> {
+    async fn get_file_at_most(&self, key: &ObjectKey, to: &Path, most: u64) -> Result<bool, StoreError> {
         self.check(StoreOperation::Get)?;
         let Some(bytes) = lock(&self.objects).get(key).cloned() else {
             return Ok(false);
         };
+        if bytes.len() as u64 > most {
+            return Err(too_long(most));
+        }
         let part = to.with_file_name(format!(
             ".{}.part",
             to.file_name().map(|name| name.to_string_lossy()).unwrap_or_default()
@@ -179,6 +179,13 @@ impl ObjectStore for MemoryStore {
         let written = std::fs::write(&part, bytes).and_then(|()| std::fs::rename(&part, to));
         written.map_err(|e| unavailable(StoreOperation::Get, &e))?;
         Ok(true)
+    }
+}
+
+fn too_long(most: u64) -> StoreError {
+    StoreError::Unavailable {
+        operation: StoreOperation::Get,
+        detail: weft_ports::Unread::TooLong(most).to_string(),
     }
 }
 

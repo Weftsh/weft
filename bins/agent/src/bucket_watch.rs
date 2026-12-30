@@ -140,8 +140,8 @@ impl Shelf for Watched {
         self.watch.saw(Kind::Write, self.shelf.put_file(key, from))
     }
 
-    fn get_file(&self, key: &ObjectKey, to: &Path) -> Result<bool, String> {
-        self.watch.saw(Kind::Read, self.shelf.get_file(key, to))
+    fn get_file(&self, key: &ObjectKey, to: &Path, most: u64) -> Result<Held<()>, String> {
+        self.watch.saw(Kind::Read, self.shelf.get_file(key, to, most))
     }
 
     fn put(&self, key: &ObjectKey, bytes: Vec<u8>) -> Result<(), String> {
