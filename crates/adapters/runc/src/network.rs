@@ -15,16 +15,13 @@ use weft_os::{PrivateDir, made_by_pasta, output_within};
 
 use crate::cli::QUICK;
 use crate::isolation::Forwards;
-use crate::procs::{Proc, child_named, group_ended};
+use crate::procs::{Proc, child_named};
 
 /// What pasta is given of an environment: where programs are, and none of the agent's settings.
 pub(crate) const PATH: &str = "/usr/sbin:/usr/bin:/sbin:/bin";
 
 /// How long pasta may take to make a network.
 const MADE_WITHIN: Duration = Duration::from_secs(5);
-
-/// How long the kernel may take to end what a pasta that ended had started: far less, but on a busy server.
-const QUICKLY: Duration = Duration::from_secs(1);
 
 /// There where the kernel has IPv6.
 const IPV6: &str = "/proc/net/if_inet6";
@@ -147,7 +144,7 @@ pub(crate) fn connect(
 }
 
 /// Starts pasta for `connect` and waits until it has made the network: pasta, as it is waited for and as it is kept, and
-/// the holder. Of a pasta that did not make one, nothing is left.
+/// the holder. A pasta that did not make one has ended, and was waited for.
 fn started(user: (u32, u32), root: bool, forwards: &Forwards) -> Result<(Child, Proc, Proc), String> {
     let errors = Errors::make().map_err(|e| format!("cannot make a file for pasta's errors: {e}"))?;
     let mut pasta = if root {
@@ -185,10 +182,9 @@ fn started(user: (u32, u32), root: bool, forwards: &Forwards) -> Result<(Child, 
     match made {
         Ok((kept, holder)) => Ok((pasta, kept, holder)),
         Err(error) => {
-            // Nothing is left to wait for, and it is reaped here. The kernel ends the child it started a moment later,
-            // which has the app's port on the server until then.
+            // Nothing is left to wait for, and it is reaped here: the app's port on the server is free by then, since the
+            // child it started, which the kernel ends a moment later, never has it (`PastaTries.md`).
             drop(weft_os::wait_within(&mut pasta, Duration::ZERO));
-            group_ended(pasta.id(), QUICKLY);
             Err(error)
         }
     }

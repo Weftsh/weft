@@ -50,8 +50,8 @@ pub(crate) fn named(log: &Path, label: &str) -> std::io::Result<()> {
     log.write_all(format!("$ {label}\n").as_bytes())
 }
 
-/// Runs `command`, whose program adds to the log. At its `limit` it is stopped, with everything it started: its process group, and what `stop` stops, which is where something that left that group is
-/// found.
+/// Runs `command`, whose program adds to the log. At its `limit` it is stopped, with everything it started: its process
+/// group, and what `stop` stops, which is where something that left that group is found.
 pub(crate) fn run(
     mut command: Command,
     limit: &Limit,

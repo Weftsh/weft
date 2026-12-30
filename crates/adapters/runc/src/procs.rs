@@ -2,8 +2,6 @@
 //! and when it started: what is ended is the process that was started, never one the system has since given its pid,
 //! however long ago (an agent that stopped mid-build, a server's apps taken over by the next agent).
 
-use std::time::{Duration, Instant};
-
 use rustix::process::{Pid, Signal, kill_process};
 
 /// A process as the system knows it: its pid, and when it started (clock ticks after boot, the 22nd field of
@@ -76,29 +74,6 @@ pub(crate) fn child_named(parent: u32, name: &str) -> Option<u32> {
     })
 }
 
-/// Waits until no process of the process group `group` runs, for no longer than `limit`.
-pub(crate) fn group_ended(group: u32, limit: Duration) {
-    let deadline = Instant::now() + limit;
-    while group_runs(group) && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(1));
-    }
-}
-
-/// Whether a process of the process group `group` runs: one that ended has let go of its files, reaped or not.
-fn group_runs(group: u32) -> bool {
-    std::fs::read_dir("/proc").into_iter().flatten().flatten().any(|entry| {
-        std::fs::read_to_string(entry.path().join("stat")).is_ok_and(|stat| runs_in(&stat, group))
-    })
-}
-
-/// Whether a `/proc/<pid>/stat` line is of a process that has not ended, in the process group `group`: the 5th field,
-/// the 3rd after its name.
-fn runs_in(stat: &str, group: u32) -> bool {
-    let in_group = |rest: &str| rest.split_whitespace().nth(2)?.parse().ok().map(|its: u32| its == group);
-    stat.rsplit_once(')').and_then(|(_, rest)| in_group(rest)) == Some(true)
-        && parsed(stat).is_some_and(|(_, state, _)| !matches!(state, 'Z' | 'X'))
-}
-
 /// A `/proc/<pid>/stat` line (`<pid> (<name>) <state> <ppid> ...`) as its name, state and parent.
 pub(crate) fn parsed(stat: &str) -> Option<(&str, char, u32)> {
     let (head, rest) = stat.rsplit_once(')')?;
@@ -169,35 +144,6 @@ mod tests {
         kept.kill_as(&["sleep"]);
         assert_eq!(child.wait().unwrap().signal(), Some(9));
         assert!(!kept.runs_as(&["sleep"]) && !kept.runs(), "gone");
-    }
-
-    /// What pasta started still has the app's port once pasta itself was reaped, until it ends too (`PastaTries.tla`).
-    #[test]
-    fn waits_for_all_that_a_process_that_ended_had_started() {
-        let started = |seconds: &str| {
-            let mut leader = Command::new("sh");
-            leader.args(["-c", &format!("sleep {seconds} & exit 1")]);
-            let mut leader =
-                std::os::unix::process::CommandExt::process_group(&mut leader, 0).spawn().unwrap();
-            leader.wait().unwrap();
-            leader.id()
-        };
-        let group = started("0.3");
-        assert!(group_runs(group), "its child does, though it was reaped");
-        group_ended(group, Duration::from_secs(600));
-        assert!(!group_runs(group));
-        let group = started("60");
-        group_ended(group, Duration::from_millis(20));
-        assert!(group_runs(group), "waited for no longer than it is told");
-        weft_os::signal_group(group, weft_os::Signal::KILL);
-    }
-
-    #[test]
-    fn reads_whether_a_process_of_a_group_runs_from_its_stat_line() {
-        assert!(runs_in(&stat("a (b) c", 'S', 1), 2854));
-        assert!(!runs_in(&stat("pasta", 'S', 1), 2855), "its pid, not its group");
-        assert!(!runs_in(&stat("pasta", 'Z', 1), 2854), "ended: its files are closed");
-        assert!(!runs_in("7 (pasta) S 1", 7) && !runs_in("", 0));
     }
 
     /// The holder is found as pasta's own child by name, never another program's.

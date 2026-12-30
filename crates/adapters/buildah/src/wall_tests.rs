@@ -162,7 +162,9 @@ fn a_build_has_its_network_though_the_servers_neighbours_change_as_it_is_made() 
     assert!(built.config.is_ok(), "{built:?}");
     assert_eq!(built.file("who"), "shop");
     assert_eq!(built.log.matches("$ buildah build").count(), 1, "{}", built.log);
-    assert_eq!(std::fs::read_to_string(&tries).unwrap().lines().count(), 3);
+    // More where the neighbours of the machine this runs on changed too, as the third, a real pasta, read them.
+    let tries = std::fs::read_to_string(&tries).unwrap().lines().count();
+    assert!(tries >= 3, "{tries}");
 }
 
 /// Puts itself in the cgroup `$2`, with the server's cgroups the ones at `$1`, and becomes the rest.
