@@ -233,10 +233,12 @@ fn what_a_server_is_to_run_has_another_text_whenever_that_changes() {
     begins(&mut read.services.services[0]);
     is_new(&read, NOW, "a restore begins");
     let of = read.services.services[0].id.clone();
-    read.services.buckets = vec![(of.clone(), NOW)];
+    read.services.buckets = vec![(of.clone(), NOW, None)];
     is_new(&read, NOW, "with a bucket");
-    read.services.buckets = vec![(of, NOW.plus(WORK_LASTS))];
+    read.services.buckets = vec![(of.clone(), NOW.plus(WORK_LASTS), None)];
     is_new(&read, NOW, "with another key for it");
+    read.services.buckets = vec![(of, NOW.plus(WORK_LASTS), Some(NOW))];
+    is_new(&read, NOW, "with the team's own bucket");
     is_new(&read, NOW.plus(WORK_LASTS), "past the end of the restore");
     read.services.services[0].image = Some("postgres:16@sha256:0f".to_owned());
     is_new(&read, NOW, "another image");

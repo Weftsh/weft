@@ -3,11 +3,11 @@
 
 use std::future::Future;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use weft_domain::marketplace::{
-    BackupRecord, Deletion, MarketplaceBackupConfig, MarketplaceLink, MarketplaceName, MarketplaceService,
-    NewWork, ServiceChange, ServiceStatus, TemplateId, WorkEnd,
+    BackupRecord, BackupsTo, Deletion, MarketplaceBackupConfig, MarketplaceLink, MarketplaceName,
+    MarketplaceService, NewWork, ServiceChange, ServiceStatus, TemplateId, WorkEnd,
 };
 use weft_domain::{
     BackupId, EnvName, EnvTarget, ProjectId, ServerId, ServiceId, ServiceWorkId, Standing, TeamId, Timestamp,
@@ -176,11 +176,11 @@ pub trait MarketplaceStore: Send + Sync {
         service: &ServiceId,
     ) -> impl Future<Output = Result<Option<MarketplaceBackupConfig>, MarketplaceStoreError>> + Send;
 
-    /// Service ids on `team` that have BYO-S3 backup credentials configured (for list without N+1).
-    fn backup_configured_ids(
+    /// Where the backups go of each of `team`'s services that has a bucket for them (for list without N+1).
+    fn backups_to(
         &self,
         team: &TeamId,
-    ) -> impl Future<Output = Result<BTreeSet<ServiceId>, MarketplaceStoreError>> + Send;
+    ) -> impl Future<Output = Result<BTreeMap<ServiceId, BackupsTo>, MarketplaceStoreError>> + Send;
 
     fn clear_backup_config(
         &self,

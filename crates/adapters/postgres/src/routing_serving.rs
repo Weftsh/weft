@@ -32,8 +32,9 @@ pub struct RoutingServices {
     pub services: Vec<MarketplaceService>,
     /// The deleted services that a server has yet to remove (`GoneServices::to_remove`), by id.
     pub gone: Vec<(ServiceId, ServerId)>,
-    /// When the bucket was last configured of each service with a backup or a restore in hand, by id.
-    pub buckets: Vec<(ServiceId, Timestamp)>,
+    /// When the bucket was last configured of each service with a backup or a restore in hand, by id; and, for one that goes
+    /// to the team's own, when the team connected that, `None` where it has none.
+    pub buckets: Vec<(ServiceId, Timestamp, Option<Timestamp>)>,
 }
 
 /// One text a table, in the order `serving!` selects them (`routing_look.rs`).
@@ -82,9 +83,11 @@ fn read_gone((service, server): (String, String)) -> Result<(ServiceId, ServerId
     Ok((ServiceId::parse(&service).map_err(unread)?, ServerId::parse(&server).map_err(unread)?))
 }
 
-fn read_bucket((service, at): (String, i64)) -> Result<(ServiceId, Timestamp), String> {
+fn read_bucket(
+    (service, at, teams): (String, i64, Option<i64>),
+) -> Result<(ServiceId, Timestamp, Option<Timestamp>), String> {
     let service = ServiceId::parse(&service).map_err(|e| corrupt("marketplace_backup_config", e))?;
-    Ok((service, timestamp(at)))
+    Ok((service, timestamp(at), teams.map(timestamp)))
 }
 
 /// A table's rows, of its text.

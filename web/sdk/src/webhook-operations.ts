@@ -1,7 +1,7 @@
 // Generated from weft_contracts::OPERATIONS (webhooks.*): do not edit. After changing an operation, run
 // `WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript` (a test fails until you do).
 
-import type { Method, OperationSpec } from "./operations.ts";
+import type { OperationSpec, Route } from "./operations.ts";
 
 /** What each webhook operation takes. */
 export interface WebhookInputs {
@@ -16,16 +16,16 @@ export interface WebhookInputs {
 }
 
 export const WEBHOOK_ROUTES: {
-  readonly [Id in keyof WebhookInputs]: readonly [Method, string, ...string[]];
+  readonly [Id in keyof WebhookInputs]: Route;
 } = {
-  "webhooks.list": ["GET", "/v1/hooks"],
-  "webhooks.create": ["POST", "/v1/hooks", "url", "events"],
-  "webhooks.show": ["GET", "/v1/hooks/{id}"],
-  "webhooks.update": ["PUT", "/v1/hooks/{id}", "url?", "events?", "enabled?"],
-  "webhooks.delete": ["DELETE", "/v1/hooks/{id}"],
-  "webhooks.rotate": ["POST", "/v1/hooks/{id}/rotate"],
-  "webhooks.test": ["POST", "/v1/hooks/{id}/test", "event?"],
-  "webhooks.deliveries": ["GET", "/v1/hooks/{id}/deliveries"],
+  "webhooks.list": "GET /v1/hooks",
+  "webhooks.create": "POST /v1/hooks url events",
+  "webhooks.show": "GET /v1/hooks/{id}",
+  "webhooks.update": "PUT /v1/hooks/{id} url? events? enabled?",
+  "webhooks.delete": "DELETE /v1/hooks/{id}",
+  "webhooks.rotate": "POST /v1/hooks/{id}/rotate",
+  "webhooks.test": "POST /v1/hooks/{id}/test event?",
+  "webhooks.deliveries": "GET /v1/hooks/{id}/deliveries",
 };
 
 export const WEBHOOK_OPERATIONS: { readonly [Id in keyof WebhookInputs]: OperationSpec } = {

@@ -174,6 +174,9 @@ impl From<NetworksError> for Failure {
 impl From<MarketplaceError> for Failure {
     fn from(error: MarketplaceError) -> Self {
         let code = match &error {
+            MarketplaceError::TeamBucket(StorageError::Unavailable(_) | StorageError::Sealed) => {
+                ErrorCode::Unavailable
+            }
             MarketplaceError::BadName(_)
             | MarketplaceError::BadTemplate(_)
             | MarketplaceError::Bucket(_)
@@ -186,6 +189,7 @@ impl From<MarketplaceError> for Failure {
             | MarketplaceError::NoBackup(_)
             | MarketplaceError::BackupNotConfigured(_)
             | MarketplaceError::CannotRestore { .. }
+            | MarketplaceError::TeamBucket(_)
             | MarketplaceError::Env(_) => ErrorCode::InvalidInput,
             MarketplaceError::UnknownTemplate(_)
             | MarketplaceError::NoService(_)
@@ -194,6 +198,8 @@ impl From<MarketplaceError> for Failure {
             | MarketplaceError::NoBackupRecord(_) => ErrorCode::NotFound,
             MarketplaceError::NameTaken(_)
             | MarketplaceError::NoServerYet
+            | MarketplaceError::NoTeamBucket
+            | MarketplaceError::BucketChanged(_)
             | MarketplaceError::CannotRunOn { .. }
             | MarketplaceError::NoneCanRunIt(_)
             | MarketplaceError::VariableOfTheTeam { .. }

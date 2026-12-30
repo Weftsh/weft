@@ -10,7 +10,7 @@ use weft_domain::marketplace::{
 use weft_domain::{EnvTarget, Project, ProjectId, TeamId, Timestamp};
 use weft_ports::{
     Clock, Deletes, EnvStore, Ids, MarketplaceStore, MoveStore, ProjectStore, Sealer, ServerStore,
-    SpreadStore, Tokens,
+    SpreadStore, StorageStore, Tokens,
 };
 
 use super::marketplace_wiring::link_to;
@@ -51,12 +51,13 @@ pub(super) fn did_not_fail_to_start(service: &MarketplaceService) -> Result<(), 
     Ok(())
 }
 
-impl<M, P, E, S, X, C, I, T> Marketplace<'_, M, P, E, S, X, C, I, T>
+impl<M, P, E, S, B, X, C, I, T> Marketplace<'_, M, P, E, S, B, X, C, I, T>
 where
     M: MarketplaceStore,
     P: ProjectStore,
     E: EnvStore,
     S: ServerStore + MoveStore + SpreadStore,
+    B: StorageStore,
     X: Sealer + ?Sized,
     C: Clock + ?Sized,
     I: Ids + ?Sized,
@@ -132,9 +133,13 @@ where
         if !catalog_entry(&service.template).is_some_and(|template| template.backup.byo_s3) {
             return Ok(Some(NoLastBackup::NotOfItsApp));
         }
-        if self.services.backup_config(team, &service.id).await?.is_none() {
+        let Some(config) = self.services.backup_config(team, &service.id).await? else {
             return Ok(Some(NoLastBackup::NoBucket));
-        }
+        };
+        match self.bucket_of(config).await {
+            Err(MarketplaceError::BucketChanged(_)) => return Ok(Some(NoLastBackup::BucketChanged)),
+            bucket => bucket?,
+        };
         Ok(match service.status {
             ServiceStatus::Provisioning | ServiceStatus::Running => None,
             ServiceStatus::BackingUp => Some(NoLastBackup::BackingUp),

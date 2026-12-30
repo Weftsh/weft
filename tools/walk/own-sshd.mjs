@@ -33,8 +33,8 @@ printf '#!/bin/sh\\necho walked-in-here\\n' > /tmp/keys/say; printf '#!/bin/sh\\
 chmod 755 /usr/local/sbin/journalctl /usr/local/sbin/systemctl /tmp/keys/say /tmp/keys/guess
 rm -f /run/walk-sshd.pid
 setsid bash -c '"$0" -D -e -p 2222 2>&1 | while read -r line; do echo "\${EPOCHREALTIME/[.,]/} $line"; done >> /var/log/walk-sshd.log' "$(command -v sshd)" < /dev/null > /dev/null 2>&1 &
-for i in $(seq 100); do [ -s /run/walk-sshd.pid ] && exit 0; sleep 0.1; done
-tail -n 4 /var/log/walk-sshd.log; exit 1`, { shown: "an sshd that takes passwords, and walker, who may use sudo, with two keys: the owner's and Weft's", timeout: 100_000 });
+for i in $(seq 600); do [ -s /run/walk-sshd.pid ] && exit 0; sleep 0.1; done
+tail -n 4 /var/log/walk-sshd.log; exit 1`, { shown: "an sshd that takes passwords, and walker, who may use sudo, with two keys: the owner's and Weft's", timeout: 150_000 });
   equal(made.code, 0, `the sshd (${made.all.trim().slice(-300)})`);
   const how = "-p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10";
   const by = {

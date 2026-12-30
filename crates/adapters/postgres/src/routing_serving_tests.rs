@@ -1,9 +1,11 @@
 //! What a team's apps serve, read in one go, against each table read by itself, with rows beside the rest that this
 //! release cannot read.
 
-use weft_domain::{ProjectId, TeamId};
+use weft_domain::marketplace::BackupKey;
+use weft_domain::{ProjectId, TeamId, Timestamp};
 use weft_ports::{
     AppStateStore, DeploymentStore, GoneServices, MarketplaceStore, PublishedNameStore, ServerStore,
+    StorageStore,
 };
 use weft_testkit::traced_through;
 
@@ -17,10 +19,10 @@ use crate::{PgStores, RoutingRead};
 
 /// `a` has a branch built twice, one whose newest build was removed, one built and failed, and one with a build that does
 /// not read back; it serves a promoted preview. `b` serves a build whose row does not read back. `bad`, a project whose
-/// own row does not read back, has a build and serves it. Of its services `db` has a backup in hand, `cache` a bucket and
-/// nothing in hand, `bad` does not read back, and `srv_#a` has two deleted ones to remove, one of an id that is none. `#` is
+/// own row does not read back, has a build and serves it. Of its services `db` has a backup in hand, to the team's own bucket,
+/// `cache` a bucket and nothing in hand, `bad` does not read back, and `srv_#a` has two deleted ones to remove, one of an id that is none. `#` is
 /// the team's number.
-const ROWS: [&str; 7] = [
+const ROWS: [&str; 8] = [
     "INSERT INTO revisions (id, project, branch, status, created_at, environment, promoted_from, removed_at, removed_by) \
      VALUES ('rev_#old', 'prj_#a', 'fix', 'ready', 1, 'preview', NULL, NULL, NULL), \
      ('rev_#idea', 'prj_#a', 'idea', 'ready', 1, 'preview', NULL, NULL, NULL), \
@@ -47,8 +49,10 @@ const ROWS: [&str; 7] = [
     "INSERT INTO marketplace_gone (service, team, server) VALUES ('svc_#old', 'team_#', 'srv_#a'), \
      ('bad #', 'team_#', 'srv_#a')",
     "INSERT INTO marketplace_backup_config (service, team, endpoint, region, bucket, access_key, sealed_secret, \
-     connected_at) VALUES ('svc_#db', 'team_#', 'https://s3.example.com', 'auto', 'backups', 'AKIA', 'secret', 7), \
+     connected_at) VALUES ('svc_#db', 'team_#', 'https://s3.example.com', 'auto', 'backups', '', '', 7), \
      ('svc_#cache', 'team_#', 'https://s3.example.com', 'auto', 'backups', 'AKIA', 'secret', 8)",
+    "INSERT INTO storage_connections (team, endpoint, region, bucket, prefix, access_key, sealed_secret, connected_at) \
+     VALUES ('team_#', 'https://s3.example.com', 'auto', 'backups', '', 'AKIA', 'secret', 6)",
 ];
 
 async fn two_teams() -> (PgStores, TeamId) {
@@ -91,7 +95,9 @@ async fn services(stores: &PgStores, team: &TeamId) -> RoutingServices {
         service.sealed_password.clear();
         if service.work.is_some() {
             let config = stores.backup_config(team, &service.id).await.unwrap().unwrap();
-            said.buckets.push((service.id.clone(), config.connected_at));
+            assert!(matches!(config.key, BackupKey::Teams { .. }), "{:?}", config.key);
+            let teams = StorageStore::connection(stores, team).await.unwrap().map(|its| its.connected_at);
+            said.buckets.push((service.id.clone(), config.connected_at, teams));
         }
     }
     for server in ServerStore::list(stores, team).await.unwrap() {
@@ -134,7 +140,9 @@ fn reads_what_each_table_s_own_read_does_for_one_team_alone_and_says_the_rows_it
         let services: Vec<_> =
             serving.services.services.iter().map(|s| (s.id.as_str(), s.links.len())).collect();
         assert_eq!(services, [("svc_1cache", 0), ("svc_1db", 2)]);
-        assert_eq!((serving.services.gone.len(), serving.services.buckets.len()), (1, 1), "{serving:?}");
+        assert_eq!(serving.services.gone.len(), 1, "{serving:?}");
+        let [(_, configured, teams)] = serving.services.buckets[..] else { panic!("{serving:?}") };
+        assert_eq!((configured, teams), (Timestamp::from_millis(7), Some(Timestamp::from_millis(6))));
         let read = [
             "aliases",
             "app_state_words",
@@ -195,7 +203,7 @@ fn every_table_is_asked_for_the_team_s_rows_alone() {
         .replace(with_work, "")
         .replace(joined, "words WHERE team = $1");
     let tables: Vec<&str> = asked.split(" FROM ").skip(1).filter(|read| !read.starts_with('(')).collect();
-    assert_eq!(tables.len(), 9, "{tables:#?}");
+    assert_eq!(tables.len(), 10, "{tables:#?}");
     for table in tables {
         assert!(table.contains(" WHERE team = $1"), "{table}");
     }
@@ -224,6 +232,7 @@ fn every_table_is_read_by_an_index() {
             "marketplace_links_pkey",
             "marketplace_gone_by_server",
             "marketplace_backup_config_pkey",
+            "storage_connections_pkey",
         ];
         for index in read {
             assert!(plan.iter().any(|line| line.contains(index)), "{index}: {plan:#?}");

@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use weft_adapter_fakes::MemoryResolver;
 use weft_application::marketplace::password_context;
 use weft_domain::marketplace::{
-    MarketplaceBackupConfig, MarketplaceName, MarketplaceService, NewWork, ServiceChange,
+    BackupKey, MarketplaceBackupConfig, MarketplaceName, MarketplaceService, NewWork, ServiceChange,
 };
 use weft_domain::{
     BackupId, BucketPlace, BuildEnd, ProjectId, RevisionId, RevisionStatus, ServiceId, ServiceWorkId, TeamId,
@@ -146,8 +146,7 @@ impl<'a, S: Stores> Kept<'a, S> {
             service: self.service("shop-db").id,
             team: self.id.clone(),
             place: BucketPlace::parse("https://s3.example.com", "auto", "backups", None).unwrap(),
-            access_key: ACCESS_KEY.to_owned(),
-            sealed_secret: b"sealed".to_vec(),
+            key: BackupKey::Own { access_key: ACCESS_KEY.to_owned(), sealed_secret: b"sealed".to_vec() },
             schedule: None,
             connected_at: NOW,
         };

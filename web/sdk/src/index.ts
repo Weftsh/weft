@@ -20,6 +20,7 @@ export { decoded } from "./decoded.ts";
 export { HANDS_OUT } from "./hands-out.ts";
 export {
   OPERATIONS,
+  type Route,
   ROUTES,
   type Inputs,
   type OperationId,

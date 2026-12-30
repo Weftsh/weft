@@ -1,7 +1,7 @@
 //! Which server is told of the backup or restore in hand, and which of its words end it (`specs/tla/ServiceOps.tla`).
 
 use weft_application::marketplace::backup_secret_context;
-use weft_domain::marketplace::{MarketplaceBackupConfig, ServiceChange, WORK_LASTS};
+use weft_domain::marketplace::{BackupKey, MarketplaceBackupConfig, ServiceChange, WORK_LASTS};
 use weft_domain::{BucketPlace, CronSchedule};
 use weft_ports::MarketplaceStore;
 
@@ -21,8 +21,10 @@ pub(super) async fn backs_up_to_a_bucket(state: &State, named: &str) {
         service: of.id,
         team: of.team,
         place,
-        access_key: "AKIAEXAMPLE".to_owned(),
-        sealed_secret: state.sealer.seal(BUCKET_SECRET, &context),
+        key: BackupKey::Own {
+            access_key: "AKIAEXAMPLE".to_owned(),
+            sealed_secret: state.sealer.seal(BUCKET_SECRET, &context),
+        },
         schedule: None,
         connected_at: Timestamp::from_millis(1),
     };
@@ -32,7 +34,8 @@ pub(super) async fn backs_up_to_a_bucket(state: &State, named: &str) {
 pub(super) async fn loses_its_key(state: &State, named: &str) {
     let of = on(state, OURS, named, "srv_1");
     let config = state.marketplace.backup_config(&of.team, &of.id).await.unwrap().unwrap();
-    let closed = MarketplaceBackupConfig { sealed_secret: vec![9, 9, 9], ..config };
+    let key = BackupKey::Own { access_key: "AKIAEXAMPLE".to_owned(), sealed_secret: vec![9, 9, 9] };
+    let closed = MarketplaceBackupConfig { key, ..config };
     state.marketplace.set_backup_config(closed).await.unwrap();
 }
 

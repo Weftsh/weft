@@ -128,10 +128,10 @@ const FIRST_PAGE: &str = r#"export function preloadFor(url: URL): void {
 const LOOK: &str = r#"/** What the dashboard asks before it knows who is there: 401 is the right answer to somebody signed out. */
 const SIGNED_OUT = ["/v1/me", "/v1/projects"];
 "#;
-const ADDRESSES: &str = r#"  "projects.list": ["GET", "/v1/projects"],
-  "jobs.list": ["GET", "/v1/jobs", "name"],
-  "servers.connect": ["POST", "/v1/servers", "host", "user?", "port?", "keep_key?"],
-  "servers.list": ["GET", "/v1/servers"],
+const ADDRESSES: &str = r#"  "projects.list": "GET /v1/projects after?",
+  "jobs.list": "GET /v1/jobs name",
+  "servers.connect": "POST /v1/servers host user? port? keep_key?",
+  "servers.list": "GET /v1/servers",
 "#;
 
 #[test]

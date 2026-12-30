@@ -7,7 +7,7 @@ use weft_domain::marketplace::{
     MarketplaceService, RuntimeSpec, ServiceChange, VariableValue, WorkEnd, catalog_entry,
 };
 use weft_domain::{ServerId, ServiceId, ServiceWorkId, TeamId};
-use weft_ports::{Clock, Finished, GoneServices, MarketplaceStoreError, Sealer};
+use weft_ports::{Clock, Finished, GoneServices, MarketplaceStoreError, Sealer, StorageStore};
 
 use super::{Marketplace, MarketplaceError, WorkToRun, password_context};
 
@@ -78,9 +78,10 @@ pub enum SaidOfService {
     Removed,
 }
 
-impl<M, P, E, S, X, C, I, T> Marketplace<'_, M, P, E, S, X, C, I, T>
+impl<M, P, E, S, B, X, C, I, T> Marketplace<'_, M, P, E, S, B, X, C, I, T>
 where
     M: GoneServices,
+    B: StorageStore,
     X: Sealer + ?Sized,
     C: Clock + ?Sized,
     I: ?Sized,
