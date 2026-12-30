@@ -11,7 +11,7 @@ note: |
   `ManualClock`.
   How much work is done: processor time (`crates/domain/src/log_line_work_tests.rs`).
   That code does not wait: give it a minute to wait, and hold it to far less than that minute.
-  That a wait ends at all (`timeout(..).await.expect(..)`): the clock the test holds, or a net of a minute.
+  That a wait ends at all (`Limit::of(..).wait_for(..).await.expect(..)`): the clock the test holds, or a net of a minute.
   A test marked `start_paused` is left out. One that holds tokio's clock some other way takes
   `// ast-grep-ignore: test-holds-code-to-a-second` on the line before, with that reason.
 utils:
@@ -23,15 +23,26 @@ utils:
     not: { follows: { stopBy: end, regex: '^,$', follows: { stopBy: end, regex: '^,$' } } }
   a-second-or-less:
     regex: '^(\w+::)*(from_(micros|nanos)\([^()]*\)|from_millis\((\d{1,3}|1_?000)\)|from_secs\([01]\)|from_secs_f(32|64)\((0?\.\d+|1\.0*)\))'
+  given-a-second-or-less:
+    has:
+      field: arguments
+      has:
+        nthChild: { position: 1, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } }
+        matches: a-second-or-less
   waits-a-second-or-less:
     kind: call_expression
-    all:
-      - has: { field: function, regex: '(^|::|\.)(recv_)?timeout$' }
+    any:
+      - all: [{ has: { field: function, regex: '(^|::|\.)(recv_)?timeout$' } }, { matches: given-a-second-or-less }]
+      # `Limit::of(Duration::from_secs(1)).wait_for(pass)`, and `.recv(&answer)`.
       - has:
-          field: arguments
-          has:
-            nthChild: { position: 1, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } }
-            matches: a-second-or-less
+          field: function
+          kind: field_expression
+          all:
+            - has: { field: field, regex: ^(wait_for|recv)$ }
+            - has:
+                field: value
+                kind: call_expression
+                all: [{ has: { field: function, regex: '(^|::)Limit::of$' } }, { matches: given-a-second-or-less }]
   wait:
     any:
       - matches: waits-a-second-or-less
@@ -139,7 +150,7 @@ rule:
     # (`is_err()`) is let through: a slow machine only makes it longer.
     - kind: macro_invocation
       regex: |-
-        (?x)^(debug_)?assert!\s*\((?s:.)*\b(recv_)?timeout\s*\(\s*(\w+::)*(from_(micros|nanos)\([^()]*\)|from_millis\((\d{1,3}|1_?000)\)|from_secs\([01]\)|from_secs_f(32|64)\((0?\.\d+|1\.0*)\))[^;&|]*\.is_ok\(\)
+        (?x)^(debug_)?assert!\s*\((?s:.)*\b((recv_)?timeout|Limit::of)\s*\(\s*(\w+::)*(from_(micros|nanos)\([^()]*\)|from_millis\((\d{1,3}|1_?000)\)|from_secs\([01]\)|from_secs_f(32|64)\((0?\.\d+|1\.0*)\))[^;&|]*\.is_ok\(\)
     - kind: call_expression
       has:
         field: function

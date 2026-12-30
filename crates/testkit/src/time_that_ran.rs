@@ -2,6 +2,7 @@
 //! minute, and the clock goes on: a limit read off it alone was over before the thing waited for had run at all.
 
 use std::pin::pin;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant as Real};
 
@@ -70,7 +71,7 @@ fn is_real() -> bool {
 
 /// How long a wait may take, in time that ran. Begun when it is made.
 #[derive(Debug)]
-pub(super) struct Limit {
+pub struct Limit {
     within: Duration,
     since: Instant,
     /// Whose notes it goes by, and how long those had stood still when it began.
@@ -78,7 +79,7 @@ pub(super) struct Limit {
 }
 
 impl Limit {
-    pub(super) fn of(within: Duration) -> Self {
+    pub fn of(within: Duration) -> Self {
         Self::by(is_real().then(|| Arc::clone(&NOTES)), within)
     }
 
@@ -90,28 +91,49 @@ impl Limit {
 
     /// How long it has run. A halt that comes while this is asked is left out before it is counted, so the next answer
     /// may be a smaller one.
-    pub(super) fn ran(&self) -> Duration {
+    pub fn ran(&self) -> Duration {
         let passed = self.since.elapsed();
         let stood = self.notes.as_ref().map(|(notes, before)| notes.stood().saturating_sub(*before));
         passed.saturating_sub(stood.unwrap_or_default())
     }
 
     /// Whether it has run out. Ask before a look, so that one is taken after the limit.
-    pub(super) fn is_over(&self) -> bool {
+    pub fn is_over(&self) -> bool {
         self.ran() >= self.within
     }
 
-    pub(super) fn longer_by(&mut self, more: Duration) {
+    pub fn longer_by(&mut self, more: Duration) {
         self.within += more;
     }
 
     /// `tokio::time::timeout` for what is left of it: `what` is looked at once more after the limit.
-    pub(super) async fn wait_for<T>(&self, what: impl Future<Output = T>) -> Result<T, Elapsed> {
+    pub async fn wait_for<T>(&self, what: impl Future<Output = T>) -> Result<T, Elapsed> {
         let mut what = pin!(what);
         loop {
             let left = self.within.saturating_sub(self.ran());
             let ended = tokio::time::timeout(left, what.as_mut()).await;
             if ended.is_ok() || self.is_over() {
+                return ended;
+            }
+        }
+    }
+
+    /// `Receiver::recv_timeout` for what is left of it: what came, or whether the limit ran out or the sender is gone.
+    /// `from` is looked at once more after the limit.
+    pub fn recv<T>(&self, from: &Receiver<T>) -> Result<T, RecvTimeoutError> {
+        self.look_within(|left| from.recv_timeout(left))
+    }
+
+    /// `look` waits by the real clock. On a clock of the test's own, which stands still meanwhile, it is asked once: the
+    /// limit would never be over.
+    fn look_within<T>(
+        &self,
+        mut look: impl FnMut(Duration) -> Result<T, RecvTimeoutError>,
+    ) -> Result<T, RecvTimeoutError> {
+        loop {
+            let ended = look(self.within.saturating_sub(self.ran()));
+            let again = matches!(ended, Err(RecvTimeoutError::Timeout)) && self.notes.is_some();
+            if !again || self.is_over() {
                 return ended;
             }
         }

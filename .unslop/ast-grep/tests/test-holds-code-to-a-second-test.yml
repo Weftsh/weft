@@ -70,6 +70,11 @@ valid:
   - 'async fn f() { let (asked, at) = (timeout(Duration::from_millis(500), x).await, now()); note(asked); at.unwrap(); }'
   # `_` is a place too: the name beside it has the second value.
   - 'async fn f() { let (_, at) = (timeout(Duration::from_millis(500), x).await, now()); at.unwrap(); }'
+  # In time that ran: a net of a minute, a wait that is to run out, a loop, and a short limit that is another call's.
+  - 'async fn f() { Limit::of(Duration::from_secs(60)).wait_for(pass).await.expect("the pass never ended"); }'
+  - 'fn f() { Limit::of(Duration::from_millis(200)).recv(&answer).unwrap_err(); }'
+  - 'fn f() { let limit = Limit::of(Duration::from_millis(400)); while !limit.is_over() { seen.push(look()); } }'
+  - 'fn f() { Limit::of(MINUTE).recv(&asked(Duration::from_millis(200))).unwrap(); }'
 invalid:
   # `asks_eight_at_a_time_and_nobody_once_the_time_is_up` as it was.
   - |
@@ -157,3 +162,10 @@ invalid:
   - 'async fn f() { let (at, asked) = (now(), timeout(Duration::from_millis(500), x).await); asked.unwrap(); }'
   # `_` is a place too: the name beside it has the second value.
   - 'async fn f() { let (_, asked) = (now(), timeout(Duration::from_millis(500), x).await); asked.unwrap(); }'
+  # In time that ran: the testkit's limit, for a future and for a channel.
+  - 'async fn f() { Limit::of(Duration::from_secs(1)).wait_for(pass).await.expect("the pass never ended"); }'
+  - 'async fn f() { let said = Limit::of(Duration::from_millis(500)).wait_for(answers.recv()).await.unwrap().unwrap(); }'
+  - 'fn f() { let said = Limit::of(std::time::Duration::from_millis(200)).recv(&answer).unwrap(); }'
+  - 'fn f() { weft_testkit::time_that_ran::Limit::of(Duration::from_secs(1)).recv(&answer).expect("at once"); }'
+  - 'fn f() { let said = Limit::of(Duration::from_millis(200)).recv(&answer); said.unwrap(); }'
+  - 'async fn f() { assert!(Limit::of(Duration::from_millis(200)).wait_for(pass).await.is_ok()); }'

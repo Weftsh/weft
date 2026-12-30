@@ -1,0 +1,323 @@
+id: test-limit-counts-a-halt
+language: Rust
+severity: error
+message: A test's limit goes by `Limit` in `crates/testkit/src/time_that_ran.rs`, which leaves out what a halt took
+note: |
+  The clock goes on while the machine stands still, and a limit that only means "this never comes" was over before the
+  thing had run at all (#2354). `Limit::of(within)` with `is_over()` is for a loop, its `wait_for(future)` for
+  `tokio::time::timeout`, and its `recv(&receiver)` for `recv_timeout`.
+  A line about a real time, such as "nothing comes in these 200 ms", or how long a thing took, keeps its clock:
+  `// ast-grep-ignore: test-limit-counts-a-halt` on the line before, with why.
+  A test marked `start_paused` is passed over: its clock stands still in a halt.
+
+  It does not see a limit that the system or a client keeps by itself (`set_read_timeout`, `connect_timeout`,
+  `park_timeout`, `wait_timeout_while`, `ureq`'s `timeout_global`), nor a measured time judged by its name
+  (`let took = began.elapsed();`), nor a `mod tests` in a program's own file.
+# The steps of `crates/features` have a rule of their own, `step-limit-counts-a-halt`.
+files:
+  - "{bins,crates}/**/*_tests.rs"
+  - "{bins,crates}/**/tests_*.rs"
+  - "{bins,crates}/**/tests.rs"
+  - "{bins,crates}/*/tests/**/*.rs"
+  - crates/testkit/src/**/*.rs
+# Under an issue: what that issue moves. `cargo xtask check` says to take a file off once nothing in it is found
+# (`xtask/src/rule_pack.rs`), so this list only shrinks. The lone `#` between two of them stays when one goes, so that
+# two branches that each take one off merge without a conflict.
+ignores:
+  - crates/features/**
+  # The limit itself.
+  - crates/testkit/src/time_that_ran.rs
+  - crates/testkit/src/time_that_ran_tests.rs
+  #
+  # #2364, the control plane
+  - bins/control-plane/src/errors_tests.rs
+  #
+  - bins/control-plane/src/github_events_tests.rs
+  #
+  - bins/control-plane/src/gone_builds_tests.rs
+  #
+  - bins/control-plane/src/http/billing_events_tests.rs
+  #
+  - bins/control-plane/src/http/canonical_last_known_tests.rs
+  #
+  - bins/control-plane/src/http/challenges_tests.rs
+  #
+  - bins/control-plane/src/http/database_trips_agents_tests.rs
+  #
+  - bins/control-plane/src/http/database_trips_autoscaler_places_tests.rs
+  #
+  - bins/control-plane/src/http/database_trips_claim_news_tests.rs
+  #
+  - bins/control-plane/src/http/database_trips_claim_places_tests.rs
+  #
+  - bins/control-plane/src/http/database_trips_deliveries_tests.rs
+  #
+  - bins/control-plane/src/http/database_trips_given_up_places_tests.rs
+  #
+  - bins/control-plane/src/http/database_trips_gone_builds_places_tests.rs
+  #
+  - bins/control-plane/src/http/database_trips_looks_tests.rs
+  #
+  - bins/control-plane/src/http/database_trips_looks_waits_tests.rs
+  #
+  - bins/control-plane/src/http/database_trips_loops_reputation_tests.rs
+  #
+  - bins/control-plane/src/http/database_trips_relay_itself_tests.rs
+  #
+  - bins/control-plane/src/http/database_trips_report_places_tests.rs
+  #
+  - bins/control-plane/src/http/database_trips_sweep_places_tests.rs
+  #
+  - bins/control-plane/src/http/database_trips_webhook_places_tests.rs
+  #
+  - bins/control-plane/src/http/database_trips_writes_fresh_tests.rs
+  #
+  - bins/control-plane/src/http/database_trips_writes_rested_tests.rs
+  #
+  - bins/control-plane/src/http/deliveries_tests.rs
+  #
+  - bins/control-plane/src/http/edge_loop_tests.rs
+  #
+  - bins/control-plane/src/http/posthog_logs_tests.rs
+  #
+  - bins/control-plane/src/http/routing_published_tests.rs
+  #
+  - bins/control-plane/src/http/spreads_tests.rs
+  #
+  - bins/control-plane/src/http/weft_lines_tests.rs
+  #
+  - bins/control-plane/src/names_tests.rs
+  #
+  - bins/control-plane/src/pull_requests_tests.rs
+  #
+  - bins/control-plane/src/serving_tests.rs
+  #
+  - bins/control-plane/src/side_by_side_tests.rs
+  #
+  - bins/control-plane/src/ssh_keys_given_up_tests.rs
+  #
+  - bins/control-plane/src/stripe_endpoint_tests.rs
+  #
+  - bins/control-plane/src/upload_sweep_tests.rs
+  #
+  - bins/control-plane/src/uptime_tests.rs
+  #
+  - bins/control-plane/tests/stopping.rs
+  #
+  # #2365, the router
+  - bins/router/src/callers_tests.rs
+  #
+  - bins/router/src/calls_across_tests.rs
+  #
+  - bins/router/src/calls_moves_tests.rs
+  #
+  - bins/router/src/comes_to_tests.rs
+  #
+  - bins/router/src/edge_apps_tests.rs
+  #
+  - bins/router/src/edge_moves_tests.rs
+  #
+  - bins/router/src/edge_signed_tests.rs
+  #
+  - bins/router/src/edge_tests.rs
+  #
+  - bins/router/src/handover_tests.rs
+  #
+  - bins/router/src/https_tests.rs
+  #
+  - bins/router/src/kept_body_tests.rs
+  #
+  - bins/router/src/let_in_tests.rs
+  #
+  - bins/router/src/lines_leaving_tests.rs
+  #
+  - bins/router/src/serve_app_tests.rs
+  #
+  - bins/router/src/serve_tls_tests.rs
+  #
+  - bins/router/src/serve_wake_tests.rs
+  #
+  - bins/router/src/services_across_tests.rs
+  #
+  - bins/router/src/services_tests.rs
+  #
+  - bins/router/src/serving_tests.rs
+  #
+  - bins/router/src/spread_on_tests.rs
+  #
+  - bins/router/src/state_tests.rs
+  #
+  - bins/router/src/whole_log_tests.rs
+  #
+  - bins/router/tests/handover.rs
+  #
+  - bins/router/tests/lines.rs
+  #
+  # #2366, the agent
+  - bins/agent/src/after_release_looks_tests.rs
+  #
+  - bins/agent/src/app_states_tests.rs
+  #
+  - bins/agent/src/beside_a_job_tests.rs
+  #
+  - bins/agent/src/claimed_tests.rs
+  #
+  - bins/agent/src/client_tests.rs
+  #
+  - bins/agent/src/deliveries_tests.rs
+  #
+  - bins/agent/src/following_tests.rs
+  #
+  - bins/agent/src/hosts_bun_tests.rs
+  #
+  - bins/agent/src/hosts_running_tests.rs
+  #
+  - bins/agent/src/last_words_tests.rs
+  #
+  - bins/agent/src/lines_leaving_tests.rs
+  #
+  - bins/agent/src/owed_tests.rs
+  #
+  - bins/agent/src/router_lines_tests.rs
+  #
+  - bins/agent/src/sending_tests.rs
+  #
+  - bins/agent/src/services/filling_tests.rs
+  #
+  - bins/agent/src/services/health_tests.rs
+  #
+  - bins/agent/src/services/running_tests.rs
+  #
+  - bins/agent/src/services/stopping_tests.rs
+  #
+  - bins/agent/src/services/work_tests.rs
+  #
+  - bins/agent/src/smoke_pictures_tests.rs
+  #
+  - bins/agent/src/ssh_guard_journal_tests.rs
+  #
+  - bins/agent/src/stopped_tests.rs
+  #
+  - bins/agent/src/turns_tests.rs
+  #
+  # #2367, containers
+  - crates/adapters/runc/src/builds_tests.rs
+  #
+  - crates/adapters/runc/src/delegation_tests.rs
+  #
+  - crates/adapters/runc/src/gvisor_not_root_tests.rs
+  #
+  - crates/adapters/runc/src/gvisor_tests.rs
+  #
+  - crates/adapters/runc/src/memory_stops_tests.rs
+  #
+  - crates/adapters/runc/src/network_tests.rs
+  #
+  - crates/adapters/runc/src/runtime_tests.rs
+  #
+  - crates/adapters/runc/src/service_answers_tests.rs
+  #
+  - crates/adapters/runc/src/service_client_tests.rs
+  #
+  - crates/adapters/runc/src/service_commands_tests.rs
+  #
+  - crates/adapters/runc/src/service_listening_tests.rs
+  #
+  - crates/adapters/runc/src/service_tests.rs
+  #
+  - crates/adapters/runc/src/services_tests.rs
+  #
+  - crates/adapters/runc/src/ssh_guard_tests.rs
+  #
+  # #2368, the other adapters and the CLI
+  - bins/cli/src/ahead_tests.rs
+  #
+  - bins/cli/src/logs_tests.rs
+  #
+  - crates/adapters/acme/src/stand_in_cases_tests.rs
+  #
+  - crates/adapters/buildah/src/capped_tests.rs
+  #
+  - crates/adapters/buildah/src/prune_tests.rs
+  #
+  - crates/adapters/git/src/http_tests.rs
+  #
+  - crates/adapters/nameserver/src/serve_tests.rs
+  #
+  - crates/adapters/postgres/src/places_tests.rs
+  #
+  - crates/adapters/postgres/src/tests_billing.rs
+  #
+  - crates/adapters/postgres/src/tests_connections.rs
+  #
+  - crates/adapters/postgres/src/tests_disk_writes.rs
+  #
+  - crates/adapters/postgres/src/tests_idempotency.rs
+  #
+  - crates/adapters/postgres/src/tests_idle_connections.rs
+  #
+  - crates/adapters/postgres/src/tests_jobs_beside.rs
+  #
+  - crates/adapters/postgres/src/tests_locks.rs
+  #
+  - crates/adapters/postgres/src/tests_logs.rs
+  #
+  - crates/adapters/postgres/src/tests_marketplace_restore.rs
+  #
+  - crates/adapters/postgres/src/tests_metrics.rs
+  #
+  - crates/adapters/postgres/src/tests_prepared.rs
+  #
+  - crates/adapters/postgres/src/tests_prepared_at_rest.rs
+  #
+  - crates/adapters/postgres/src/tests_silent_connections.rs
+  #
+  - crates/adapters/postgres/src/tests_slow_archives.rs
+  #
+  - crates/adapters/postgres/src/tests_uptime.rs
+  #
+  - crates/adapters/posthog/src/logs_tests.rs
+  #
+  - crates/adapters/posthog/src/tests.rs
+  #
+  - crates/adapters/process/src/lib_tests.rs
+  #
+  - crates/adapters/process/src/runtime_tests.rs
+  #
+  - crates/adapters/s3/src/hostile_tests.rs
+  #
+  - crates/adapters/s3/src/tests.rs
+  #
+  - crates/adapters/ssh/src/tests.rs
+  #
+  - crates/adapters/stripe/src/account_tests.rs
+  #
+  - crates/load/src/lib_tests.rs
+  #
+  - crates/os/src/child_tests.rs
+  #
+utils:
+  read-off-the-clock: { regex: '^(\w+::)*Instant::now\(\)|\belapsed\(\)(\.as_\w+\(\))?$' }
+rule:
+  any:
+    - kind: call_expression
+      has: { field: function, regex: '(^|::)timeout(_at)?(::<[^()]*>)?$|(^|::|\.)recv_timeout$' }
+    - kind: binary_expression
+      all:
+        - has: { field: left, regex: '(^|::)Instant::now\(\)$' }
+        - has: { field: operator, regex: '^\+$' }
+    - kind: binary_expression
+      has: { field: operator, regex: '^[<>]=?$' }
+      any:
+        - has: { field: left, matches: read-off-the-clock }
+        - has: { field: right, matches: read-off-the-clock }
+    # Under another name none of these would be seen.
+    - { kind: use_as_clause, has: { field: path, regex: '(^|::)(Instant|timeout|timeout_at)$' } }
+  not:
+    inside:
+      stopBy: end
+      kind: function_item
+      follows:
+        stopBy: { not: { any: [{ kind: attribute_item }, { kind: line_comment }, { kind: block_comment }] } }
+        kind: attribute_item
+        regex: \bstart_paused\s*=\s*true\b

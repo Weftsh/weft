@@ -2,6 +2,9 @@
 
 use std::future::Future;
 use std::task::{Context, Poll, Waker};
+use std::time::Duration;
+
+use crate::time_that_ran::Limit;
 
 /// Drives a future that needs no reactor (fakes, std::fs) to completion on this thread.
 pub fn block_on<F: Future>(future: F) -> F::Output {
@@ -39,9 +42,9 @@ pub async fn all_at_once<F: Future>(futures: Vec<F>) -> Vec<F::Output> {
 /// Waits until `done` holds, letting other tasks on the runtime run meanwhile (an adapter's listener, say); fails
 /// the test, naming `what`, if it has not held after ten seconds.
 pub(crate) async fn eventually(what: &str, done: impl Fn() -> bool) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let limit = Limit::of(Duration::from_secs(10));
     while !done() {
-        assert!(std::time::Instant::now() < deadline, "waited ten seconds for {what}");
+        assert!(!limit.is_over(), "waited ten seconds for {what}");
         YieldOnce(false).await;
     }
 }

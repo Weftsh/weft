@@ -8,11 +8,13 @@ use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener};
 use std::os::fd::OwnedFd;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use rustix::io::{FdFlags, fcntl_setfd};
 use rustix::net::sockopt::{set_socket_reuseaddr, set_socket_reuseport};
 use rustix::net::{AddressFamily, SocketType};
+
+use crate::time_that_ran::Limit;
 
 /// Where the ports come from: Weft's range for apps, which no Linux default hands out for `bind(0)` or a connection.
 const RANGE: (u16, u16) = (20_000, 29_999);
@@ -118,13 +120,13 @@ pub fn kept_listener() -> (TcpListener, ClosedPort) {
 /// program's are, and nobody else can listen. A port let go of is anyone's: a second after a scenario's app was killed,
 /// another scenario's app listened on its port, and the router, sending there still, found the dead app answering.
 pub fn port_of_the_killed(address: SocketAddrV4) -> ClosedPort {
-    let deadline = Instant::now() + ENDS_WITHIN;
+    let limit = Limit::of(ENDS_WITHIN);
     let held = rustix::net::socket(AddressFamily::INET, SocketType::STREAM, None).unwrap();
     fcntl_setfd(&held, FdFlags::CLOEXEC).unwrap();
     // To be let in beside the connections the program had, which the kernel keeps for a minute after it.
     set_socket_reuseaddr(&held, true).unwrap();
     while let Err(error) = rustix::net::bind(&held, &address) {
-        assert!(Instant::now() < deadline, "{address} is still taken after {ENDS_WITHIN:?}: {error}");
+        assert!(!limit.is_over(), "{address} is still taken after {ENDS_WITHIN:?}: {error}");
         std::thread::sleep(Duration::from_millis(1));
     }
     // And then nobody is let in beside it, as in `closed_port`.

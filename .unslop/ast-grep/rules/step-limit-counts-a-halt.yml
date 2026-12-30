@@ -1,7 +1,7 @@
 id: step-limit-counts-a-halt
 language: Rust
 severity: error
-message: A step's limit goes by `Limit` in `crates/features/src/steps/time_that_ran.rs`, which leaves out what a halt took
+message: A step's limit goes by `Limit` in `crates/testkit/src/time_that_ran.rs`, which leaves out what a halt took
 note: |
   The clock goes on while the machine stands still, and a limit that only means "this never comes" was over before the
   thing had run at all ("nothing more in 60 s; read so far: ...", #2354). `comes_to` and `all_come` wait for one thing
@@ -17,8 +17,6 @@ files:
 # two branches that each take one off merge without a conflict.
 ignores:
   - "**/*_tests.rs"
-  # The limit itself.
-  - crates/features/src/steps/time_that_ran.rs
   #
   # #2358
   - crates/features/src/steps/crossing.rs
