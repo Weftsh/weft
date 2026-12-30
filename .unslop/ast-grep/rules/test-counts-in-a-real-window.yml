@@ -1,0 +1,80 @@
+id: test-counts-in-a-real-window
+language: Rust
+severity: error
+message: A test counts what it does until some time has passed, so a machine that stood still leaves the count short
+note: |
+  Two tests wanted 150 turns of 1 ms inside 400 ms: time in which nothing ran used up the window, and the count fell
+  short although the code was right (#2467). A wider window or a lower count only makes it rarer, and so does `Limit` of
+  `crates/testkit/src/time_that_ran.rs` as the window: it counts a halt of under a second in full.
+
+  Judge what the thing itself says (`nr_throttled` of a cgroup, how nice a process is), and wait for that under a
+  `Limit`. Where the test races for a while, let it go on until there was one:
+  `while !racing.is_over() || (seen == 0 && !limit.is_over())`. A count no least is asked of takes
+  `// ast-grep-ignore: test-counts-in-a-real-window` on the line before the loop, with why.
+
+  It sees a loop that only the clock ends and that counts by `fetch_add`, `+=` or `n = n + 1`. It does not see the time
+  under a name (`let over = began.elapsed() > WITHIN;`) or in a function, a window kept by an iterator (`take_while`),
+  things counted by their list (`seen.push(..)`), nor a `mod tests` in a program's own file.
+files:
+  - "{bins,crates}/**/*_tests.rs"
+  - "{bins,crates}/**/tests_*.rs"
+  - "{bins,crates}/**/tests.rs"
+  - "{bins,crates}/*/tests/**/*.rs"
+  - crates/testkit/src/**/*.rs
+  - crates/features/src/**/*.rs
+utils:
+  off-the-clock: { regex: '(^|\W)(Instant|SystemTime)::now\(\)|\.(elapsed|ran)\(\)' }
+  # Nothing but whether some time has passed.
+  time-passed:
+    any:
+      - kind: binary_expression
+        all:
+          - has: { field: operator, regex: '^[<>]=?$' }
+          - any:
+              - has: { field: left, matches: off-the-clock }
+              - has: { field: right, matches: off-the-clock }
+      - { kind: call_expression, regex: '^[\w.]+\.is_over\(\)$|(^|::)Limit::is_over\(&?[\w.]+\)$' }
+  only-time:
+    any:
+      - matches: time-passed
+      - { kind: parenthesized_expression, has: { matches: time-passed } }
+      - { kind: unary_expression, regex: '^!', has: { matches: time-passed } }
+      - { kind: unary_expression, regex: '^!', has: { kind: parenthesized_expression, has: { matches: time-passed } } }
+  counts:
+    any:
+      - { kind: call_expression, has: { field: function, regex: '(^|::|\.)fetch_add$' } }
+      - { kind: compound_assignment_expr, has: { field: operator, regex: '^\+=$' } }
+      - { kind: assignment_expression, pattern: $N = $N + $BY }
+  # What ends a loop from within it, and is asked whether time has passed and nothing else.
+  when-time-passed:
+    inside:
+      stopBy: { any: [{ kind: if_expression }, { kind: match_expression }, { matches: a-loop }] }
+      kind: if_expression
+      has: { field: condition, matches: only-time }
+  a-loop: { any: [{ kind: loop_expression }, { kind: while_expression }, { kind: for_expression }] }
+  its-own: { any: [{ kind: closure_expression }, { kind: async_block }, { kind: function_item }] }
+  # A `break` in a loop inside it ends that one, unless it says which.
+  leaves-by-break-when-time-passed:
+    has:
+      stopBy: { any: [{ matches: a-loop }, { matches: its-own }] }
+      all: [{ any: [{ kind: break_expression }, { kind: return_expression }] }, { matches: when-time-passed }]
+  leaves-for-something-else:
+    any:
+      - has:
+          stopBy: { any: [{ matches: a-loop }, { matches: its-own }] }
+          kind: break_expression
+          not: { matches: when-time-passed }
+      - has:
+          stopBy: { matches: its-own }
+          any:
+            - { kind: return_expression }
+            - { kind: try_expression }
+            - { kind: break_expression, has: { kind: label } }
+          not: { matches: when-time-passed }
+rule:
+  any:
+    - { kind: while_expression, has: { field: condition, matches: only-time } }
+    - { kind: loop_expression, has: { field: body, matches: leaves-by-break-when-time-passed } }
+  all:
+    - has: { stopBy: end, matches: counts }
+    - not: { has: { field: body, matches: leaves-for-something-else } }
