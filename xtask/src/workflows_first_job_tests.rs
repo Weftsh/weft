@@ -1,6 +1,7 @@
 //! The Release workflow's first job, its own steps run on a repository made up for each test.
 
 use crate::changelog::repo::{CHANGELOG, Repo};
+use crate::temp_folder::write_program;
 use crate::test_programs::program;
 
 /// The Release workflow's first job, from its checkout on, started on `main` for a commit of `repo` with 0.1.0 out,
@@ -44,7 +45,9 @@ fn first_job_on(
     let runs = format!(
         "*/heavy.yml/runs?head_sha={commit}*) echo 7 ;; */heavy.yml/*) ;; */runs/7/jobs*) echo {suite} ;; */artifacts*) ;;"
     );
-    clone.write("bin/gh", &format!("#!/bin/sh\ncase \"$*\" in {runs} *) echo v0.1.0 ;; esac\n"));
+    let gh = format!("#!/bin/sh\ncase \"$*\" in {runs} *) echo v0.1.0 ;; esac\n");
+    std::fs::create_dir(clone.dir.join("bin")).unwrap();
+    write_program(&clone.dir.join("bin/gh"), &gh);
     let mut said = String::new();
     let (env, handed_on) = (clone.dir.join("env"), clone.dir.join("output"));
     for step in steps {
@@ -54,7 +57,7 @@ fn first_job_on(
         let before = std::fs::read_to_string(&env).unwrap_or_default();
         let by = std::fs::read_to_string(&handed_on).unwrap_or_default();
         let ran = program("bash")
-            .args(["-eo", "pipefail", "-c", &format!("chmod +x bin/gh; PATH=$PWD/bin:$PATH\n{step}")])
+            .args(["-eo", "pipefail", "-c", &format!("PATH=$PWD/bin:$PATH\n{step}")])
             .current_dir(&clone.dir)
             .env("VERSION", version)
             .env("REHEARSE", rehearse.to_string())

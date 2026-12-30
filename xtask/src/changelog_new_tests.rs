@@ -1,5 +1,6 @@
 use super::super::repo::Repo;
 use super::told;
+use crate::temp_folder::write_program;
 use crate::test_programs::program;
 
 const SHOP: &str = "await step(\"a page is served\", f);\nawait step(\"a cart is kept\", f);\n";
@@ -131,13 +132,10 @@ fn a_commit_or_a_history_that_is_not_there_is_said() {
 fn walk_sh_asks_xtask_and_ends_in_2_when_it_cannot_say() {
     let repo = start("script");
     repo.write("tools/walk.sh", include_str!("../../tools/walk.sh"));
-    repo.write("tools/walk/as-caller.sh", include_str!("../../tools/walk/as-caller.sh"));
-    repo.write("cargo", "#!/bin/sh\necho \"$@\"\n[ \"$3\" = before ] || exit 1\n");
+    let as_caller = include_str!("../../tools/walk/as-caller.sh");
+    write_program(&repo.dir.join("tools/walk/as-caller.sh"), as_caller);
+    write_program(&repo.dir.join("cargo"), "#!/bin/sh\necho \"$@\"\n[ \"$3\" = before ] || exit 1\n");
     repo.git(&["add", "-A"]);
-    for script in ["cargo", "tools/walk/as-caller.sh"] {
-        let made = program("chmod").arg("+x").arg(repo.dir.join(script)).status().unwrap();
-        assert!(made.success());
-    }
     let new = |from: &str| {
         let mut walk = program("bash");
         walk.arg("tools/walk.sh").args(["new", from, "main"]).current_dir(&repo.dir);

@@ -1,6 +1,7 @@
 //! Fail-loud `/etc/weft` verify and heal-before-restart (decision 0205).
 
 use crate::own_tree::{file, whole};
+use crate::temp_folder::write_program;
 use crate::test_programs::program;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -21,10 +22,7 @@ fn write_exe(path: &Path, body: &str) {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).expect("parent");
     }
-    std::fs::write(path, body).expect("write");
-    let mut perms = std::fs::metadata(path).expect("meta").permissions();
-    perms.set_mode(0o755);
-    std::fs::set_permissions(path, perms).expect("chmod");
+    write_program(path, body);
 }
 
 /// `stat -c <format> <path>` that says who owns a path as told, and its real mode: GNU's stat knows it, or a Mac's.

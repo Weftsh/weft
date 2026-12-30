@@ -224,15 +224,10 @@ mod tests {
 
     #[test]
     fn finds_semgrep_in_its_virtualenv_when_it_is_not_on_the_path() -> Result {
-        use std::io::Write;
-        use std::os::unix::fs::OpenOptionsExt;
         let home = std::env::temp_dir().join(format!("weft-xtask-semgrep-home-{}", std::process::id()));
         let bin = home.join(VENV).join("bin");
         std::fs::create_dir_all(&bin)?;
-        let mut program =
-            std::fs::OpenOptions::new().write(true).create_new(true).mode(0o755).open(bin.join("semgrep"))?;
-        program.write_all(b"#!/bin/sh\necho 1.188.0\n")?;
-        drop(program);
+        crate::temp_folder::write_program(&bin.join("semgrep"), "#!/bin/sh\necho 1.188.0\n");
         let home = home.display().to_string();
         let in_venv = found("a-program-no-path-holds", &home);
         let nowhere = found("a-program-no-path-holds", "/a/home/with/no/virtualenv");

@@ -1,10 +1,8 @@
 //! The check `factory` in whichever order GitHub starts the runs of two labels (decision 0242): a run whose event does
 //! not have `review-pass` asks for the labels as they are now. specs/tla/FactoryCheck.tla has why.
 
-use std::os::unix::fs::PermissionsExt;
-
 use super::{Job, jobs};
-use crate::temp_folder::TempFolder;
+use crate::temp_folder::{TempFolder, write_program};
 use crate::test_programs::program;
 
 const FACTORY: &str = include_str!("../../.github/workflows/factory.yml");
@@ -86,8 +84,7 @@ fn no_job_that_can_be_left_out_is_called_factory() {
 fn look(answer: Option<&str>) -> (bool, String, String) {
     let dir = TempFolder::new("factory-look");
     let at = |file: &str| dir.join(file);
-    std::fs::write(at("gh"), GH).unwrap();
-    std::fs::set_permissions(at("gh"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&at("gh"), GH);
     if let Some(answer) = answer {
         std::fs::write(at("answer"), answer).unwrap();
     }

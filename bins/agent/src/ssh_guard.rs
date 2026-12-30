@@ -30,6 +30,9 @@ const AGAIN: Duration = Duration::from_secs(40);
 /// How long sshd, nft or one run of journalctl may take.
 const LIMIT: Duration = Duration::from_secs(5);
 
+/// Why wrong passwords through keyboard-interactive are not counted on some servers.
+const HOST_NAMES: &str = "sshd writes host names in place of addresses (`UseDNS yes`)";
+
 /// Starts the guard and comes back at once. Whatever happens to it, the service goes on.
 pub(crate) fn start() {
     let mut guard = Guard::under(Path::new("/"), Path::new(""));
@@ -91,6 +94,7 @@ pub struct Guard {
     /// Whether the service before this one may have left a table.
     left: bool,
     table_wrong: Warned,
+    uncounted: Warned,
     blocking_wrong: Warned,
     reading_wrong: Warned,
     report_wrong: Warned,
@@ -138,6 +142,7 @@ impl Guard {
             off_at,
             left: before != Ok(None) && off_at.is_none(),
             table_wrong: Warned::default(),
+            uncounted: Warned::default(),
             blocking_wrong: Warned::default(),
             reading_wrong: Warned::default(),
             report_wrong: Warned::default(),
@@ -156,13 +161,7 @@ impl Guard {
         let chosen = self.choice();
         let anew = self.chosen.as_ref() != Some(&chosen);
         if anew || self.kept.is_none_or(|at| now.duration_since(at) >= AGAIN) {
-            let done = self.follow(&chosen.0);
-            if let Some(error) = self.table_wrong.news(done) {
-                tracing::warn!(
-                    error,
-                    "the firewall table that guards SSH is not as it should be: trying again"
-                );
-            }
+            self.see_to_the_table(&chosen.0);
             self.kept = Some(now);
         }
         let standing = if chosen.0.on() {
@@ -181,6 +180,22 @@ impl Guard {
         let reported = self.report(standing, clock);
         if let Some(error) = self.report_wrong.news(reported.map_err(|error| error.to_string())) {
             tracing::warn!(error, "cannot write how the SSH guard stands: trying again");
+        }
+    }
+
+    /// Brings the table in line with `choice`, and warns of what is wrong with it and of whom it cannot count.
+    fn see_to_the_table(&mut self, choice: &GuardChoice) {
+        let done = self.follow(choice);
+        if let Some(error) = self.table_wrong.news(done) {
+            tracing::warn!(error, "the firewall table that guards SSH is not as it should be: trying again");
+        }
+        let counted = if self.table.uncounted() { Err(HOST_NAMES.to_owned()) } else { Ok(()) };
+        if let Some(error) = self.uncounted.news(counted) {
+            tracing::warn!(
+                error,
+                "wrong passwords through keyboard-interactive are not counted on this server, so the SSH guard \
+                 blocks nobody for them: `UseDNS no` in sshd's settings makes them count"
+            );
         }
     }
 
