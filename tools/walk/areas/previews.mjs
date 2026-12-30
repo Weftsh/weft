@@ -86,6 +86,29 @@ await step("the pull request has one comment with the preview, its smoke test an
   fs.writeFileSync(`${process.env.WALK_OUT}/shots/previews-pull-request-screenshot.png`, png.bytes);
   equal((await visit(preview, "/_weft/screenshots/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png")).status, 404, "a made-up screenshot");
 }, { timeout: 300_000 });
+await step("a pull request whose only push was skipped is told that there is no preview, with no address, and the next push that builds gives it one", async () => {
+  const at = await repo("idle", { "package.json": { name: "idle", private: true, scripts: { start: "node server.js" } }, "server.js": app("idle") });
+  await weft("projects create idle --repo acme/idle", { code: 0 });
+  await quietly(() => ask("http://127.0.0.1:4701/_pulls?repo=acme/idle&branch=notes&number=8", { method: "POST" }));
+  await git(at, "checkout", "-q", "-b", "notes");
+  const pushed = async (ignoreCommand, says) => {
+    put(at, { "vercel.json": { ignoreCommand } });
+    const head = await commit(at, ignoreCommand);
+    await push(at, "idle", "notes");
+    equal((await deliver("push", { ref: "refs/heads/notes", after: head, deleted: false, repository: { full_name: "acme/idle" } })).status, 202, "the delivery");
+    const all = await until(`the comment to say "${says}"`, async () => {
+      const on = (await ask("http://127.0.0.1:4701/_comments")).json().filter((c) => c.repo === "acme/idle");
+      return on.some((c) => c.body.includes(says)) && on;
+    }, { timeout: 110_000, every: 1000 });
+    equal(all.length, 1, "comments");
+    return all[0].body;
+  };
+  const skipped = await pushed("exit 0", "There is no preview");
+  write(skipped);
+  lacks(skipped, "http", "the comment on a preview that was only ever skipped");
+  includes(await pushed("exit 1", "| Ready |"), "http", "the comment once a push was built");
+  includes(await pushed("exit 0", "the preview is the one from before"), "http", "the comment on a push skipped after it");
+}, { timeout: 300_000 });
 await step("a bypass token opens the preview by its header, and by the cookie it asks for; never in the address", async () => {
   const token = (await weft("--json bypass create desk", { code: 0 })).json().token;
   const opened = await serves(preview, "/", (a) => a.status === 200, { headers: { "x-weft-protection-bypass": token }  });

@@ -20,6 +20,8 @@ pub struct PreviewNote<'a> {
     pub url: Option<&'a str>,
     /// The branch's newest deployment, if it has one.
     pub latest: Option<&'a Revision>,
+    /// Where the newest was skipped: the one before it that answers for the branch still, if one does.
+    pub before: Option<&'a Revision>,
 }
 
 /// The comment, in GitHub's Markdown: Weft's own words, with what the build's server or the repository said as code.
@@ -31,10 +33,12 @@ pub fn comment(note: &PreviewNote<'_>) -> KeptComment {
         .says(" for **")
         .project(project)
         .says("**\n\n");
-    let words = if note.latest.is_some_and(|revision| revision.removed.is_some()) {
-        removed(words, note.latest)
-    } else {
-        standing(words, note)
+    let words = match note.latest {
+        Some(latest) if latest.removed.is_some() => removed(words, latest),
+        Some(latest) if latest.status == RevisionStatus::Skipped && note.before.is_none() => {
+            only_skipped(words, latest)
+        }
+        _ => standing(words, note),
     };
     let words = words.says(" Its logs: `weft logs ").project(project).says("`.");
     KeptComment::new(CommentMarker::of(project, note.id), Some(CommentMarker::by_name(project)), &words)
@@ -46,9 +50,16 @@ fn standing(words: Markdown, note: &PreviewNote<'_>) -> Markdown {
         .table(&[
             ("Status", status(note.latest)),
             ("Preview", preview(note)),
-            ("Deployment", deployment(note.latest)),
+            ("Deployment", note.latest.map(deployment).unwrap_or_default()),
         ])
         .says("\n");
+    let words = match note.before {
+        Some(before) => words
+            .says("The newest push was skipped, so the preview is the one from before: ")
+            .then(&deployment(before))
+            .says(". "),
+        None => words,
+    };
     let words = match note.latest.and_then(|revision| revision.smoke.as_ref()) {
         Some(test) => words.then(&smoke_lines(note.url, test)),
         None => words,
@@ -57,10 +68,21 @@ fn standing(words: Markdown, note: &PreviewNote<'_>) -> Markdown {
 }
 
 /// A removed preview (decision 0258) answers at no address, so none is said, its screenshot's neither.
-fn removed(words: Markdown, latest: Option<&Revision>) -> Markdown {
+fn removed(words: Markdown, latest: &Revision) -> Markdown {
     words
         .table(&[("Preview", Markdown::default().says("Removed")), ("Deployment", deployment(latest))])
         .says("\nDeploying the branch again brings it back.")
+}
+
+/// A branch whose newest push was skipped, with nothing before it that answers: no address is said, nor who may open it.
+fn only_skipped(words: Markdown, latest: &Revision) -> Markdown {
+    words
+        .table(&[
+            ("Status", status(Some(latest))),
+            ("Preview", Markdown::default().says("None")),
+            ("Deployment", deployment(latest)),
+        ])
+        .says("\nThere is no preview: the newest push was skipped, and nothing deployed before it answers.")
 }
 
 fn status(latest: Option<&Revision>) -> Markdown {
@@ -80,8 +102,7 @@ fn status(latest: Option<&Revision>) -> Markdown {
     }
 }
 
-fn deployment(latest: Option<&Revision>) -> Markdown {
-    let Some(revision) = latest else { return Markdown::default() };
+fn deployment(revision: &Revision) -> Markdown {
     let id = Markdown::default().code(revision.id.as_str());
     match revision.commit.as_deref() {
         Some(commit) => id.says(" at ").code(commit.get(..7).unwrap_or(commit)),

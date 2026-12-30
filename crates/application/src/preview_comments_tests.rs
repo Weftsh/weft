@@ -58,7 +58,7 @@ fn id() -> &'static ProjectId {
 }
 
 fn note<'a>(project: &'a ProjectSlug, latest: Option<&'a Revision>, url: &'a str) -> PreviewNote<'a> {
-    PreviewNote { id: id(), project, branch: "feature/login", url: Some(url), latest }
+    PreviewNote { id: id(), project, branch: "feature/login", url: Some(url), latest, before: None }
 }
 
 #[test]
@@ -108,8 +108,10 @@ fn nothing_a_server_or_a_branch_says_is_read_as_markup() {
     };
     let skipped = revision(RevisionStatus::Skipped, Some(hostile));
     let branch = "a`[x](https://look-alike.example)";
-    let said = [&failed, &skipped]
-        .map(|latest| comment_body(&PreviewNote { branch, ..note(&project, Some(latest), &url) }));
+    let before = revision(RevisionStatus::Ready, None);
+    let said = [(&failed, None), (&skipped, None), (&skipped, Some(&before))].map(|(latest, before)| {
+        comment_body(&PreviewNote { branch, before, ..note(&project, Some(latest), &url) })
+    });
     for body in said {
         // Every other piece between backticks is code; the branch's own backtick is held by a longer fence.
         let outside: String = body.replace("``", "`").replace("a`[", "a[").split('`').step_by(2).collect();
@@ -236,6 +238,66 @@ fn comments_once_on_each_open_pull_request_of_the_branch_and_edits_it_after() {
         assert!(on[0].contains("| Ready |"), "{on:?}");
     }
     assert!(prs.comments(9).is_empty());
+}
+
+/// A branch whose only push was skipped has nothing at its address, a private project's in its networks neither; the next
+/// push that builds makes the same comment the usual one.
+#[test]
+fn a_preview_only_ever_skipped_has_no_address_until_a_push_builds() {
+    let prs = FakePullRequests::default();
+    prs.open(&repo(), 7, "feature/login");
+    let comments = PreviewComments { pull_requests: &prs };
+    let (project, url) = (shop(), preview_url());
+    let skipped = revision(RevisionStatus::Skipped, Some("`[ -e docs ]` exited 0\nmore"));
+    let ready = revision(RevisionStatus::Ready, None);
+    for (url, address) in [(Some(url.as_str()), url.as_str()), (None, "http://shop.internal")] {
+        let told = |latest| {
+            let note = PreviewNote { url, ..note(&project, Some(latest), "") };
+            block_on(comments.tell(&repo(), &note)).unwrap();
+            let on = prs.comments(7);
+            assert_eq!(on.len(), 1, "{on:?}");
+            on[0].clone()
+        };
+        let body = told(&skipped);
+        for part in [
+            "| Skipped: `` `[ -e docs ]` exited 0 `` | None | `rev_7` at `1a2b3c4` |",
+            "There is no preview: the newest push was skipped, and nothing deployed before it answers.",
+        ] {
+            assert!(body.contains(part), "{part} is not in {body}");
+        }
+        for absent in ["http", "shop.internal", "It opens for", "is private", "Smoke test"] {
+            assert!(!body.contains(absent), "{absent} is in {body}");
+        }
+        let body = told(&ready);
+        assert!(body.contains("| Ready |") && body.contains(address), "{body}");
+        assert!(!body.contains("There is no preview"), "{body}");
+    }
+}
+
+#[test]
+fn a_skipped_push_leaves_the_address_of_the_preview_from_before() {
+    let (project, url) = (shop(), preview_url());
+    let skipped = revision(RevisionStatus::Skipped, Some("`[ -e docs ]` exited 0"));
+    let before = Revision {
+        id: RevisionId::parse("rev_6").unwrap(),
+        commit: Some("9f8e7d6c5b4a39281706f5e4d3c2b1a098765432".to_owned()),
+        ..revision(RevisionStatus::Ready, None)
+    };
+    let kept = PreviewNote { before: Some(&before), ..note(&project, Some(&skipped), &url) };
+    let from_before =
+        "The newest push was skipped, so the preview is the one from before: `rev_6` at `9f8e7d6`. ";
+    let body = comment_body(&kept);
+    for part in [
+        format!("| Skipped: `` `[ -e docs ]` exited 0 `` | {url} | `rev_7` at `1a2b3c4` |"),
+        format!("{from_before}It opens for people signed in with GitHub"),
+    ] {
+        assert!(body.contains(&part), "{part} is not in {body}");
+    }
+    let body = comment_body(&PreviewNote { url: None, ..kept });
+    for part in ["| Private: `http://shop.internal` |", &format!("{from_before}shop is private: ")] {
+        assert!(body.contains(part), "{part} is not in {body}");
+    }
+    assert!(!body.contains("https://"), "{body}");
 }
 
 /// Two teams' projects of one name on one repository: the second does not put its link where the first's was.
