@@ -240,6 +240,62 @@ fn follows_sshds_ports_within_a_minute_and_leaves_who_is_blocked() {
     assert_eq!(std::fs::read_to_string(server.at("set")).unwrap(), "203.0.113.7");
 }
 
+/// sshd's settings of two ports, with these three as they are given.
+fn settings(dns: &str, pam: &str, keyboard: &str) -> String {
+    let ports = TWO_PORTS.replace("usepam yes\n", "");
+    format!("{ports}usepam {pam}\nkbdinteractiveauthentication {keyboard}\nusedns {dns}\n")
+}
+
+#[test]
+fn says_once_that_wrong_passwords_through_keyboard_interactive_are_not_counted_and_blocks_as_before() {
+    let server = Server::made();
+    server.write("settings", &settings("yes", "yes", "yes"));
+    let mut guard = server.guard();
+    assert_eq!(server.looks(&mut guard, 0, 200), [HOST_NAMES]);
+    server.logs(&failure(GUESSER), [201; 5]);
+    assert_eq!(server.looks(&mut guard, 205, 205), [""; 0]);
+    assert_eq!((server.blocked().len(), server.report()), (1, Some((true, 1))));
+    let told = std::fs::read_to_string(server.at("run/weft-runtime/ssh-guard.json")).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&told).unwrap().as_object().unwrap().len(), 3, "{told}");
+
+    // sshd that cannot be asked does not say that it is over.
+    server.program("sshd", "exit 255");
+    assert_eq!(server.looks(&mut guard, 206, 260).len(), 1, "of sshd alone");
+    server.program("sshd", SSHD);
+    assert_eq!(server.looks(&mut guard, 261, 320), [""; 0]);
+
+    server.write("settings", &settings("no", "yes", "yes"));
+    assert_eq!(server.looks(&mut guard, 321, 380), [""; 0]);
+    server.write("settings", &settings("yes", "yes", "yes"));
+    assert_eq!(server.looks(&mut guard, 381, 500), [HOST_NAMES], "said again after it was over");
+}
+
+#[test]
+fn says_nothing_of_uncounted_passwords_where_one_of_the_three_settings_is_no() {
+    for (dns, pam, keyboard) in [("no", "yes", "yes"), ("yes", "no", "yes"), ("yes", "yes", "no")] {
+        let server = Server::made();
+        server.write("settings", &settings(dns, pam, keyboard));
+        assert_eq!(server.looks(&mut server.guard(), 0, 60), [""; 0], "{dns} {pam} {keyboard}");
+    }
+}
+
+#[test]
+fn says_nothing_of_uncounted_passwords_and_asks_sshd_nothing_while_it_is_off() {
+    let server = Server::connected();
+    server.write("settings", &settings("yes", "yes", "yes"));
+    let mut guard = server.guard();
+    assert_eq!(server.looks(&mut guard, 0, 60), [""; 0]);
+    assert_eq!(server.calls(), [""; 0]);
+    server.write("ssh-guard", "on");
+    assert_eq!(server.looks(&mut guard, 61, 120), [HOST_NAMES]);
+    server.write("ssh-guard", "off");
+    server.remove("calls");
+    assert_eq!(server.looks(&mut guard, 121, 180), [""; 0]);
+    assert!(!server.calls().iter().any(|call| call.starts_with("sshd")), "{:?}", server.calls());
+    server.write("ssh-guard", "on");
+    assert_eq!(server.looks(&mut guard, 181, 240), [HOST_NAMES], "on again, it says so again");
+}
+
 #[test]
 fn makes_no_table_and_leaves_one_that_is_there_where_sshd_cannot_be_asked() {
     let server = Server::made();
