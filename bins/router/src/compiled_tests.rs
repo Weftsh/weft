@@ -1,3 +1,5 @@
+use std::os::unix::fs::symlink;
+
 use serde_json::json;
 use weft_contracts::RouteEnvironment;
 use weft_domain::ConfigKind;
@@ -59,4 +61,25 @@ fn compiles_each_revision_the_table_names_once_and_one_named_again_afresh() {
     state.compiled(&pushed).unwrap();
     let [back] = routed(dir.path(), &state, ["rev_1"]);
     assert!(state.compiled(&back).is_ok(), "rolled back");
+}
+
+/// The variables may be keys a route adds to a request, so a request without them is not to be sent on.
+#[test]
+fn compiles_no_routes_while_their_variables_cannot_be_read_and_remembers_nothing_of_it() {
+    let dir = TempDir::new("compiled-unread");
+    let state = RouterState::new(dir.path());
+    let [shop, preview] = routed(dir.path(), &state, ["rev_1", "rev_2"]);
+    let before = state.compiled(&preview).unwrap();
+    // A link that points to itself: there, and no read of it works, for root neither.
+    let kept =
+        ["rev_1", "rev_2"].map(|revision| dir.path().join(format!("builds/shop/{revision}.route-env.json")));
+    for path in &kept {
+        symlink(path, path).unwrap();
+    }
+    let reason = state.compiled(&shop).unwrap_err();
+    assert!(reason.starts_with(&format!("cannot read {}: ", kept[0].display())), "{reason}");
+    assert!(Arc::ptr_eq(&before, &state.compiled(&preview).unwrap()), "compiled before, and served on");
+    std::fs::remove_file(&kept[0]).unwrap();
+    std::fs::write(&kept[0], "{}").unwrap();
+    assert!(state.compiled(&shop).is_ok(), "read again at the next request");
 }
