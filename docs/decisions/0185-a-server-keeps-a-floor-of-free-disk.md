@@ -33,6 +33,10 @@ snapshot and log of the server is, as Kubernetes' kubelet keeps one for a node (
   in what is short (bytes, or files when it is inodes) since the measure before, if any grew at all. It does so at each
   look while the disk stays under the floor. An app that wrote nothing is never stopped: stopping it frees nothing,
   since its files are kept.
+- **A look that failed is no measure** (2360): an app whose folder or output the system could not read, by an I/O error or
+  for want of a file descriptor, is left out of that look, not counted as 0 bytes, or all it wrote before would read as
+  growth at the next. Where the app itself kept Weft from looking (a folder closed, moved or removed), what was counted
+  stands, so no app takes itself out of the floor.
 - **What an app prints is held to a size** (Changed 21 December 2026: the file its output goes to grew for as long as
   it ran, was not counted here, and stayed after it stopped). The agent reads it every second, sends its lines and
   frees what it sent; of what the control plane has not taken, it keeps the newest 256 MB, as much as of a project's

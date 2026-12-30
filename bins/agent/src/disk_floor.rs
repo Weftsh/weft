@@ -23,6 +23,7 @@ use weft_folders::Folder;
 
 use crate::Agent;
 use crate::builds_here::remove_build;
+use crate::disk::{is_the_apps_doing, unless_gone, walk};
 
 /// How long a build no routing table here names is kept at least: one just made is reported before any table names it.
 const KEPT_AT_LEAST: Duration = Duration::from_secs(60 * 60);
@@ -229,7 +230,8 @@ impl Agent {
     }
 
     /// What each app running here has written in its folder, what its output takes of the disk, and the same of each
-    /// service, measured now; `None` when the runtime cannot tell what runs.
+    /// service, measured now; `None` when the runtime cannot tell what runs. One that cannot be measured is left out, so
+    /// that it is judged by looks that worked alone.
     fn measured(&self) -> Option<Measured> {
         let builds = self.config.data_dir.join("builds");
         let written = self
@@ -238,7 +240,11 @@ impl Agent {
             .into_iter()
             .filter_map(|(key, outputs)| {
                 let (project, revision) = key.split_once('/')?;
-                let mut written = written(&builds.join(project), revision)?;
+                let written = written(&builds.join(project), revision).unwrap_or_else(|error| {
+                    tracing::warn!(project, revision, %error, "cannot tell what an app wrote in its folder");
+                    None
+                });
+                let mut written = written?;
                 outputs.into_iter().for_each(|bytes| written.count(bytes));
                 Some((key, written))
             })
@@ -325,15 +331,21 @@ fn keep_reserve(data_dir: &Path) {
 }
 
 /// What the app built in `<builds>/<revision>` wrote in its folder since its build was kept there (its
-/// `<revision>.deploy.json`): every file changed since, no folder left out. None when it has no build here.
-fn written(builds: &Path, revision: &str) -> Option<Written> {
+/// `<revision>.deploy.json`): every file changed since, no folder left out. None when it has no build here. An error where
+/// the system could not look at all of it: what it did not see would read as growth at the next look. Where the app itself
+/// kept it from looking, what was counted stands, or an app could take itself out of the floor.
+fn written(builds: &Path, revision: &str) -> std::io::Result<Option<Written>> {
     let kept = builds.join(format!("{revision}.deploy.json"));
-    let since = std::fs::metadata(kept).and_then(|file| file.modified()).ok()?;
+    let Some(since) = unless_gone(std::fs::metadata(kept).and_then(|file| file.modified()))? else {
+        return Ok(None);
+    };
     let mut written = Written::default();
-    if let Ok(build) = Folder::open(&builds.join(revision)) {
-        drop(crate::disk::walk(&build, since, MOST_ENTRIES, |_| true, |_, bytes| written.count(bytes)));
+    let looked = Folder::open(&builds.join(revision))
+        .and_then(|build| walk(&build, since, MOST_ENTRIES, |_| true, |_, bytes| written.count(bytes)));
+    match looked {
+        Err(error) if !is_the_apps_doing(&error) => Err(error),
+        _ => Ok(Some(written)),
     }
-    Some(written)
 }
 
 #[cfg(test)]
