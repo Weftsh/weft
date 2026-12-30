@@ -1,5 +1,6 @@
 use weft_contracts::{AgentMinute, SentLine};
 use weft_ports::SignatureCheck as _;
+use weft_testkit::time_that_ran::Limit;
 
 use super::*;
 
@@ -153,10 +154,10 @@ fn gives_up_on_a_call_whose_wait_is_longer_than_it_waits() {
     let longer = again::MOST_WAITED.as_secs() + 1;
     let caught = std::thread::spawn(move || answering(&listener, &[held_back(longer)]));
     let client = Client::new(&base, "wsa1.key", "srv_1", (None, None), None, dir.path());
-    let started = std::time::Instant::now();
+    let limit = Limit::of(std::time::Duration::from_secs(10));
     let error = client.renew("job_1", Vec::new()).unwrap_err();
     assert_eq!(error.code, ErrorCode::RateLimited, "{}", error.message);
-    assert!(started.elapsed() < std::time::Duration::from_secs(10), "it did not wait");
+    assert!(!limit.is_over(), "it did not wait");
     assert_eq!(caught.join().unwrap().len(), 1);
 }
 

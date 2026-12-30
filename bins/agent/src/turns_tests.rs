@@ -2,7 +2,7 @@
 //! the model that it is of.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::json;
 use weft_adapter_fakes::{ManualClock, MemoryRuntime};
@@ -10,6 +10,7 @@ use weft_contracts::Upstreams;
 use weft_domain::{ConfigKind, DeploySpec, Service, ServiceKind};
 use weft_ports::{ProcessStatus, Runtime};
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
 use super::super::Apps;
 use super::Turns;
@@ -83,9 +84,9 @@ impl Server {
 
 /// Whether `so` within a few seconds.
 fn soon(so: impl Fn() -> bool) -> bool {
-    let started = Instant::now();
+    let limit = Limit::of(Duration::from_secs(5));
     while !so() {
-        if started.elapsed() > Duration::from_secs(5) {
+        if limit.is_over() {
             return false;
         }
         std::thread::sleep(Duration::from_millis(5));

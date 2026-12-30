@@ -4,12 +4,13 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use weft_adapter_fakes::{MemoryRuntime, ScriptedRunner};
 use weft_ports::{CommandError, CommandOutcome, CommandRunner, CommandSpec, Runtime};
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
 use crate::Agent;
 use crate::claimed::beside_a_job::{assigned, build, routing, running, soon, stays};
@@ -47,11 +48,8 @@ impl Plane {
                 let word: Value = serde_json::from_str(sent).unwrap();
                 says.words.lock().unwrap().push(word.get("stopped").cloned().unwrap_or_else(|| json!([])));
             }
-            let held = Instant::now();
-            while first.contains("/agent/claim ")
-                && says.holds.load(Ordering::SeqCst)
-                && held.elapsed() < LONG
-            {
+            let limit = Limit::of(LONG);
+            while first.contains("/agent/claim ") && says.holds.load(Ordering::SeqCst) && !limit.is_over() {
                 std::thread::sleep(Duration::from_millis(5));
             }
             if first.contains("/agent/routes") && !says.older.lock().unwrap().is_empty() {
@@ -88,7 +86,7 @@ impl Held {
 impl CommandRunner for Held {
     fn run(&self, _spec: &CommandSpec<'_>) -> Result<CommandOutcome, CommandError> {
         self.began.send(()).unwrap();
-        self.ends.lock().unwrap().recv_timeout(LONG).unwrap();
+        Limit::of(LONG).recv(&self.ends.lock().unwrap()).unwrap();
         let output_tail = String::new();
         Ok(CommandOutcome { succeeded: true, exit_code: Some(0), timed_out: false, output_tail })
     }
@@ -147,7 +145,7 @@ fn a_build_that_is_under_way_as_its_project_stops_starts_nothing_and_holds_the_w
     runtime.as_started(move |id| starts.lock().unwrap().push(id.to_owned()));
     std::thread::scope(|scope| {
         let working = scope.spawn(|| built(&agent, "rev_2"));
-        begins.recv_timeout(LONG).unwrap();
+        Limit::of(LONG).recv(&begins).unwrap();
         plane.says(stopped(1, None));
         soon("what ran was not ended while a build ran", || {
             agent.keep_house();
@@ -293,13 +291,13 @@ fn says_nothing_while_what_an_older_table_routed_is_about_to_start_and_waits_for
     runtime.as_started(move |id| {
         if id.starts_with("prj_0") {
             begun.send(()).unwrap();
-            goes.lock().unwrap().recv_timeout(LONG).unwrap();
+            Limit::of(LONG).recv(&goes.lock().unwrap()).unwrap();
         }
     });
     agent.read_again().unwrap();
     std::thread::scope(|scope| {
         let house = scope.spawn(|| agent.apps.keep_routed(false));
-        begins.recv_timeout(LONG).unwrap();
+        Limit::of(LONG).recv(&begins).unwrap();
         plane.says(beside(stopped(1, None)));
         agent.read_again().unwrap();
         assert!(stays(|| numbers(&agent).is_empty()), "its worker is to start next");
@@ -311,7 +309,7 @@ fn says_nothing_while_what_an_older_table_routed_is_about_to_start_and_waits_for
         agent.table_for_the_house();
         runtime.exit("prj_0.rev_0.worker", Some(1), "boom");
         let house = scope.spawn(|| agent.apps.keep_routed(false));
-        begins.recv_timeout(LONG).unwrap();
+        Limit::of(LONG).recv(&begins).unwrap();
         assert_eq!(numbers(&agent), [1], "the other app is slow to start");
         go.send(()).unwrap();
         house.join().unwrap();
@@ -354,7 +352,7 @@ fn a_one_off_command_runs_for_a_stopped_project_and_holds_no_word_up() {
     let job = serde_json::from_value(json!({"id": "job_9", "work": work, "lease_seconds": 30})).unwrap();
     std::thread::scope(|scope| {
         let working = scope.spawn(|| agent.do_claimed(&job));
-        begins.recv_timeout(LONG).unwrap();
+        Limit::of(LONG).recv(&begins).unwrap();
         assert_eq!(numbers(&agent), [1]);
         end.send(()).unwrap();
         assert!(matches!(working.join().unwrap(), Ok(crate::Turn::Worked(done)) if done.outcome.is_ok()));

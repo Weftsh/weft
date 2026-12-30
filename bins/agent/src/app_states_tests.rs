@@ -6,6 +6,7 @@ use weft_adapter_fakes::{ManualClock, MemoryRuntime, ScriptedRunner};
 use weft_contracts::{SeenApp, TlsHostStatus};
 use weft_domain::{ConfigKind, DeploySpec, Service, ServiceKind};
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
 use super::*;
 use crate::claimed::tests::{agent_of, answering};
@@ -260,7 +261,7 @@ fn sends_on_whether_its_router_answers_challenges_sent_on_and_nothing_of_it_with
         let agent = agent_of(&data, &control_plane, ScriptedRunner::default(), Arc::default())
             .with_clock(Arc::new(ManualClock::at(NOW)));
         agent.ship_states();
-        let body = told.recv_timeout(Duration::from_secs(10)).unwrap();
+        let body = Limit::of(Duration::from_secs(10)).recv(&told).unwrap();
         serde_json::from_str::<serde_json::Value>(&body).unwrap().get("answers_sent_on_challenges").cloned()
     };
     let says = json!({"generation": 1, "at": NOW, "answers_sent_on_challenges": true});
