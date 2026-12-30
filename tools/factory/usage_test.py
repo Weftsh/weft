@@ -429,7 +429,7 @@ class Kept(Case):
                 self.clock += min(seconds, timeout)
                 if seconds > timeout:
                     raise subprocess.TimeoutExpired("gh", timeout)
-                return answers(argv, timeout=timeout, **more)
+                return answers(argv, timeout=timeout, **more)  # short: only where its caller says so
 
             with self.subTest(seconds=seconds), mock.patch.object(self.hub, "run", side_effect=slow):
                 printed, said = self.run_it()

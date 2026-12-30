@@ -5,9 +5,10 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use weft_adapter_crypto::{Ed25519Signer, sha256_hex};
 use weft_ports::Signer;
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, traced};
 
 use super::*;
+use crate::kept_file::tests::unreadable;
 use crate::release_check::target;
 use crate::release_check::tests::{behind_its_own_certificate, file};
 
@@ -258,4 +259,42 @@ fn takes_a_release_behind_a_certificate_that_the_named_roots_hold() {
     let roots = file(&server.data, "roots.pem", &own);
     server.releases().with_roots(Some(roots)).take("1.4.0", &address).unwrap();
     assert_eq!(server.current(), PathBuf::from("1.4.0"));
+}
+
+#[test]
+fn a_trial_that_cannot_be_read_is_one_of_the_release_that_is_current() {
+    let server = server();
+    unreadable(&server.releases_dir().join(TRIAL));
+    assert_eq!(server.releases().on_trial().as_deref(), Some("1.3.0"));
+}
+
+#[test]
+fn what_it_went_back_from_is_kept_past_an_answered_claim_until_it_could_be_read_and_said() {
+    let server = server();
+    let releases = server.releases();
+    let note = server.releases_dir().join(WENT_BACK);
+    std::fs::write(server.releases_dir().join(TRIAL), "1.3.0\n1\n").unwrap();
+    unreadable(&note);
+
+    // It can be read again by the time the claim is answered, which did not say it all the same.
+    let (said, events) = traced(|| {
+        releases.said_in(|said| {
+            std::fs::remove_file(&note).unwrap();
+            std::fs::write(&note, "1.4.0\nit did not start\n").unwrap();
+            Ok::<_, ()>(said)
+        })
+    });
+
+    assert_eq!(said, Ok(None));
+    let [event] = events.as_slice() else { panic!("one line: {events:?}") };
+    assert_eq!(event.level.as_str(), "ERROR");
+    assert!(event.fields.get("error").is_some_and(|why| why.contains("symbolic links")), "{event:?}");
+    assert_eq!(releases.on_trial(), None, "answered, so the release running is healthy");
+    assert_eq!(
+        releases.said_in(Err::<(), _>).unwrap_err().map(|said| said.version).as_deref(),
+        Some("1.4.0")
+    );
+    let said = releases.said_in(Ok::<_, ()>).unwrap().map(|said| said.why);
+    assert_eq!(said.as_deref(), Some("it did not start"), "said again, as the claim before was not answered");
+    assert_eq!(releases.went_back(), None);
 }

@@ -72,7 +72,7 @@ const READ_BY: [(&str, &str); 13] = [
 ];
 
 /// Files only a crate's own tests read: that crate is tested, and nothing that depends on it.
-const READ_BY_TESTS: [(&str, &str); 52] = [
+const READ_BY_TESTS: [(&str, &str); 54] = [
     // The commands these two show are held to the ones the CLI takes, as a guide's are (`is_a_guide`).
     ("README.md", "weft-cli"),
     ("web/app-sdk/README.md", "weft-cli"),
@@ -97,6 +97,9 @@ const READ_BY_TESTS: [(&str, &str); 52] = [
     // `.config/nextest.toml` runs it before the tests of these two, and of xtask.
     ("tools/lib/linked-tmp.sh", "weft-cli"),
     ("tools/lib/linked-tmp.sh", "weft-folders"),
+    // And these before the container tests: the second holds what the first calls.
+    ("tools/lib/open-tun.sh", "weft-adapter-runc"),
+    ("tools/lib/e2e-server.sh", "weft-adapter-runc"),
     // `tools/walk/needs.sh` reads these two.
     ("crates/adapters/runc/src/network_version.rs", "xtask"),
     ("crates/application/src/install_pasta_keepalive.rs", "xtask"),

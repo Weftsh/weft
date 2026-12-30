@@ -38,7 +38,7 @@ class Stripe(unittest.TestCase):
         self.addCleanup(self.webhook.shutdown)
 
     def ask(self, port, method, path, form=None):
-        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
         self.addCleanup(connection.close)
         connection.request(method, path, form and urlencode(form),
                            {"authorization": "Bearer sk_test_e2e", "stripe-version": "2025-03-31.basil"})

@@ -4,7 +4,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use cucumber::{given, then, when};
 use serde_json::Value;
@@ -22,6 +22,7 @@ use super::comes_to::comes_to;
 use super::https::ANSWERED_WITHIN;
 use super::networked::{DEAF, KEY, Repositories, TOLD, calling_app};
 use super::projects::weft;
+use super::time_that_ran::Limit;
 use crate::world::{TOKEN, Weft};
 
 /// The public address of the scenario's server, so the zone names its apps.
@@ -102,14 +103,14 @@ async fn caller_port(data: &Path, revision: &str) -> u16 {
             .and_then(|text| serde_json::from_slice(&text).ok())
             .unwrap_or_default()
     };
-    let deadline = Instant::now() + ANSWERED_WITHIN;
+    let limit = Limit::of(ANSWERED_WITHIN);
     loop {
         let (given, held) = (read(CALLERS_FILE).ports, read(CALLERS_HELD_FILE).ports);
         if let Some(port) = given.iter().find(|port| port.revision == revision && held.contains(port)) {
             return port.port;
         }
         assert!(
-            Instant::now() < deadline,
+            !limit.is_over(),
             "the router never listened for {revision}'s calls: the agent gave {given:?}, and it listens on {held:?}"
         );
         tokio::time::sleep(Duration::from_millis(20)).await;

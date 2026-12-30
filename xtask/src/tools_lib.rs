@@ -4,7 +4,7 @@
 //! bash takes apart, and no `*.py` under `tools/` may use what Python 3.10 brought (decision 1570). No script under
 //! `tools/` but one may ask bash for whichever job ends next, and none may take a process for ended because its command
 //! line reads empty, or start a program for each process to learn its folder, and one that writes to a repository may not
-//! reach its caller's (`tools_lib_git.rs`). A shell test gives a program a minute to write a file (`tools_lib_waits.rs`), and
+//! reach its caller's (`tools_lib_git.rs`). A shell test gives whatever it waits for a minute (`tools_lib_waits.rs`), and
 //! a Python test gives one a minute for whatever it waits for (`tools_lib_python_waits.rs`).
 
 use std::path::{Path, PathBuf};

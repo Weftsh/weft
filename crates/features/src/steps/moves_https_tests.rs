@@ -7,7 +7,7 @@ use weft_domain::{EnvTarget, Move, MoveCause, MoveId, MovePhase, ProjectId, Serv
 use weft_ports::CertificateAuthority as _;
 use weft_testkit::certificate_authority::ChallengeBoard;
 
-use super::{WITHIN, Waits, comes_right, servers_serve_https};
+use super::{WATCHED, WITHIN, Waits, comes_right, servers_serve_https, watch};
 use crate::world::Weft;
 
 const HOST: &str = "shop.example.com";
@@ -80,6 +80,22 @@ async fn a_router_that_orders_again_and_again_fails_the_step_too() {
     let (said, _) = failed.expect("the step waits for ever");
     assert!(said.starts_with("no certificate; for 60s nothing went on"), "{said}");
     router.abort();
+}
+
+/// A second counts of a halt, which is more than all that is watched: with one limit for it, nothing was looked at after.
+#[tokio::test(start_paused = true)]
+async fn what_is_watched_goes_on_after_a_halt() {
+    let since = Instant::now();
+    let mut looks = 0;
+    watch(async || {
+        looks += 1;
+        let halted = looks == 2;
+        tokio::time::sleep(if halted { Duration::from_secs(62) } else { Duration::from_millis(50) }).await;
+    })
+    .await;
+    let ran = since.elapsed() - Duration::from_secs(62);
+    assert!(ran >= WATCHED - Duration::from_millis(100), "it watched for {ran:?}");
+    assert!(ran <= WATCHED, "the halt made it watch for {ran:?}");
 }
 
 /// shop's production on its way from one server to another, at `phase`.

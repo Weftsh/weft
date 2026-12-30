@@ -11,8 +11,10 @@ note: |
   A limit that is meant for all of them together: `// ast-grep-ignore: one-deadline-for-several-waits` on the line before
   the look at the clock, with why. In a macro such a line is not read: give the look a name with `let` first.
 
-  It does not see a limit over rounds of a plain `loop`, nor `timeout_at(deadline, ..)` and `elapsed()`, which are most
-  often limits for the whole. A test on a paused clock holds those.
+  A `Limit` of the steps (`time_that_ran.rs`) is such a deadline, and `is_over()` the look at it.
+
+  It does not see a limit over rounds of a plain `loop`, nor `timeout_at(deadline, ..)`, `limit.wait_for(..)`, `elapsed()`
+  and `ran()`, which are most often limits for the whole. A test on a paused clock holds those.
 utils:
   # `let deadline = ..`, or beside something else: `let (data, deadline) = ..`.
   binds-the-deadline:
@@ -20,6 +22,9 @@ utils:
     has:
       field: pattern
       any: [{ pattern: $DEADLINE }, { has: { stopBy: end, pattern: $DEADLINE } }]
+    # The limit of `all_come`, which begins anew by itself each time one more has come.
+    # Only where it is the whole value: a deadline beside it begins anew with nothing.
+    not: { has: { field: value, kind: call_expression, has: { field: function, regex: '(^|::)EachComes::within$' } } }
   for-under-one-deadline:
     kind: for_expression
     not:
@@ -45,17 +50,21 @@ utils:
       - { kind: macro_invocation, has: { field: macro, regex: ^panic$ } }
       - { kind: call_expression, has: { field: function, regex: ^panic$ } }
 rule:
-  # The look at the clock, `Instant::now() < deadline`, either way round.
-  kind: binary_expression
   all:
-    - has: { field: operator, regex: ^(<|<=|>|>=)$ }
     - any:
-        - all:
-            - has: { field: left, regex: '(^|::)Instant::now\(\)$' }
-            - has: { field: right, pattern: $DEADLINE }
-        - all:
-            - has: { field: right, regex: '(^|::)Instant::now\(\)$' }
-            - has: { field: left, pattern: $DEADLINE }
+        # The look at the clock, `Instant::now() < deadline`, either way round.
+        - kind: binary_expression
+          all:
+            - has: { field: operator, regex: ^(<|<=|>|>=)$ }
+            - any:
+                - all:
+                    - has: { field: left, regex: '(^|::)Instant::now\(\)$' }
+                    - has: { field: right, pattern: $DEADLINE }
+                - all:
+                    - has: { field: right, regex: '(^|::)Instant::now\(\)$' }
+                    - has: { field: left, pattern: $DEADLINE }
+        # The look at a limit in time that ran.
+        - pattern: $DEADLINE.is_over()
     - any:
         # A count that is waited for: `while answered.len() < enough { assert!(Instant::now() < deadline) }`.
         - inside:

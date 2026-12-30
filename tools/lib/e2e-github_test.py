@@ -23,7 +23,7 @@ class GitHub(unittest.TestCase):
                 running.kill()
 
     def install(self, port, account):
-        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
         self.addCleanup(connection.close)
         connection.request("GET", f"/apps/weft-e2e/installations/create?account={account}&repositories=shop")
         answer = connection.getresponse()

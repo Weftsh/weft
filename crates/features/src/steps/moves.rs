@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use cucumber::{given, then, when};
 use weft_domain::{EnvTarget, Move, MovePhase, TeamId};
@@ -11,6 +11,7 @@ use weft_ports::{MoveStore, ServerStore};
 use super::builds::ask;
 use super::pool::{WITHIN, everyone_calls_in, join, pool, server, watch};
 use super::projects::weft;
+use super::time_that_ran::Limit;
 use super::traffic::answers_go_on;
 use crate::world::{TOKEN, Weft};
 
@@ -155,7 +156,7 @@ fn stopped_before_started(world: &mut Weft, from: String, to: String) {
 #[when(regex = r"^shop's move to (srv_\d+) is over$")]
 async fn the_move_is_over(world: &mut Weft, to: String) {
     let state = world.control_plane.clone().expect("the control plane is not running");
-    let deadline = Instant::now() + WITHIN;
+    let limit = Limit::of(WITHIN);
     loop {
         let moving = state.servers.moving().await.unwrap();
         let Some(shop) = moving.into_iter().find(|m| m.to.as_str() == to && m.phase.in_flight()) else {
@@ -165,7 +166,7 @@ async fn the_move_is_over(world: &mut Weft, to: String) {
         if shop.phase == MovePhase::Started {
             break;
         }
-        assert!(Instant::now() < deadline, "the move of shop to {to} is at {:?}", shop.phase);
+        assert!(!limit.is_over(), "the move of shop to {to} is at {:?}", shop.phase);
         play_part(world, &shop).await;
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
@@ -258,7 +259,7 @@ async fn the_list_says_it_forwards(world: &mut Weft, id: String, domain: String,
 
 #[then(regex = r"^`weft activity` says the move of shop to (srv_\d+) stopped, and why$")]
 async fn the_activity_says_it_stopped(world: &mut Weft, to: String) {
-    let deadline = Instant::now() + WITHIN;
+    let limit = Limit::of(WITHIN);
     let said = format!("stopped moving shop's production to {to}: it stays on");
     let why = format!("{to} could not stage its build:");
     loop {
@@ -266,7 +267,7 @@ async fn the_activity_says_it_stopped(world: &mut Weft, to: String) {
         if outcome.stdout.contains(&said) && outcome.stdout.contains(&why) {
             return;
         }
-        assert!(Instant::now() < deadline, "{}", outcome.stdout);
+        assert!(!limit.is_over(), "{}", outcome.stdout);
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }

@@ -36,7 +36,7 @@ class Cloud(unittest.TestCase):
 
     def ask(self, method, path, body=None, token="e2e"):
         """The status and what was answered, or None when the answer never came."""
-        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)
         try:
             connection.request(method, path, body and json.dumps(body), {"authorization": f"Bearer {token}"})
             answer = connection.getresponse()
