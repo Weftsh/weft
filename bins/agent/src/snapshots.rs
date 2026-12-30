@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::kept_file::read_if_there;
+
 #[derive(Debug)]
 pub(crate) struct Snapshots {
     dir: PathBuf,
@@ -67,13 +69,13 @@ impl Snapshots {
         written.map_err(|e| format!("cannot record the snapshot of {id}: {e}"))
     }
 
-    /// Takes a process's record away and returns it: nothing when there is none, or when it cannot be taken
-    /// away, since a snapshot restored with its record still there could be restored again.
-    pub(crate) fn take(&self, id: &str) -> Option<Record> {
+    /// Takes a process's record away and returns it: none when there is none, or it does not parse. Why not, when it
+    /// cannot be read, or cannot be taken away: a snapshot restored with its record still there could be restored again.
+    pub(crate) fn take(&self, id: &str) -> Result<Option<Record>, String> {
         let path = self.record(id);
-        let bytes = std::fs::read(&path).ok()?;
-        std::fs::remove_file(&path).ok()?;
-        serde_json::from_slice(&bytes).ok()
+        let Some(bytes) = read_if_there(&path).map_err(|e| e.to_string())? else { return Ok(None) };
+        std::fs::remove_file(&path).map_err(|e| format!("its record cannot be taken away: {e}"))?;
+        Ok(serde_json::from_slice(&bytes).ok())
     }
 
     /// The ports frozen apps will wake on.
@@ -153,11 +155,11 @@ mod tests {
         let snapshots = Snapshots::new(data.path());
         snapshots.prepare().unwrap();
         image_in(&snapshots, "prj_1.rev_1.web");
-        assert_eq!(snapshots.take("prj_1.rev_1.web"), None, "an image with no record is not whole");
+        assert_eq!(snapshots.take("prj_1.rev_1.web"), Ok(None), "an image with no record is not whole");
         snapshots.keep("prj_1.rev_1.web", Some(12_345)).unwrap();
         assert_eq!(snapshots.ports(), BTreeSet::from([12_345]));
-        assert_eq!(snapshots.take("prj_1.rev_1.web"), Some(Record { port: Some(12_345) }));
-        assert_eq!(snapshots.take("prj_1.rev_1.web"), None, "taken twice");
+        assert_eq!(snapshots.take("prj_1.rev_1.web"), Ok(Some(Record { port: Some(12_345) })));
+        assert_eq!(snapshots.take("prj_1.rev_1.web"), Ok(None), "taken twice");
         assert!(snapshots.ports().is_empty(), "a woken app's port is still held");
     }
 
