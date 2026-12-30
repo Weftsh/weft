@@ -16,8 +16,9 @@
 (* What goes wrong, at any point: the agent stops, and the next one knows  *)
 (* only what is on the disk and what runs, while the start or stop it      *)
 (* asked for still comes; the container ends; an answer is an old one.     *)
-(* An image that cannot be fetched is a step that does not come. The agent *)
-(* may be one from before the turn until a newer one takes its place.      *)
+(* An image may be one that can never be had. A word of the agent may come *)
+(* after a later one. The agent may be one from before the turn until a   *)
+(* newer one takes its place.                                              *)
 (*                                                                         *)
 (* Flaw is "none", or the one thing done wrong:                            *)
 (* "first": the agent stops the service first and fetches the image then.  *)
@@ -29,13 +30,16 @@
 (* "unread": a change is written whatever the turn is by then.             *)
 (* "busy": a change is written with a backup or a restore in hand.         *)
 (* "unnamed": the word that a service runs does not say on which turn.     *)
+(* "late": the word that comes last counts, also when it is an older one.  *)
+(* "waits": one that ended is not started while the image cannot be had.   *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences
 
-CONSTANTS MaxTurn, MaxWork, MaxRest, Most, Flaw
+CONSTANTS MaxTurn, MaxWork, MaxRest, MayBeLost, Most, Flaw
 
 VARIABLES
     made,       \* made[t + 1]: the image and the password of turn t, each a number that rises
+    lost,       \* the images that can never be had
     rest,       \* the release of Weft that writes the rest of an answer
     deleted,
     works,      \* the backups and restores there were
@@ -47,7 +51,7 @@ VARIABLES
     told,       \* what it was told last, or Nothing: in memory alone
     at,         \* what it is at: "looks", "starting", "stopping", "stopped" (its stop came back) or "fetched"
     asked,      \* the start it asked for, while "starting"
-    said,       \* the turn it said last that the service runs on
+    said,       \* every turn it said that the service runs on: any such word may come late
     written,    \* the turn written beside the data
     here,       \* the image in place, and whether all of it is
     next,       \* the image beside that one, and whether all of it is there, by a mark of its own
@@ -62,7 +66,7 @@ VARIABLES
     ran,        \* the highest turn whose image and password a container had: for the claims
     wrong       \* how often something may go wrong yet
 
-control == <<made, rest, deleted, works, inHand, done>>
+control == <<made, lost, rest, deleted, works, inHand, done>>
 agent == <<knows, told, at, asked>>
 disk == <<written, here, next, data, begun>>
 runtime == <<boxes, on, command, ending, left, ran>>
@@ -81,10 +85,10 @@ Now == [is |-> TRUE, turn |-> Turn, gone |-> deleted, rest |-> rest, work |-> IF
 Has(what, t) == what.image >= Of(t).image /\ what.password >= Of(t).password
 
 Init ==
-    /\ made = <<[image |-> 0, password |-> 0]>> /\ rest = 0 /\ deleted = FALSE
+    /\ made = <<[image |-> 0, password |-> 0]>> /\ lost = {} /\ rest = 0 /\ deleted = FALSE
     /\ works = 0 /\ inHand = FALSE /\ heard = 0
     /\ past = {[Nothing EXCEPT !.is = TRUE]} /\ named = FALSE
-    /\ knows \in BOOLEAN /\ told = Nothing /\ at = "looks" /\ asked = First /\ said = 0
+    /\ knows \in BOOLEAN /\ told = Nothing /\ at = "looks" /\ asked = First /\ said = {0}
     /\ written = 0 /\ here = Whole(0) /\ next = None /\ data = "whole" /\ begun = 0
     /\ boxes = 1 /\ on = First /\ command = FALSE /\ ending = FALSE /\ left = {}
     /\ done = [image |-> 0, password |-> 0] /\ ran = 0 /\ wrong = Most
@@ -99,20 +103,22 @@ Raises(t, kind) ==
     /\ ~inHand \/ Flaw = "busy"
     /\ made' = Append(made, [Of(t) EXCEPT ![kind] = @ + 1])
     /\ done' = [done EXCEPT ![kind] = @ + 1]
+    /\ \/ UNCHANGED lost
+       \/ MayBeLost /\ kind = "image" /\ lost' = lost \cup {Of(t).image + 1}
     /\ UNCHANGED <<rest, deleted, works, inHand>>
 
-Releases == rest < MaxRest /\ rest' = rest + 1 /\ UNCHANGED <<made, deleted, works, inHand, done>>
+Releases == rest < MaxRest /\ rest' = rest + 1 /\ UNCHANGED <<made, lost, deleted, works, inHand, done>>
 
 \* `ServiceOps` has where the service has to stand for it.
 WorkBegins ==
     /\ works < MaxWork /\ ~inHand /\ ~deleted
     /\ works' = works + 1 /\ inHand' = TRUE
-    /\ UNCHANGED <<made, rest, deleted, done>>
+    /\ UNCHANGED <<made, lost, rest, deleted, done>>
 
 \* By the server's word or by its own end.
-WorkEnds == inHand /\ inHand' = FALSE /\ UNCHANGED <<made, rest, deleted, works, done>>
+WorkEnds == inHand /\ inHand' = FALSE /\ UNCHANGED <<made, lost, rest, deleted, works, done>>
 
-Deletes == ~deleted /\ deleted' = TRUE /\ inHand' = FALSE /\ UNCHANGED <<made, rest, works, done>>
+Deletes == ~deleted /\ deleted' = TRUE /\ inHand' = FALSE /\ UNCHANGED <<made, lost, rest, works, done>>
 
 Controls ==
     /\ \/ \E t \in 0..Turn, kind \in {"image", "password"} : Raises(t, kind)
@@ -122,8 +128,8 @@ Controls ==
 
 \* A word that comes after a later one changes nothing.
 Hears ==
-    /\ heard' = IF Flaw = "unnamed" THEN Turn ELSE said
-    /\ heard' > heard
+    /\ \E turn \in said : heard' = IF Flaw = "unnamed" THEN Turn ELSE turn
+    /\ heard' > heard \/ Flaw = "late"
     /\ UNCHANGED <<control, past, named, agent, said, disk, runtime>>
 
 -----------------------------------------------------------------------------
@@ -145,12 +151,13 @@ IsHere == here = Whole(Of(told.turn).image)
 \* The place has no whole image, and the one beside it is: also under a container, after an agent from before the turn.
 IsBeside == ~here.whole /\ next.whole
 
+CanBeHad == Of(told.turn).image \notin lost
+
 \* Beside the image in use, which runs on meanwhile. With none in place, one that is whole beside it is put there first.
 Fetches ==
-    /\ knows /\ IsToRun /\ ~IsHere
-    /\ IF here.whole THEN IsNew ELSE told.turn >= written /\ ~IsBeside
+    /\ knows /\ IsToRun /\ IsNew /\ ~IsHere /\ ~IsBeside
     /\ \/ next.image # Of(told.turn).image /\ next' = [None EXCEPT !.image = Of(told.turn).image]
-       \/ next.image = Of(told.turn).image /\ ~next.whole /\ next' = Whole(next.image)
+       \/ next.image = Of(told.turn).image /\ ~next.whole /\ CanBeHad /\ next' = Whole(next.image)
     /\ UNCHANGED <<control, heard, past, named, agent, said, written, here, data, begun, runtime>>
 
 IsOnTheDisk == IsHere \/ next = Whole(Of(told.turn).image)
@@ -163,11 +170,9 @@ TakesTheTurn ==
     /\ IsOnTheDisk \/ IsBeside \/ Flaw = "first"
     /\ boxes = 0 \/ (told.work = 0 /\ ~command)
 
-Finishes == IsBeside /\ boxes = 0
-
 AsksToStop ==
     /\ at = "looks"
-    /\ \/ knows /\ IsToRun /\ (TakesTheTurn \/ Finishes)
+    /\ \/ knows /\ IsToRun /\ TakesTheTurn
        \/ told.gone /\ data = "whole"
     /\ IF Flaw = "looked" /\ boxes = 0 /\ ~told.gone
        THEN at' = "stopped" /\ UNCHANGED ending
@@ -186,7 +191,7 @@ PutsInPlace ==
     /\ ~here.whole
     /\ \/ knows /\ at = "stopped" /\ next.whole /\ IsToRun /\ UNCHANGED at
        \/ ~knows /\ at = "fetched" /\ at' = "looks"
-    /\ here' = Whole(next.image) /\ next' = None
+    /\ here' = [next EXCEPT !.whole = @ \/ ~knows] /\ next' = None
     /\ UNCHANGED <<control, heard, past, named, knows, told, asked, said, written, data, begun, runtime>>
 
 WritesTheTurn ==
@@ -198,7 +203,7 @@ WritesTheTurn ==
 \* An answer older than what is written starts nothing: its password is an old one, and nothing would tell.
 AsksToStart ==
     /\ at \in {"looks", "stopped"} /\ IsToRun /\ boxes = 0 /\ here.whole
-    /\ IF knows THEN told.turn = written \/ (IsNew /\ ~IsOnTheDisk) ELSE IsHere
+    /\ IF knows THEN told.turn = written \/ (IsNew /\ ~IsOnTheDisk /\ Flaw # "waits") ELSE IsHere
     /\ asked' = [image |-> here.image, password |-> Of(told.turn).password, rest |-> told.rest,
                  turn |-> IF knows /\ IsHere THEN told.turn ELSE on.turn]
     /\ at' = "starting"
@@ -213,8 +218,8 @@ LooksAgain ==
     /\ UNCHANGED <<control, heard, past, named, knows, told, asked, said, disk, runtime>>
 
 Says ==
-    /\ knows /\ at = "looks" /\ IsToRun /\ boxes = 1 /\ said # written
-    /\ said' = written
+    /\ knows /\ at = "looks" /\ IsToRun /\ boxes = 1 /\ written \notin said
+    /\ said' = said \cup {written}
     /\ UNCHANGED <<control, heard, past, named, agent, disk, runtime>>
 
 BeginsTheCommand ==
@@ -235,7 +240,7 @@ Removes ==
 \* One from before the turn goes by the image alone. It looks once, fetches, and puts what it fetched in place with no
 \* second look. That it is whole it knows in memory alone.
 FetchesAsBefore ==
-    /\ ~knows /\ at = "looks" /\ IsToRun /\ boxes = 0 /\ ~IsHere
+    /\ ~knows /\ at = "looks" /\ IsToRun /\ boxes = 0 /\ ~IsHere /\ CanBeHad
     /\ next' = [None EXCEPT !.image = Of(told.turn).image] /\ at' = "fetched"
     /\ UNCHANGED <<control, heard, past, named, knows, told, asked, said, written, here, data, begun, runtime>>
 
@@ -313,14 +318,15 @@ TypeOK ==
     /\ Turn \in 0..MaxTurn /\ rest \in 0..MaxRest /\ works \in 0..MaxWork /\ heard \in 0..MaxTurn
     /\ deleted \in BOOLEAN /\ inHand \in BOOLEAN /\ named \in BOOLEAN /\ knows \in BOOLEAN
     /\ told \in past \cup {Nothing} /\ at \in {"looks", "starting", "stopping", "stopped", "fetched"}
-    /\ asked \in Specs /\ on \in Specs /\ left \subseteq Specs /\ said \in 0..MaxTurn /\ written \in 0..MaxTurn
+    /\ asked \in Specs /\ on \in Specs /\ left \subseteq Specs /\ said \subseteq 0..MaxTurn /\ written \in 0..MaxTurn
     /\ here \in Images /\ next \in Images /\ data \in {"whole", "gone"} /\ begun \in 0..MaxWork
     /\ boxes \in Nat /\ command \in BOOLEAN /\ ending \in BOOLEAN /\ ran \in 0..MaxTurn /\ wrong \in 0..Most
+    /\ lost \subseteq 1..MaxTurn
 
 OneOnTheData == boxes <= 1
 KeepsItsData == data = "gone" => deleted
 NoChangeIsLost == Of(Turn) = done
-SaidToRunOnWhatItRan == said <= ran /\ heard <= ran
+SaidToRunOnWhatItRan == \A turn \in said \cup {heard} : turn <= ran
 
 RaisedAlone == [][made' # made => (~deleted /\ ~inHand)]_vars
 
@@ -337,9 +343,12 @@ CutsNoWorkShort == [][(Stops /\ boxes > 0) => (told.work = 0 /\ ~command)]_vars
 \* An agent that knows of turns has a whole image on the disk at every moment, and exchanges none that runs.
 KeepsAnImage == [][(knows /\ (here.whole \/ next.whole)) => (here.whole \/ next.whole)']_vars
 ExchangesNoneThatRuns == [][(knows /\ here' # here) => boxes = 0]_vars
-SaysWhatRuns == [][said' # said => (boxes = 1 /\ Has(on, said'))]_vars
+SaysWhatRuns == [][said' # said => (boxes = 1 /\ \A turn \in said' \ said : Has(on, turn))]_vars
+HeardNeverFalls == [][heard' >= heard]_vars
 
 IsOnTheNewest == boxes = 1 /\ Has(on, Turn) /\ written = Turn /\ heard = Turn
-RunsOnTheNewest == <>[](wrong > 0 \/ ~knows \/ deleted \/ IsOnTheNewest)
+RunsOnTheNewest == <>[](wrong > 0 \/ ~knows \/ deleted \/ Of(Turn).image \in lost \/ IsOnTheNewest)
+\* Only an agent from before the turn leaves no whole image (`KeepsAnImage`). There is nothing to start then.
+RunsAgain == <>[](wrong > 0 \/ ~knows \/ deleted \/ ~(here.whole \/ next.whole) \/ boxes = 1)
 DeletedIsGone == <>[](wrong > 0 \/ ~deleted \/ (boxes = 0 /\ data = "gone"))
 =============================================================================
