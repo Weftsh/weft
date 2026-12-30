@@ -1,0 +1,40 @@
+# Throwaway (issue 2288): whether nextest, as an ordinary user, may end a hanging test that runs under sudo.
+name: Trial 2288
+on:
+  push:
+    branches: [claude/issue-2288-trial]
+permissions:
+  contents: read
+jobs:
+  hang:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-nextest@0.9.154
+      - name: A hanging test, under sudo and not
+        shell: bash
+        run: |
+          id; cat /etc/os-release | head -2; sudo --version | head -1
+          mkdir -p /tmp/hang/src /tmp/hang/.config && cd /tmp/hang
+          printf '[package]\nname = "hang"\nversion = "0.0.0"\nedition = "2021"\n' > Cargo.toml
+          cat > src/lib.rs << 'RS'
+          #[test]
+          fn hangs() {
+              println!("what it had said");
+              let _ = std::process::Command::new("sleep").arg("77777").status();
+          }
+          #[test]
+          fn passes() {}
+          RS
+          printf '[profile.default]\nslow-timeout = { period = "3s", terminate-after = 2 }\n' > .config/nextest.toml
+          cargo nextest run --no-run
+          echo "== as the user"
+          timeout 60 cargo nextest run --status-level fail --no-fail-fast; echo "exit $?"
+          ps -eo pid,ppid,user,args | grep -E "77777|hang-" | grep -v grep || echo "nothing left"
+          echo "== under sudo"
+          export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="sudo -n --preserve-env=LLVM_PROFILE_FILE"
+          timeout -k 5 60 cargo nextest run --status-level fail --no-fail-fast; echo "exit $?"
+          ps -eo pid,ppid,pgid,user,args | grep -E "77777|hang-" | grep -v grep || echo "nothing left"
+          sudo pkill -f 77777 || true
