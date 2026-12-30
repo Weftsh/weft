@@ -16,7 +16,7 @@ jobs:
       - name: A hanging test, under sudo and not
         shell: bash
         run: |
-          id; cat /etc/os-release | head -2; sudo --version | head -1
+          set +e; id; cat /etc/os-release | head -2; sudo --version | head -1
           mkdir -p /tmp/hang/src /tmp/hang/.config && cd /tmp/hang
           printf '[package]\nname = "hang"\nversion = "0.0.0"\nedition = "2021"\n' > Cargo.toml
           cat > src/lib.rs << 'RS'
