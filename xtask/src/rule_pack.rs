@@ -22,6 +22,8 @@ mod attributes;
 #[path = "rule_pack_macros.rs"]
 mod macros;
 use macros::Opened;
+#[path = "rule_pack_names.rs"]
+mod names;
 #[path = "rule_pack_past.rs"]
 mod past;
 #[path = "rule_pack_spellings.rs"]
@@ -44,6 +46,7 @@ const CASES: &str = ".unslop/ast-grep/tests";
 
 /// Tests the rules against their cases, then reads every file in a language that has any: what a rule finds fails the gate.
 pub(crate) fn check(root: &Path, mode: Mode) -> Result {
+    names::check(root)?;
     let bare = untested(&stems(&root.join(RULES))?, &stems(&root.join(CASES))?);
     if !bare.is_empty() {
         return Err(format!(
@@ -233,13 +236,22 @@ fn program(root: &Path, mode: Mode) -> Result<Option<String>> {
     }
 }
 
-/// The release `.unslop/requirements.txt` pins.
+/// The release `.unslop/requirements.txt` pins. One that is not exact is refused: what CI installs would change by itself.
 fn pinned(root: &Path) -> Result<String> {
     let text = std::fs::read_to_string(root.join(REQUIREMENTS))?;
-    text.lines()
+    let release = text
+        .lines()
         .find_map(|line| line.trim().strip_prefix("ast-grep-cli=="))
-        .map(str::to_owned)
-        .ok_or_else(|| format!("{REQUIREMENTS} pins no `ast-grep-cli==<release>`").into())
+        .ok_or_else(|| format!("{REQUIREMENTS} pins no `ast-grep-cli==<release>`"))?;
+    let number = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
+    if !release.split('.').all(number) {
+        return Err(format!(
+            "{REQUIREMENTS} pins `ast-grep-cli=={release}`: write an exact release, numbers between dots, and nothing \
+             after it"
+        )
+        .into());
+    }
+    Ok(release.to_owned())
 }
 
 /// The release of the ast-grep `program` names, if it runs: `ast-grep --version` says `ast-grep 0.51.3`.
