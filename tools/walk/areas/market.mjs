@@ -296,7 +296,9 @@ await step("the dashboard deletes a service that cannot be backed up only once a
     await remove.click();
     await dialog.getByRole("alert").filter({ hasText: "it has no bucket for its backups" }).waitFor();
     await box.click();
-    await dialog.getByText("It has no complete backup, so all it holds is lost.").first().waitFor();
+    // The whole text: the refusal ends with the same sentence.
+    await dialog.getByText("It has no complete backup, so all it holds is lost.", { exact: true }).waitFor();
+    equal(await dialog.getByRole("alert").count(), 0, "refusals on screen once the box is ticked");
     for (const width of [1280, 375]) {
       await page.setViewportSize({ width, height: 812 });
       equal(await sideways(page), 0, `pixels it scrolls sideways at ${width}`);
