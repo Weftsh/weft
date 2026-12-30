@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { expect, type Page, type Route } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
-import { asOperator, claim, report, reveal, test } from "./fixtures.ts";
+import { asOperator, claim, drawn, report, reveal, test } from "./fixtures.ts";
 
 const { Given, When, Then } = createBdd(test);
 
@@ -117,12 +117,12 @@ When(
 
 When("I reload the dashboard", async ({ page }) => {
   await page.goto("/");
-  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  await drawn(page);
 });
 
 When("I reload the project page", async ({ page }) => {
   await page.reload();
-  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  await drawn(page);
 });
 
 Then("the {string} form is closed", async ({ page }, action: string) => {

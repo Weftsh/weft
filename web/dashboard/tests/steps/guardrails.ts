@@ -12,7 +12,7 @@ import {
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
-import { reveal, test } from "./fixtures.ts";
+import { drawn, reveal, test } from "./fixtures.ts";
 import { type Opened, pagesNamed } from "./page-reads.ts";
 
 const { When, Then } = createBdd(test);
@@ -33,8 +33,7 @@ async function signIn(page: Page, login: string): Promise<void> {
   await page.getByRole("link", { name: "Continue with GitHub" }).click();
   await page.getByLabel("GitHub login").fill(login);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
-  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  await drawn(page);
 }
 
 /** Signs in and watches the page from there. */
@@ -73,7 +72,7 @@ When(
     const surfaces = pagesNamed(pages).filter(({ tab, name }) => !tab || (name !== "Plan" && name !== "Alerts"));
     for (const { href } of surfaces) {
       await page.goto(href);
-      await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+      await drawn(page);
       await noteButtons(href);
     }
     tour.current = { ...made, pages: surfaces.filter(({ tab }, at) => !tab || at === 0) };
@@ -138,7 +137,7 @@ Then("no page scrolls sideways at the guardrail widths", async ({ page }) => {
   expect(tour.current!.pages, "pages to look at").not.toEqual([]);
   for (const { href } of tour.current!.pages) {
     await page.goto(href);
-    await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+    await drawn(page);
     await assertNoHorizontalOverflow(page, GUARDRAIL_VIEWPORTS, 800);
   }
 });
@@ -146,7 +145,7 @@ Then("no page scrolls sideways at the guardrail widths", async ({ page }) => {
 Then("list and picker rows stay left-aligned", async ({ page }) => {
   expect(tour.current?.openedPicker, "picker was opened with options").toBe(true);
   await page.goto("/");
-  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  await drawn(page);
   await reveal(page, "New project");
   const list = page.getByRole("listbox", { name: "Repositories Weft can read" });
   await expect(list.getByRole("option").first()).toBeVisible({ timeout: 15_000 });

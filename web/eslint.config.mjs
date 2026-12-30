@@ -89,6 +89,15 @@ const LOOKS_AFTER_RELOAD = {
     "A reload may put the old scroll position back, and what stands at the page's top is then out of view with nothing wrong. Open the page anew: `await page.goto(page.url())`.",
 };
 
+// The guardrails opened each tab of a project and waited until nothing was busy. The page's file says nothing of that, so
+// a look before React had started found an empty page: no button to check, and on a tab with none that must be there,
+// nothing said so (issue 2302). "The page does not show that token" passed on an empty page the same way.
+const LOOKS_BEFORE_DRAWN = ["Literal[value=/aria-busy/]", "TemplateElement[value.raw=/aria-busy/]"].map((busy) => ({
+  selector: `ExpressionStatement[expression.argument.callee.property.name=/^(goto|reload)$/] + :matches(ExpressionStatement, ReturnStatement):has(CallExpression[callee.property.name='toHaveCount']) ${busy}`,
+  message:
+    "Nothing is busy on a page that React has not started on yet, so this may look at an empty one. Wait with `drawn(page)` (dashboard/tests/steps/fixtures.ts), or first for something that only the drawn page has.",
+}));
+
 // The Edit form of a variable ticked its boxes from an answer kept from an earlier visit, and Save, which writes the whole
 // variable, took production's value away again after somebody had set it (decision 0263). Two forms were found so after
 // the others had each been put inside a wrapper that knew: a form now names the read it starts from in its own file.
@@ -174,7 +183,9 @@ export default defineConfig(
   },
   {
     files: ["dashboard/tests/**/*.ts"],
-    rules: { "no-restricted-syntax": ["error", ...PASSES_MINUTES, CLOCK_TOO_LATE, LOOKS_AFTER_RELOAD] },
+    rules: {
+      "no-restricted-syntax": ["error", ...PASSES_MINUTES, CLOCK_TOO_LATE, LOOKS_AFTER_RELOAD, ...LOOKS_BEFORE_DRAWN],
+    },
   },
   {
     languageOptions: { globals: { ...globals.browser, ...globals.node } },

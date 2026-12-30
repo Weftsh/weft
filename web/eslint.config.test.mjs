@@ -1,7 +1,7 @@
 // The lints that keep the page's frame from hiding what is too wide for it, a long word from being told not to wrap,
 // a refusal from squeezing the text beside it, a button from keeping one name while its words change, a page from reading itself again on a timer of its own, a scenario from
 // firing every timer of minutes in turn, a step from a clock the page's timers do not follow or
-// from looking what is in view on a page it reloaded, and a form from starting from an answer that may be old
+// from looking what is in view on a page it reloaded or at a page that is not drawn yet, and a form from starting from an answer that may be old
 // (eslint.config.mjs): on the text that made each necessary, and on what they must leave alone.
 
 import assert from "node:assert/strict";
@@ -237,6 +237,39 @@ test("a step may not reload a page and then look what is in view", async () => {
 });
 `;
   for (const text of [anew, unseen, apart]) assert.deepEqual(await saidOf(text, steps), [], text);
+});
+
+test("a step may not take a page it just opened for drawn because nothing on it is busy", async () => {
+  const steps = "dashboard/tests/steps/guardrails.ts";
+  const opens = `When("I open every tab", async ({ page }) => {
+  for (const { href } of surfaces) {
+    await page.goto(href);
+    await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+    await noteButtons(href);
+  }
+});
+`;
+  for (const step of [
+    opens,
+    opens.replace("goto(href)", "reload()"),
+    opens.replace("await expect", "return expect"),
+    opens.replace("'[aria-busy=\"true\"]'", "`main [aria-busy='true']`"),
+  ]) {
+    const [message, ...more] = await saidOf(step, steps);
+    assert.match(message ?? "", /React has not started.*`drawn\(page\)`/, step);
+    assert.deepEqual(more, [], step);
+  }
+  const waits = opens.replace("await expect(page.locator('[aria-busy=\"true\"]')).toHaveCount(0)", "await drawn(page)");
+  const first = opens.replace("(href);\n", '(href);\n    await expect(page.getByRole("heading")).toBeVisible();\n');
+  // One step opens, the next one waits: what came between them is not known here.
+  const apart = `When("I open it", async ({ page }) => {
+  await page.goto("/");
+});
+Then("it is read", async ({ page }) => {
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+});
+`;
+  for (const text of [waits, first, apart]) assert.deepEqual(await saidOf(text, steps), [], text);
 });
 
 test("a form names the read it is filled from", async () => {

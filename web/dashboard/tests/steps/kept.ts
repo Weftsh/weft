@@ -9,13 +9,11 @@ import { createBdd } from "playwright-bdd";
 
 import { ENTRY, type Kept } from "../../src/kept-draw.ts";
 import { projectHref, SERVERS_HREF } from "../../src/links.ts";
-import { asOperator, S3, test } from "./fixtures.ts";
+import { asOperator, drawn, S3, test } from "./fixtures.ts";
 import { pagesNamed } from "./page-reads.ts";
 import { connect, row, thatServer } from "./servers.ts";
 
 const { Given, When, Then } = createBdd(test);
-
-const ready = (page: Page) => expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
 
 const keptText = (page: Page) => page.evaluate((entry) => localStorage.getItem(entry), ENTRY);
 export const kept = async (page: Page) => JSON.parse((await keptText(page)) ?? "null") as Kept | null;
@@ -80,8 +78,7 @@ const seenOn = (project: string): readonly (readonly [path: string, ...reads: st
 
 export async function visit(page: Page, path: string): Promise<void> {
   await page.goto(path);
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
-  await ready(page);
+  await drawn(page);
 }
 
 When("I have seen the servers, the project {string} and the projects", async ({ page }, project: string) => {
