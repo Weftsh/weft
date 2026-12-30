@@ -106,6 +106,17 @@ Then("the form asks for no server", async ({ page }) => {
   await expect(installForm(page).getByLabel("Server")).toHaveCount(0);
 });
 
+Then("the form says before its button {string}", async ({ page }, words: string) => {
+  const line = page.getByText(words);
+  await expect(line).toBeVisible();
+  const button = await installForm(page).getByRole("button", { name: "Install it" }).elementHandle();
+  const before = await line.evaluate(
+    (said, press) => press !== null && said.compareDocumentPosition(press) === Node.DOCUMENT_POSITION_FOLLOWING,
+    button,
+  );
+  expect(before).toBe(true);
+});
+
 When("I name it {string}", async ({ page }, name: string) => {
   await installForm(page).getByLabel("Name").fill(name);
 });

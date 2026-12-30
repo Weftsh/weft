@@ -337,7 +337,8 @@ Each is stated as the code is today, with where it is tracked. "Not tracked" mea
     others' dumps. Where it is the bucket the builds are in, every server of the team can, at any time. A bucket of its
     own, that keeps old versions, is the team's to choose. Not tracked.
 28. **A service is on one server, with no copy of its data.** A lost server leaves only the backups: none where no bucket
-    was named, and otherwise nothing written since the last. Nothing says so as a service is installed (#2359).
+    was named, and otherwise nothing written since the last. The CLI, the API's reference, MCP, the
+    dashboard's form and the page on weft.sh say so before anything is kept in it (#2359).
     Until #2165, a delete takes no last backup by itself either.
 
 ## 6. How it is held

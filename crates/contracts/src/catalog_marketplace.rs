@@ -59,7 +59,7 @@ pub(crate) const PROVISION: Operation = Operation {
     mcp_tool: "provision_marketplace_service",
     title: "Provision a marketplace service",
     effect: Effect::ADDS.outside(),
-    summary: "Provision an Available marketplace template on the team (Coming soon: nothing can be provisioned yet)",
+    summary: "Provision an Available marketplace template on the team. Its data is on one server alone: if that server is lost, only its backups remain (Coming soon: nothing can be provisioned yet)",
     inputs: &[
         Input {
             name: "template",

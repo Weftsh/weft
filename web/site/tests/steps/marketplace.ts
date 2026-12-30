@@ -252,6 +252,12 @@ Then("it says that it is one server with no copies, backed up when you ask or on
   await expect(page.getByText("one server, with no copies, and a backup when you ask or on a schedule")).toBeVisible();
 });
 
+Then("it says that a lost server leaves the last dump, without what was written since", async ({ page }) => {
+  await expect(
+    page.getByText("Lose the server and you have the last dump, without what was written since."),
+  ).toBeVisible();
+});
+
 Then("{string} set to available with no text for it stops the build, and is named", ({}, id: string) => {
   const apps = catalog.apps.filter((app) => app.id === id);
   expect(apps).toHaveLength(1);

@@ -32,6 +32,16 @@ Feature: Marketplace catalog, Self-Hosted Neon, and BYO-S3 backup
     When I run `weft marketplace list`
     Then it prints "running on srv_db (offline: nothing is known of it since 1970-01-01 00:01 UTC)"
 
+  Scenario: A service with no bucket says that nothing of it is backed up
+    Given the service "shop-db" runs on "srv_db", whose agent last called at "1970-01-01 00:01 UTC"
+    When I run `weft marketplace show shop-db`
+    Then it prints "Nothing of it is backed up until `weft marketplace backup-config shop-db` names a bucket and `weft marketplace backup shop-db`, or a schedule, makes a backup."
+    Given a bucket "acme-weft" that the key "AKIAACME" opens with the secret "s3cr3t-acme"
+    And I ran `weft storage connect --endpoint https://s3.eu-central-1.amazonaws.com --region eu-central-1 --bucket acme-weft --access-key-id AKIAACME` with the secret "s3cr3t-acme"
+    And I ran `weft marketplace backup-config shop-db --own-bucket`
+    When I run `weft marketplace show shop-db`
+    Then it does not print "Nothing of it is backed up"
+
   Scenario: A service that is stopped says why
     Given "srv_db" stopped the service "shop-db", as "it was filling its server's disk. Its data is kept."
     When I run `weft marketplace show shop-db`

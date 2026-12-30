@@ -24,6 +24,41 @@ fn shop_db() -> MarketplaceServiceView {
     }
 }
 
+/// The end of what is said of a service that has no backup.
+fn until_one_is_made(name: &str) -> String {
+    format!(
+        "until `weft marketplace backup-config {name}` names a bucket and `weft marketplace backup {name}`, or a \
+         schedule, makes a backup."
+    )
+}
+
+#[test]
+fn a_service_just_made_says_that_a_lost_server_takes_its_data_and_that_it_has_no_backup() {
+    let made = |server: Option<&str>| {
+        let server = server.map(str::to_owned);
+        text(&MarketplaceDone::Provisioned(MarketplaceServiceView { server, ..shop_db() }))
+    };
+    let ends = |on: &str| {
+        format!(
+            "\nIts data is on {on} alone: if that server is lost, only its backups remain. It has none {}",
+            until_one_is_made("shop-db")
+        )
+    };
+    let said = made(Some("srv_1"));
+    assert!(said.ends_with(&ends("srv_1")), "{said}");
+    let said = made(None);
+    assert!(said.ends_with(&ends("one server")), "{said}");
+}
+
+#[test]
+fn only_a_service_with_no_bucket_says_that_nothing_of_it_is_backed_up() {
+    let shown = |has_backup_config| {
+        text(&MarketplaceDone::Shown(MarketplaceServiceView { has_backup_config, ..shop_db() }))
+    };
+    assert!(shown(false).contains("\nNothing of it is backed up until "), "{}", shown(false));
+    assert!(!shown(true).contains("Nothing of it is backed up"), "{}", shown(true));
+}
+
 #[test]
 fn a_service_that_is_stopped_says_why_on_a_line_of_its_own() {
     let shown = |status: &str, detail: Option<&str>| {
@@ -31,7 +66,11 @@ fn a_service_that_is_stopped_says_why_on_a_line_of_its_own() {
         text(&MarketplaceDone::Shown(MarketplaceServiceView { status, detail, ..shop_db() }))
     };
     let stands = |status| {
-        format!("shop-db (neon) is {status} on srv_1. Projects: shop. BYO-S3 backup: not configured.")
+        format!(
+            "shop-db (neon) is {status} on srv_1. Projects: shop. BYO-S3 backup: not configured.\n\
+             Nothing of it is backed up {}",
+            until_one_is_made("shop-db")
+        )
     };
     assert_eq!(shown("running", None), stands("running"));
     let why = "it was filling its server's disk, and was stopped";
@@ -128,12 +167,25 @@ fn a_service_with_an_address_prints_it_and_one_without_prints_what_it_always_did
             text(&MarketplaceDone::Listed(vec![view])),
         ]
     };
-    let stands = "agents (opencode) is running on srv_1. Projects: none. BYO-S3 backup: not configured.";
+    let nothing = |name| format!("Nothing of it is backed up {}", until_one_is_made(name));
+    let lost = |name| {
+        let none = until_one_is_made(name);
+        format!(
+            "Its data is on srv_1 alone: if that server is lost, only its backups remain. It has none {none}"
+        )
+    };
+    let stands = format!(
+        "agents (opencode) is running on srv_1. Projects: none. BYO-S3 backup: not configured.\n{}",
+        nothing("agents")
+    );
     let at = "https://agents-k3vq9x2m.weft.cx";
     assert_eq!(
         said(agents()),
         [
-            format!("Provisioned agents from opencode on srv_1. Status: running. Its address: {at}"),
+            format!(
+                "Provisioned agents from opencode on srv_1. Status: running. Its address: {at}\n{}",
+                lost("agents")
+            ),
             format!("{stands}\nIts address: {at}"),
             format!("agents (opencode) — running on srv_1 · none · {at}"),
         ]
@@ -144,10 +196,16 @@ fn a_service_with_an_address_prints_it_and_one_without_prints_what_it_always_did
     assert_eq!(
         said(shop_db()),
         [
-            "Provisioned shop-db from neon on srv_1. Status: running. Link a project with `weft marketplace link \
-             shop-db <project>`.",
-            "shop-db (neon) is running on srv_1. Projects: shop. BYO-S3 backup: not configured.",
-            "shop-db (neon) — running on srv_1 · shop",
+            format!(
+                "Provisioned shop-db from neon on srv_1. Status: running. Link a project with `weft marketplace link \
+                 shop-db <project>`.\n{}",
+                lost("shop-db")
+            ),
+            format!(
+                "shop-db (neon) is running on srv_1. Projects: shop. BYO-S3 backup: not configured.\n{}",
+                nothing("shop-db")
+            ),
+            "shop-db (neon) — running on srv_1 · shop".to_owned(),
         ]
     );
 }

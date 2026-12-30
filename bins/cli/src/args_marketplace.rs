@@ -16,7 +16,8 @@ pub enum MarketplaceCommand {
         /// The marketplace service's name
         service: String,
     },
-    /// Provision an Available marketplace template on the team (Coming soon: nothing can be provisioned yet)
+    /// Provision an Available marketplace template on the team. Its data is on one server alone: if that server is lost,
+    /// only its backups remain (Coming soon: nothing can be provisioned yet)
     Provision {
         /// Catalog id of a template the catalog lists as available
         template: String,
