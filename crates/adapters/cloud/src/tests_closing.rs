@@ -22,11 +22,11 @@ async fn asks(provider: impl ComputeProvider, vendor: &Closing, address: &str) {
 fn asks_on_no_connection_the_provider_may_be_closing() {
     run(async {
         let vendor = Closing::after(1, NONE);
-        asks(Hetzner::at(&vendor.url), &vendor, "8").await;
+        asks(Hetzner::at(&vendor.url, &Trust::default()), &vendor, "8").await;
         let vendor = Closing::after(1, NONE);
-        asks(DigitalOcean::at(&vendor.url), &vendor, "192.0.2.8").await;
+        asks(DigitalOcean::at(&vendor.url, &Trust::default()), &vendor, "192.0.2.8").await;
         let vendor = Closing::after(1, NONE);
-        asks(Vultr::at(&vendor.url), &vendor, "8").await;
+        asks(Vultr::at(&vendor.url, &Trust::default()), &vendor, "8").await;
     });
 }
 
@@ -35,7 +35,7 @@ fn asks_on_no_connection_the_provider_may_be_closing() {
 fn a_call_lost_on_the_way_is_not_sent_again() {
     run(async {
         let vendor = Closing::after(0, NONE);
-        let hetzner = Hetzner::at(&vendor.url);
+        let hetzner = Hetzner::at(&vendor.url, &Trust::default());
         let removed = hetzner.destroy("the-teams-token", &MachineId::parse("7").unwrap()).await;
         assert!(matches!(removed, Err(ProviderError::Unavailable(_))), "{removed:?}");
         let machine = NewMachine {

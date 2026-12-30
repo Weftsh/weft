@@ -1,0 +1,54 @@
+//! Whose word the client takes for Cloudflare's certificate (decision 2228): Mozilla's authorities', and where those refuse
+//! it, those in the file the operator named.
+
+use std::path::PathBuf;
+
+use weft_ports::Dns;
+use weft_testkit::own_authority::OwnAuthority;
+
+use super::*;
+use crate::stand_in::{TOKEN, make, run, serve};
+
+const SHOP: &str = "shop.weft.test";
+/// What the API is under, at its own address too.
+const PATH: &str = "/client/v4";
+
+/// `SHOP` published through the API at `url`, by a client that goes by the authorities in `file`.
+async fn published(url: &str, file: Option<PathBuf>) -> Result<(), DnsError> {
+    let dns = Cloudflare::at(&format!("{url}{PATH}"), TOKEN, &["weft.test"], &Trust::new(file));
+    dns.publish(SHOP, &BTreeSet::from([IpAddr::from([203, 0, 113, 7])])).await
+}
+
+#[test]
+fn publishes_by_the_authority_the_operator_named_and_each_change_arrives_once() {
+    run(async {
+        let (dns, account) = make().await;
+        let cloudflare = OwnAuthority::before(serve(account).await.trim_end_matches(PATH));
+        published(&cloudflare.url, Some(cloudflare.file())).await.expect("the name published");
+        assert_eq!(dns.published().await.unwrap().len(), 1);
+        let reached = cloudflare.reached();
+        let changes: Vec<_> = reached.iter().filter(|call| !call.starts_with("GET ")).collect();
+        assert_eq!(
+            changes,
+            ["POST /client/v4/zones/z-weft/dns_records"],
+            "each change arrived once: {reached:?}"
+        );
+    });
+}
+
+#[test]
+fn is_refused_without_that_authority_and_cloudflare_hears_nothing() {
+    run(async {
+        let cloudflare = OwnAuthority::before(serve(make().await.1).await.trim_end_matches(PATH));
+        let another = OwnAuthority::start(|_| (200, "{}"));
+        let missing = another.file().with_file_name("missing.pem");
+        for file in [None, Some(another.file()), Some(missing)] {
+            let names = file.as_ref().map(|file| file.display().to_string()).unwrap_or_default();
+            let Err(DnsError::Unavailable(why)) = published(&cloudflare.url, file).await else {
+                panic!("published by a certificate nobody vouched for, with the file {names:?}")
+            };
+            assert!(why.contains("UnknownIssuer") && why.contains(&names), "{why}");
+        }
+        assert_eq!(cloudflare.reached(), [""; 0]);
+    });
+}

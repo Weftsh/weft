@@ -10,6 +10,7 @@ use weft_adapter_fakes::{
     FakeGitHub, ManualClock, MemoryAccounts, MemoryActivity, MemoryBypass, MemoryDeployments, MemoryDomains,
     MemoryEnv, MemoryJobs, MemoryLogs, MemoryProjects, MemoryServers, SequentialIds, TestSealer,
 };
+use weft_reach::Trust;
 
 use super::reused_login_tests::{form, signing_in, signs_in_from};
 use crate::config::Config;
@@ -82,7 +83,8 @@ pub(super) fn state() -> AppState<InMemory> {
         weft_adapter_fakes::MemoryHygiene::default(),
         weft_adapter_fakes::MemoryWebhooks::default(),
     );
-    AppState::new(stores, SequentialIds::default(), ManualClock::at(1), TestSealer::default(), &config)
+    let (ids, clock) = (SequentialIds::default(), ManualClock::at(1));
+    AppState::new(stores, ids, clock, TestSealer::default(), &config, &Trust::default())
 }
 
 pub(super) async fn send(

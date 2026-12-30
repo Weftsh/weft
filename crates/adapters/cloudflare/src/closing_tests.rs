@@ -15,7 +15,7 @@ fn record() -> serde_json::Value {
 #[test]
 fn asks_on_no_connection_the_provider_may_be_closing() {
     let vendor = Closing::after(1, DONE);
-    let api = Api::at(&vendor.url, "the-operators-token");
+    let api = Api::at(&vendor.url, "the-operators-token", &Trust::default());
     api.call(Call::Get(&[]), RECORDS, &[]).expect("the records");
     api.call(Call::Post(&record()), RECORDS, &[]).expect("the new record");
     assert_eq!(vendor.arrived(), [format!("GET {RECORDS}"), format!("POST {RECORDS}")]);
@@ -25,7 +25,11 @@ fn asks_on_no_connection_the_provider_may_be_closing() {
 #[test]
 fn a_call_lost_on_the_way_is_not_sent_again() {
     let vendor = Closing::after(0, DONE);
-    let lost = Api::at(&vendor.url, "the-operators-token").call(Call::Post(&record()), RECORDS, &[]);
+    let lost = Api::at(&vendor.url, "the-operators-token", &Trust::default()).call(
+        Call::Post(&record()),
+        RECORDS,
+        &[],
+    );
     assert!(matches!(lost, Err(DnsError::Unavailable(_))), "{lost:?}");
     assert_eq!(vendor.arrived(), [format!("POST {RECORDS}")]);
 }

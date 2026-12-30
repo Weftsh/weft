@@ -8,9 +8,11 @@
 // Covers: crates/domain/src/{memory_moves,memory_move_words} crates/application/src/{memory_answers,moving_for_memory}
 // Covers: crates/adapters/cloud crates/adapters/postgres/src/clouds tools/e2e/cloud.mjs
 import fs from "node:fs";
-import { area, ask, check, CP, done, equal, includes, lacks, notHere, quietly, run, SCRATCH, sleep, step, TREE, until, weft, write } from "../lib.mjs";
+import { area, ask, check, CP, done, E, equal, includes, lacks, notHere, quietly, run, SCRATCH, sleep, step, TREE, until, weft, write } from "../lib.mjs";
 import { close, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
 import { reveal } from "../forms.mjs";
+import { behindItsOwnCertificate, handsOnTo } from "../own-certificate.mjs";
+import { ownControl } from "../own-control.mjs";
 import { installKey, newcomer } from "../team.mjs";
 
 area("clouds", "Servers made in the team's own cloud account", { told: true });
@@ -307,5 +309,32 @@ await step("a busy production is spread to a second server only once the activit
   await until("the spread to end", async () => { await both(); return (await spreads()) === "0"; }, { timeout: 90_000, every: 1000 });
   includes(await log(), `autoscaler: stopped spreading ya-shop's production to ${second}`, "the activity log");
 }, { timeout: 300_000 });
+await step("a control plane whose clouds and DNS provider are behind a certificate that only its SSL_CERT_FILE knows connects an account and asks for its zones, and without that line neither hears from it", async () => {
+  const heard = [];
+  const hand = handsOnTo(4702, () => {}, "127.0.0.1");
+  const proxy = await behindItsOwnCertificate(4804, (asked, answer) => {
+    heard.push(`${asked.method} ${asked.url.split("?")[0]}`);
+    // Cloudflare has no stand-in: an account without a zone is enough to see that it was asked.
+    if (asked.url.startsWith("/zones")) answer.writeHead(200, { "content-type": "application/json" }).end('{"success":true,"errors":[],"result":[],"result_info":{"total_pages":1}}');
+    else hand(asked, answer);
+  }, "127.0.0.1");
+  const own = ownControl(4803);
+  const env = { WEFT_HETZNER_API_URL: proxy, WEFT_CLOUDFLARE_API_URL: proxy, WEFT_CLOUDFLARE_TOKEN: "walk-cloudflare-token" };
+  const connect = "clouds connect hetzner --region fsn1 --max-servers 1";
+  const token = { HCLOUD_TOKEN: "walk-hetzner-proxied" };
+  const log = (name) => fs.readFileSync(`${E}/walk/cp-${name}.log`, "utf8");
+  let stop = await own.start("clouds-proxied", { ...env, SSL_CERT_FILE: `${E}/ca/ca.pem` });
+  await own.op(connect, { env: token, code: 0 });
+  await until("the zones to be asked for", async () => heard.includes("GET /zones"), { timeout: 20_000, every: 100 });
+  check(heard.some((call) => call.startsWith("GET /v1/")), "Hetzner was not asked through the proxy");
+  equal(log("clouds-proxied").match(/calls to vendors go by the authority/g)?.length, 1, "warnings that calls go by it");
+  await stop();
+  heard.length = 0;
+  stop = await own.start("clouds-unproxied", { ...env, SSL_CERT_FILE: undefined });
+  includes((await own.op(connect, { env: token, code: 7 })).all, "UnknownIssuer", "what the refusal says");
+  await until("the refused zones to be logged", async () => /Cloudflare.*UnknownIssuer/.test(log("clouds-unproxied")), { timeout: 20_000, every: 100 });
+  equal(heard, [], "what either was asked");
+  await stop();
+}, { timeout: 60_000 });
 await close();
 done();

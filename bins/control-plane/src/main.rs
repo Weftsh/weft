@@ -62,7 +62,7 @@ async fn main() -> anyhow::Result<()> {
             // Every control plane on this database knows a team by the same id in product analytics (decision 0028).
             let analytics_key =
                 AnalyticsKey::read(config.posthog.is_some(), installations.analytics_key()).await?;
-            let state = AppState::<Postgres>::new(stores, RandomIds, SystemClock, sealer, &config)
+            let state = AppState::<Postgres>::new(stores, RandomIds, SystemClock, sealer, &config, &trust)
                 .with_changes(changes)
                 .with_database(&installations)
                 .with_analytics_key(analytics_key);
@@ -110,9 +110,8 @@ async fn main() -> anyhow::Result<()> {
                 weft_adapter_fakes::MemoryHygiene::default(),
                 weft_adapter_fakes::MemoryWebhooks::default(),
             );
-            let state =
-                keyed(AppState::<InMemory>::new(stores, RandomIds, SystemClock, sealer, &config), keys);
-            let state = with_weft_app(state, &config, &trust, MemoryInstallations::default())?;
+            let state = AppState::<InMemory>::new(stores, RandomIds, SystemClock, sealer, &config, &trust);
+            let state = with_weft_app(keyed(state, keys), &config, &trust, MemoryInstallations::default())?;
             serve(with_github(state, &config, &trust), &config, telemetry, logs).await
         }
     }

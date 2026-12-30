@@ -11,6 +11,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get};
 use axum::{Json, Router};
 use serde_json::{Value, json};
+use weft_reach::Trust;
 
 use crate::Cloudflare;
 
@@ -269,7 +270,7 @@ pub(crate) fn account(zones: &[(&str, &str)]) -> Shared {
 
 pub(crate) async fn make() -> (Cloudflare, Shared) {
     let account = account(&[("z-weft", "weft.test"), ("z-other", "other.test")]);
-    (Cloudflare::at(&serve(Arc::clone(&account)).await, TOKEN, &["weft.test"]), account)
+    (Cloudflare::at(&serve(Arc::clone(&account)).await, TOKEN, &["weft.test"], &Trust::default()), account)
 }
 
 /// A record of the zone's owner's, or one left as another control plane made it.
