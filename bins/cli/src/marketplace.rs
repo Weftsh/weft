@@ -45,8 +45,10 @@ pub(crate) fn execute(
         MarketplaceCommand::Provision { template, name } => MarketplaceDone::Provisioned(
             client.post("/v1/marketplace/services", &ProvisionMarketplaceService { template, name })?,
         ),
-        MarketplaceCommand::Delete { service, dry_run, no_redeploy } => {
-            let query = format!("?dry_run={dry_run}&no_redeploy={no_redeploy}");
+        MarketplaceCommand::Delete { service, without_backup, dry_run, no_redeploy } => {
+            // Only where it is said: a control plane from before refuses a word it does not know.
+            let without_backup = if without_backup { "&without_backup=true" } else { "" };
+            let query = format!("?dry_run={dry_run}&no_redeploy={no_redeploy}{without_backup}");
             MarketplaceDone::Deleted(client.delete(&path(&service, &query))?)
         }
         MarketplaceCommand::Link { service, project, environment, dry_run, no_redeploy } => {
@@ -153,6 +155,7 @@ pub(crate) fn text(done: &MarketplaceDone) -> String {
         MarketplaceDone::Deleted(gone) if gone.deleted => {
             let did = if gone.dry_run { "Would delete" } else { "Deleted" };
             let mut lines = vec![format!("{did} marketplace service {}.", gone.service)];
+            lines.extend(gone.loses.clone());
             let taken = |left: &MarketplaceLetGo| {
                 format!("{}: its variables taken out of {}.", left.project, left.environments.join(" and "))
             };
@@ -213,4 +216,31 @@ fn said(mut lines: Vec<String>, dry_run: bool) -> String {
 
 fn projects_of(view: &MarketplaceServiceView) -> String {
     if view.projects.is_empty() { "none".to_owned() } else { view.projects.join(", ") }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_delete_without_a_backup_prints_what_is_lost() {
+        let lost = "It has no complete backup, so all it holds is lost.";
+        let said = |loses: Option<&str>, dry_run| {
+            text(&MarketplaceDone::Deleted(MarketplaceServiceDeleted {
+                service: "shop-db".to_owned(),
+                deleted: true,
+                loses: loses.map(str::to_owned),
+                projects: Vec::new(),
+                dry_run,
+                redeploys: Vec::new(),
+                kept: Vec::new(),
+            }))
+        };
+        assert_eq!(said(Some(lost), false), format!("Deleted marketplace service shop-db.\n{lost}"));
+        assert_eq!(
+            said(Some(lost), true),
+            format!("Would delete marketplace service shop-db.\n{lost}\nNothing was changed.")
+        );
+        assert_eq!(said(None, false), "Deleted marketplace service shop-db.");
+    }
 }

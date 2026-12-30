@@ -130,17 +130,19 @@ async fn remove<S: Stores>(
     query: Result<Query<DeleteMarketplaceService>, QueryRejection>,
 ) -> Result<Response, Failure> {
     let Query(query) = query?;
-    let taken = state.marketplace().delete(&team, &service, query.dry_run).await?;
-    let there = taken.is_some();
+    let gone = state.marketplace().delete(&team, &service, query.without_backup, query.dry_run).await?;
+    let there = gone.is_some();
+    let (projects, loses) = gone.map(|gone| (gone.projects, gone.loses)).unwrap_or_default();
     let mut answer = MarketplaceServiceDeleted {
         service,
         deleted: there,
+        loses: loses.map(|lost| lost.to_string()),
         projects: Vec::new(),
         dry_run: query.dry_run,
         redeploys: Vec::new(),
         kept: Vec::new(),
     };
-    for (project, changed) in taken.unwrap_or_default() {
+    for (project, changed) in projects {
         if !query.no_redeploy {
             let again = redeploy(&state, &team, &project, &changed, query.dry_run).await;
             answer.redeploys.extend(again.redeploys);

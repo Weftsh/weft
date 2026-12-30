@@ -1,9 +1,9 @@
-//! Linking a service to a project, unlinking it, and deleting it (decision 0214). A link writes the variables the
+//! Linking a service to a project and unlinking it (decision 0214); deleting it is beside this, in `marketplace_deleting`. A link writes the variables the
 //! service exports in the project's environments; the store makes the links and the variables in one step, never takes
 //! the place of a value the team set, and takes away only what the service wrote. Each says which environments' variables
 //! are not as they were, for what runs there to be deployed again (decision 0109), and each can say it without doing it.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use weft_domain::marketplace::{MarketplaceLink, MarketplaceService, catalog_entry};
 use weft_domain::{EnvName, EnvTarget, Project, ProjectId, ServiceId, TeamId};
@@ -15,6 +15,7 @@ use weft_ports::{
 use crate::env_edit::Opened;
 use crate::env_vars::EnvVars;
 
+use super::marketplace_deleting::did_not_fail_to_start;
 use super::{Marketplace, MarketplaceError, ShownService, password_context, unavailable};
 
 /// What a link or an unlink did, or would do.
@@ -52,6 +53,7 @@ where
         let project = self.project(team, project).await?;
         let targets = environments(environment, [EnvTarget::Production])?;
         let mut service = self.require(team, name).await?;
+        did_not_fail_to_start(&service)?;
         if !service.status.is_usable() {
             return Err(MarketplaceError::NotNow { name: name.to_owned(), status: service.status });
         }
@@ -101,38 +103,8 @@ where
         Ok(Rewired { service: self.shown(team, left.service).await?, project, changed: left.changed })
     }
 
-    /// Deletes the service, and takes its variables out of every project it is linked to: those projects, and the
-    /// environments of each whose variables are not as they were. `None` when the team has no such service.
-    pub async fn delete(
-        &self,
-        team: &TeamId,
-        name: &str,
-        dry_run: bool,
-    ) -> Result<Option<Vec<(Project, BTreeSet<EnvTarget>)>>, MarketplaceError> {
-        let parsed = weft_domain::marketplace::MarketplaceName::parse(name)?;
-        let taken: BTreeSet<MarketplaceLink> = if dry_run {
-            let Some(service) = self.services.find(team, &parsed).await? else { return Ok(None) };
-            let mut would = BTreeSet::new();
-            for project in service.links.iter().map(|link| &link.project).collect::<BTreeSet<_>>() {
-                let written = self.written_by(&service.id, project).await?;
-                would.extend(written.into_iter().map(|target| link_to(project, target)));
-            }
-            would
-        } else {
-            let Some(taken) = self.services.delete(team, &parsed).await? else { return Ok(None) };
-            taken
-        };
-        let mut changed: BTreeMap<ProjectId, BTreeSet<EnvTarget>> = BTreeMap::new();
-        for link in taken {
-            changed.entry(link.project).or_default().insert(link.target);
-        }
-        let projects = self.projects.list(team).await.map_err(unavailable)?;
-        let of = |project: Project| changed.remove(&project.id).map(|targets| (project, targets));
-        Ok(Some(projects.into_iter().filter_map(of).collect()))
-    }
-
     /// The environments of `project` that hold a variable `service` wrote.
-    async fn written_by(
+    pub(super) async fn written_by(
         &self,
         service: &ServiceId,
         project: &ProjectId,
@@ -225,7 +197,7 @@ where
     }
 }
 
-fn link_to(project: &ProjectId, target: EnvTarget) -> MarketplaceLink {
+pub(super) fn link_to(project: &ProjectId, target: EnvTarget) -> MarketplaceLink {
     MarketplaceLink { project: project.clone(), target }
 }
 

@@ -2665,6 +2665,13 @@
             },
             "type": "array"
           },
+          "loses": {
+            "description": "What is lost with it, where `without_backup` was said and something is.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "projects": {
             "description": "The projects whose variables it took away.",
             "items": {
@@ -8178,6 +8185,15 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Delete it without a last backup: what was written since its newest complete one is lost",
+            "in": "query",
+            "name": "without_backup",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           },
           {

@@ -81,11 +81,38 @@ async fn a_link_an_unlink_and_a_delete_deploy_again_what_they_changed() {
     assert_eq!(unlinked["environments"], json!(["preview"]));
     assert_eq!(again(&unlinked), [], "asked not to: {unlinked}");
 
-    let (_, deleted) = authed(&app, Method::DELETE, "/v1/marketplace/services/shop-db", None).await;
+    let (_, deleted) =
+        authed(&app, Method::DELETE, "/v1/marketplace/services/shop-db?without_backup=true", None).await;
     assert_eq!(deleted["projects"], json!([{"project": "shop", "environments": ["production"]}]));
     assert_eq!(again(&deleted), [("production", "main")]);
     let (_, vars) = authed(&app, Method::GET, "/v1/projects/shop/env", None).await;
     assert_eq!(vars["variables"], json!([]));
+}
+
+/// Its services have no bucket for their backups.
+#[tokio::test]
+async fn a_delete_without_a_backup_is_refused_until_somebody_says_so_and_then_says_what_is_lost() {
+    let (_, app) = shop().await;
+    authed(&app, Method::PUT, LINK, Some(json!({}))).await;
+    let ask = async |query: &str| {
+        authed(&app, Method::DELETE, &format!("/v1/marketplace/services/shop-db{query}"), None).await
+    };
+    let lost = "It has no complete backup, so all it holds is lost.";
+    for query in ["", "?dry_run=true", "?without_backup=false"] {
+        let (status, refused) = ask(query).await;
+        assert_eq!((status, &refused["code"]), (StatusCode::CONFLICT, &json!("conflict")), "{refused}");
+        let said = refused["message"].as_str().unwrap();
+        assert!(said.contains("`weft marketplace delete shop-db --without-backup`"), "{said}");
+        assert!(said.ends_with(lost), "{said}");
+    }
+    for dry_run in [true, false] {
+        let (status, vars) = authed(&app, Method::GET, "/v1/projects/shop/env", None).await;
+        assert_eq!((status, vars["variables"].as_array().unwrap().len()), (StatusCode::OK, 1), "{vars}");
+        let (status, gone) = ask(&format!("?without_backup=true&dry_run={dry_run}")).await;
+        assert_eq!((status, &gone["loses"]), (StatusCode::OK, &json!(lost)), "{gone}");
+    }
+    let (_, gone) = ask("?without_backup=true").await;
+    assert_eq!(gone, json!({"service": "shop-db", "deleted": false}));
 }
 
 /// A URL the team set reaches a database nothing else may know of: it is not written over, and the answer says how to

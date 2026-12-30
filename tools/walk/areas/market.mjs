@@ -80,6 +80,29 @@ await step("weft secret-key status counts a service's password and its backups' 
     await gone();
   }
 }, { guarded: true });
+await step("a service that cannot be backed up is deleted only with --without-backup, and what is lost is said", async () => {
+  const { url, psql, gone } = await database("weft_walk_market_gone");
+  const { start, op } = ownControl(4799);
+  const stop = await start("market-gone", { WEFT_DATABASE_URL: url });
+  try {
+    // None can be made yet, so these are rows as a server would leave them: one that runs without a bucket for its backups,
+    // and one that never ran.
+    await psql("INSERT INTO marketplace_services (id, team, name, template, status, port, sealed_password, created_at) VALUES ('mks_ran', 'team_default', 'ran', 'neon', 'running', 5432, '\\x00', 1), ('mks_never', 'team_default', 'never', 'neon', 'failed', NULL, '\\x00', 1)");
+    const lost = "It has no complete backup, so all it holds is lost.";
+    for (const dry of ["", " --dry-run"]) {
+      const refused = await op(`marketplace delete ran${dry}`, { code: 6 });
+      for (const said of ["it has no bucket for its backups", "`weft marketplace delete ran --without-backup`", lost]) includes(refused.all, said, "the refusal");
+    }
+    includes((await op("marketplace delete ran --without-backup --dry-run", { code: 0 })).out, lost, "what the dry run says");
+    includes((await op("marketplace show ran", { code: 0 })).out, "ran (neon) is running", "the service, after all that");
+    includes((await op("marketplace delete ran --without-backup", { code: 0 })).out, lost, "what the delete says");
+    lacks((await op("marketplace delete never", { code: 0 })).out, "lost", "what is said of one that never ran");
+    equal((await op("--json marketplace list", { code: 0 })).json(), [], "services left");
+  } finally {
+    await stop();
+    await gone();
+  }
+}, { guarded: true });
 await step("an agent asks for each of them over MCP and is told the same, and one held to a project may not ask", async () => {
   const agent = await agentWith(mia.token);
   equal((await agent.call("list_marketplace_services")).json(), [], "services");

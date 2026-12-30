@@ -11,7 +11,7 @@ use weft_testkit::block_on;
 use super::super::{ConfigureBackup, MarketplaceError, WorkToRun};
 use super::{World, team};
 
-fn bucket(name: &str) -> ConfigureBackup {
+pub(super) fn bucket(name: &str) -> ConfigureBackup {
     ConfigureBackup {
         endpoint: "https://s3.example.com".into(),
         region: "auto".into(),
@@ -24,7 +24,7 @@ fn bucket(name: &str) -> ConfigureBackup {
 }
 
 /// A world with `shop-db` running, its backups going to `backups`.
-fn world() -> World {
+pub(super) fn world() -> World {
     let world = World::new();
     world.seed_neon_service("shop-db");
     for name in ["backups", "elsewhere"] {
@@ -35,19 +35,19 @@ fn world() -> World {
     world
 }
 
-fn found(world: &World, name: &str) -> MarketplaceService {
+pub(super) fn found(world: &World, name: &str) -> MarketplaceService {
     block_on(world.services.find(&team(), &MarketplaceName::parse(name).unwrap())).unwrap().unwrap()
 }
 
-fn work_of(world: &World, name: &str) -> ServiceWorkId {
+pub(super) fn work_of(world: &World, name: &str) -> ServiceWorkId {
     found(world, name).work.expect("work in hand").id
 }
 
-fn dumped() -> WorkEnd {
+pub(super) fn dumped() -> WorkEnd {
     WorkEnd::BackedUp(Dump { bytes: 42, sha256: Sha256Hex::parse(&"a".repeat(64)).unwrap() })
 }
 
-fn back_up(world: &World, name: &str) -> BackupRecord {
+pub(super) fn back_up(world: &World, name: &str) -> BackupRecord {
     let begun = block_on(world.marketplace().backup(&team(), name)).unwrap();
     let work = work_of(world, name);
     block_on(world.marketplace().work_ended(&team(), name, &work, dumped())).unwrap().expect("not late");
@@ -120,7 +120,7 @@ fn a_service_deleted_by_mistake_is_restored_into_another() {
     assert!(early.contains("is of shop-db, which the team still has"), "{early}");
 
     world.clock.advance(Duration::from_secs(1));
-    block_on(m.delete(&team(), "shop-db", false)).unwrap().unwrap();
+    block_on(m.delete(&team(), "shop-db", false, false)).unwrap().unwrap();
     let offered = block_on(m.list_backups(&team(), "shop-db-2")).unwrap();
     assert_eq!(offered.iter().map(|b| b.service_name.as_str()).collect::<Vec<_>>(), ["shop-db"]);
 
