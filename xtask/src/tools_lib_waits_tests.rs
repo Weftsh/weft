@@ -16,8 +16,72 @@ fn refuses_a_short_wait_for_a_file_in_a_shell_test_by_file_and_line() {
     assert_eq!(refused("tools/lib/a.sh", TOO_SHORT), Vec::<String>::new());
 }
 
+/// `e2e-stop_test.sh:38` and `:46` and `warm_test.sh:129` and `:271` as they were (#2378), and how long each waits.
+const WERE: [(&str, &str); 4] = [
+    (
+        r#"for _ in $(seq 100); do grep -qz e2e-stop_test "/proc/$pid/cmdline" || break; sleep 0.02; done"#,
+        "after 2 seconds",
+    ),
+    (
+        r#"for _ in $(seq 100); do kill -0 "$pid" 2>/dev/null || continue 2; sleep 0.02; done"#,
+        "after 2 seconds",
+    ),
+    (
+        r#"for _ in {1..200}; do [ "$(cat "$FAKE/goes")" = alone ] || break; sleep 0.05; done ;;"#,
+        "after 10 seconds",
+    ),
+    (r#"flock -w 10 "$tree" true || fail "the download did not end""#, "after 10 seconds"),
+];
+
+#[test]
+fn refuses_the_short_waits_that_ask_something_else_than_for_a_file() {
+    for (was, seconds) in WERE {
+        let found =
+            refused("tools/lib/a_test.sh", &format!("set -eu\nfor pid in \"$@\"; do\n  {was}\ndone\n"));
+        assert_eq!(found.len(), 1, "{was}: {found:?}");
+        assert!(found[0].starts_with("tools/lib/a_test.sh:3: ") && found[0].contains(seconds), "{found:?}");
+        assert_eq!(refused("tools/lib/a.sh", was), Vec::<String>::new());
+    }
+    let one_line = format!("for pid in \"$@\"; do {}; done", WERE[1].0);
+    assert_eq!(refused("tools/a_test.sh", &one_line).len(), 1);
+}
+
+#[test]
+fn refuses_a_flock_that_gives_up_in_under_a_minute() {
+    for (flock, says) in [
+        ("flock --timeout 10 \"$tree\" true", "after 10 seconds"),
+        ("flock --timeout=59.5 \"$tree\" true", "after 59.5 seconds"),
+        ("flock --wait '10' \"$tree\" true", "after 10 seconds"),
+        ("flock -w10 \"$tree\" true", "after 10 seconds"),
+        ("flock -xw 10 \"$tree\" true", "after 10 seconds"),
+        ("flock -x -E 3 -w 10 \"$tree\" true", "after 10 seconds"),
+        ("exec 9<\"$tree\" && /usr/bin/flock -w 10 9", "after 10 seconds"),
+        ("if ! command flock 2>/dev/null \\\n  -w 10 9; then exit 1; fi", "after 10 seconds"),
+        ("said=$(flock -w 10 9 || echo no)", "after 10 seconds"),
+        ("flock -w \"$limit\" \"$tree\" true", "in numbers"),
+        ("flock -w 1m \"$tree\" true", "in numbers"),
+    ] {
+        let found = refused("tools/a_test.sh", &format!("true\n{flock}\n"));
+        assert_eq!(found.len(), 1, "{flock}: {found:?}");
+        assert!(found[0].starts_with("tools/a_test.sh:2: ") && found[0].contains(says), "{flock}: {found:?}");
+    }
+    for passes in [
+        "flock -w 60 \"$tree\" true",
+        "flock --timeout=90 \"$tree\" true",
+        "flock -n \"$tree\" true",
+        "flock -E 10 \"$tree\" true",
+        "flock 8",
+        // What `flock` runs has options of its own, and so has what comes after it.
+        "flock \"$tree\" grep -w 10 \"$tmp/said\"",
+        "flock 8; grep -w 10 \"$tmp/said\"",
+        "rm \"$tmp/flock\"\ngrep -w 10 \"$tmp/said\"",
+    ] {
+        assert_eq!(refused("tools/a_test.sh", passes), Vec::<String>::new(), "{passes}");
+    }
+}
+
 /// What stands for the count of the loop.
-const TIMES: [&str; 8] = [
+const TIMES: [&str; 13] = [
     "$(seq 100)",
     "$(seq 1 100)",
     "$( seq 0 2 198 )",
@@ -26,10 +90,15 @@ const TIMES: [&str; 8] = [
     "$(seq 600)",
     "$(seq 1 600)",
     "{1..600}",
+    "$(command seq 100)",
+    "$(/usr/bin/seq 100 2>/dev/null)",
+    "{1..200..2}",
+    "{1..1200..2}",
+    "1 2 3 4 5",
 ];
 
-/// What the loop does, with a tenth of a second at each round.
-const BODIES: [&str; 26] = [
+/// What the loop does, with a tenth of a second at each round, or six seconds where a round starts a process.
+const BODIES: [&str; 51] = [
     r#"[ ! -e "$tmp/port" ] || break; sleep 0.1"#,
     r#"[ ! -f "$tmp/port" ] || break; sleep .1s"#,
     r#"[ -e "$tmp/port" ] && break; sleep 0.1"#,
@@ -47,36 +116,71 @@ const BODIES: [&str; 26] = [
     "\n  [ ! -e \"$tmp/port\" ] || break\n  sleep 0.1\n",
     "\n  if [ -f \"$tmp/port\" ]\n  then\n    break\n  fi\n  sleep 0.1\n",
     "\n  [ ! -e \"$tmp/port\" ] ||\n    break\n  sleep 0.1\n",
-    // None of these waits for a file to be there.
+    // The spellings of #2386.
+    r#"[ -e "$tmp/port" ] && break; /bin/sleep 0.1"#,
+    r#"[ -e "$tmp/port" ] 2>/dev/null && break; sleep 0.1"#,
+    r#"[ -e "$tmp/port" ] >/dev/null 2>&1 && break; sleep 0.1"#,
+    r#"([ -e "$tmp/port" ]) && break; sleep 6"#,
+    r#"[ -e "$tmp/port" ] && break; sleep 0.1 >/dev/null"#,
+    r#"[ -e "$tmp/port" ] && break; sleep 0.1>/dev/null 2>&1"#,
+    r#"[ -e "$tmp/port" ] && break; sleep "0.1" &>/dev/null"#,
+    r#"[ -e "$tmp/port" ] && break; 2>/dev/null LC_ALL=C sleep 0.1"#,
+    // Without a way out, it no longer sleeps once the file is there.
+    r#"[ -e "$tmp/port" ] 2>/dev/null || sleep 0.1"#,
+    r#"([ -e "$tmp/port" ]) || { true; sleep 6; }"#,
+    r#"[ -e "$tmp/port" ] && continue; sleep 0.1"#,
+    r#"if [ -e "$tmp/port" ]; then true; else sleep 0.1; fi"#,
+    // Whatever it asks.
     r#"[ -e "$tmp/port" ] || break; sleep 0.1"#,
     r#"[ ! -e "$tmp/port" ] && break; sleep 0.1"#,
+    r#"[ "$(cat "$tmp/port" 2>/dev/null)" != 1 ] || break; sleep 6"#,
+    r#"kill -0 "$pid" 2>/dev/null || continue 2; sleep 0.1"#,
+    r#"kill -0 "$pid" 2>/dev/null && return; sleep 0.1"#,
+    r#"up && exit 0; sleep 0.1"#,
+    r#"up && 'break'; \sleep 0.1"#,
+    r#"if up; then break; fi; sleep 0.1"#,
+    r#"case $pid in "") ;; *) break ;; esac; sleep 0.1"#,
+    r#"for x in a b; do ! up || break 2; done; sleep 0.1"#,
+    r#"while up; do return; done; sleep 0.1"#,
+    // None of these ends or sleeps less for anything that happens.
     r#"[ -e "$tmp/port" ] && echo there; sleep 0.1"#,
     r#"[ -e "$tmp/port" ] || echo not there; sleep 0.1"#,
-    r#"[ -n "$tmp" ] || break; sleep 0.1"#,
-    r#"kill -0 "$$" || break; sleep 0.1"#,
     r#"if [ -e "$tmp/port" ]; then true; else echo no; fi; sleep 0.1"#,
+    r#"for x in a b; do ! up || break; done; sleep 0.1"#,
+    r#"for x in a b; do ! up || continue; done; sleep 0.1"#,
+    r#"(! up || exit 0); sleep 6"#,
+    r#"x=$(! up || exit 0); sleep 6"#,
+    r#"echo break; echo x >/dev/null || true; sleep 0.1"#,
+    r#"echo x && sleep 0.1"#,
     r#"[ ! -e "$tmp/port" ] || break"#,
     "sleep 0.1",
 ];
 
-/// Bash itself says which of the loops wait for the file, and how long: each is run with the file and without it, and with
-/// a `sleep` that only adds up.
+/// Bash itself says which of the loops wait for something, and how long: each is run with the file and without it, and with
+/// a `sleep` that only adds up. `up` and `$pid` go by the file too.
 #[test]
 fn refuses_what_bash_waits_less_than_a_minute_with() {
-    let tmp = TempFolder::new("waits-for-a-file");
+    let tmp = TempFolder::new("waits-for-something");
     // Every count with one body, and every body with a count on either side of the minute.
     let counts = TIMES.iter().map(|times| (*times, BODIES[0]));
-    let bodies = BODIES.iter().flat_map(|body| [("$(seq 100)", *body), ("$(seq 600)", *body)]);
+    let bodies = BODIES.iter().flat_map(|body| {
+        let [short, long] =
+            if body.contains("sleep 6") { ["$(seq 2)", "$(seq 10)"] } else { ["$(seq 100)", "$(seq 600)"] };
+        [(short, *body), (long, *body)]
+    });
     let loops: Vec<String> = counts
         .chain(bodies)
         .map(|(times, body)| format!("for _ in {times}; do {body}; done").replace("\n; done", "\ndone"))
         .collect();
-    let mut script =
-        "sleep() { slept=$((slept + 1)); }\ncommand() { \"$@\"; }\nround() { slept=0\n".to_owned();
+    let mut script = "sleep() { case $1 in 6) slept=$((slept + 60)) ;; *) slept=$((slept + 1)) ;; esac; }\n/bin/sleep() { sleep \"$1\"; }\ncommand() { \"$@\"; }\n\
+                      up() { [ -e \"$tmp/port\" ]; }\nround() { slept=0\n"
+        .to_owned();
     script.push_str("trap 'echo \"$slept\" >&3' EXIT; }\n");
     for wait in &loops {
-        script.push_str(&format!("rm -f \"$tmp/port\"\n(round\n{wait}\n)\n"));
-        script.push_str(&format!("echo 1 >\"$tmp/port\"\n(round\n{wait}\n)\n"));
+        // In a function and in another loop, for `return` and `continue 2`.
+        let wait = format!("wait_for() {{ for one in 1; do\n{wait}\ndone; }}; wait_for");
+        script.push_str(&format!("rm -f \"$tmp/port\"\n(round\npid=\n{wait}\n)\n"));
+        script.push_str(&format!("echo 1 >\"$tmp/port\"\n(round\npid=$$\n{wait}\n)\n"));
     }
     let output = program("bash")
         .args(["-c", &format!("exec 3>&1 >/dev/null\n{script}")])
@@ -88,28 +192,42 @@ fn refuses_what_bash_waits_less_than_a_minute_with() {
         String::from_utf8(output.stdout).unwrap().lines().map(|line| line.parse().unwrap()).collect();
     assert_eq!(tenths.len(), 2 * loops.len());
 
-    let mut waits = 0;
+    let (mut waits, mut wrong) = (0, Vec::new());
     for (wait, slept) in loops.iter().zip(tenths.chunks(2)) {
-        let for_the_file = slept[1] < slept[0];
-        waits += u32::from(for_the_file);
+        let for_something = slept[0] != slept[1];
+        waits += u32::from(for_something);
         let found = refused("tools/a_test.sh", wait);
-        assert_eq!(!found.is_empty(), for_the_file && slept[0] < 600, "{slept:?} {wait}: {found:?}");
+        if found.is_empty() == (for_something && slept[0].max(slept[1]) < 600) {
+            wrong.push(format!("{slept:?} {wait}: {found:?}"));
+        }
     }
-    assert_eq!(waits, 8 + 17 * 2);
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert_eq!(waits, 13 + 40 * 2);
 }
 
 #[test]
 fn says_that_it_cannot_read_how_long_a_wait_for_a_file_is() {
-    for (times, seconds) in
-        [("$(seq \"$n\")", "0.1"), ("$(seq 1 $((n * 5)))", "0.2"), ("$(seq 900)", "\"$s\"")]
-    {
-        let wait =
-            format!("for i in {times}; do\n  [ -e \"$tmp/port\" ] && break\n  sleep {seconds}\ndone\n");
+    for (times, seconds) in [
+        ("in $(seq \"$n\")", "0.1"),
+        ("in $(seq 1 $((n * 5)))", "0.2"),
+        ("in $(seq 900)", "\"$s\""),
+        ("in $(seq 900 | head)", "0.1"),
+        ("in 0 $(seq 900)", "0.1"),
+        ("in {a..z}", "0.1"),
+        ("((i = 0; i < 100; i++))", "0.1"),
+    ] {
+        let i = if times.starts_with("in ") { "i " } else { "" };
+        let wait = format!("for {i}{times}; do\n  [ -e \"$tmp/port\" ] && break\n  sleep {seconds}\ndone\n");
         let found = refused("tools/a_test.sh", &wait);
         assert_eq!(found.len(), 1, "{wait}");
         assert!(found[0].starts_with("tools/a_test.sh:1: ") && found[0].contains("in numbers"), "{found:?}");
         let another = wait.replace("[ -e \"$tmp/port\" ]", "kill -0 \"$pid\"");
-        assert_eq!(refused("tools/a_test.sh", &another), Vec::<String>::new());
+        assert_eq!(refused("tools/a_test.sh", &another), found);
+        // It has no way out, or goes over what was given to it.
+        let none = wait.replace("break", "true");
+        assert_eq!(refused("tools/a_test.sh", &none), Vec::<String>::new());
+        let given = wait.replace(&format!("{i}{times}"), "pid in \"$@\" $(cat \"$tmp/pids\")");
+        assert_eq!(refused("tools/a_test.sh", &given), Vec::<String>::new());
     }
     for seconds in ["1m", "0.05 0.05", "1"] {
         let wait = TOO_SHORT.replace("0.1", seconds);

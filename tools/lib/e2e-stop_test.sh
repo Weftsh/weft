@@ -35,7 +35,7 @@ moto="$tmp/bin/moto_server -H 127.0.0.1 -p 4705"
 (exec -a python3 bash $moto) & started+=("$!")
 for pid in "${started[@]}"; do
   # Until then it is a copy of this shell, about to become the program.
-  for _ in $(seq 100); do grep -qz e2e-stop_test "/proc/$pid/cmdline" || break; sleep 0.02; done
+  for _ in $(seq 3000); do grep -qz e2e-stop_test "/proc/$pid/cmdline" || break; sleep 0.02; done
 done
 
 said=$(PATH="$tmp/bin:$PATH" WEFT_E2E="$tmp/e2e" bash -c "$tree/tools/e2e/down.sh; ls $program
@@ -43,6 +43,6 @@ said=$(PATH="$tmp/bin:$PATH" WEFT_E2E="$tmp/e2e" bash -c "$tree/tools/e2e/down.s
   echo lived") || fail "down.sh ended the shell that ran it ($?)"
 grep -qx lived <<<"$said" || fail "the shell that ran down.sh did not go on: $said"
 for pid in "${started[@]}"; do
-  for _ in $(seq 100); do kill -0 "$pid" 2>/dev/null || continue 2; sleep 0.02; done
+  for _ in $(seq 3000); do kill -0 "$pid" 2>/dev/null || continue 2; sleep 0.02; done
   fail "down.sh left this running: $(tr '\0' ' ' <"/proc/$pid/cmdline")"
 done
