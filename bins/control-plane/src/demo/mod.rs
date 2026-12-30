@@ -4,14 +4,18 @@
 
 mod who;
 
+use std::sync::Arc;
+
 use axum::Json;
 use axum::extract::{MatchedPath, Request};
 use axum::http::header::{HeaderValue, RETRY_AFTER};
 use axum::response::{IntoResponse, Response};
+use weft_adapter_crypto::Argon2id;
 use weft_contracts::{ErrorCode, Operation, demo, operation_at};
 
 use crate::config::Config;
 use crate::http::Failure;
+use crate::reviewer::Reviewer;
 use crate::state::{AppState, Stores};
 use crate::visitors::Visitor;
 
@@ -25,12 +29,24 @@ const A_MINUTE: u32 = 300;
 /// What a request of the demo's is told past the token check, where none comes.
 pub(crate) const NO_FURTHER: &str = "Weft's demo is answered from samples, and reaches nothing else";
 
-/// Whether the operator turned the demo on; the control plane says so as it starts.
-pub(crate) fn turned_on(config: &Config) -> bool {
-    if config.demo {
-        tracing::info!("the demo is on (WEFT_DEMO): anyone may look around a team of made-up samples");
+/// The demo as the operator set it.
+#[derive(Debug, Clone, Default)]
+pub struct Demo {
+    /// Whether anyone may look around it.
+    pub on: bool,
+    /// Tells its reviewer by an email and a password (decision 2432); `None` lets nobody sign in to it.
+    pub reviewer: Option<Arc<Reviewer>>,
+}
+
+impl Demo {
+    /// The control plane says as it starts that the demo is on, and nothing of its reviewer.
+    pub(crate) fn of(config: &Config) -> Self {
+        if config.demo {
+            tracing::info!("the demo is on (WEFT_DEMO): anyone may look around a team of made-up samples");
+        }
+        let reviewer = config.reviewer.as_ref().map(|set| Arc::new(Reviewer::of(set, Arc::new(Argon2id))));
+        Self { on: config.demo, reviewer }
     }
-    config.demo
 }
 
 /// Whether a browser with `session` for its sign-in is in the demo.

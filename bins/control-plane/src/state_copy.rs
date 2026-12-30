@@ -67,7 +67,7 @@ impl<S: Stores> Clone for Parts<S> {
             release_version: self.release_version.clone(),
             freeze_previews_after: self.freeze_previews_after,
             open_sign_up: self.open_sign_up,
-            demo: self.demo,
+            demo: self.demo.clone(),
             public_url: self.public_url.clone(),
             mcp_url: self.mcp_url.clone(),
             dashboard: self.dashboard.clone(),

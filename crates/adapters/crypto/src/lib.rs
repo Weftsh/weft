@@ -3,7 +3,8 @@
 //! signs who opened an app (decision 0059), and `RouterKey` the one its router proves itself with to the team's other
 //! routers (decision 0167), and `CallKey` the one its agent signs every call to the control plane with (decision
 //! 0181); `sha256_hex` checks a release's archive against its signed sums (decision 0069). `StandardWebhooks` signs
-//! an outbound delivery the Standard Webhooks way (decision 0209).
+//! an outbound delivery the Standard Webhooks way (decision 0209). `Argon2id` makes and checks the digest of a password
+//! (decision 2432).
 //!
 //! Sealing with XChaCha20-Poly1305: authenticated encryption with a random 192-bit nonce per seal (safe to
 //! draw at random for any number of values under one key), and the context as associated data, so a
@@ -18,6 +19,7 @@ mod ed25519;
 mod hmac;
 mod identity;
 mod openssl_file;
+mod passwords;
 mod router_key;
 mod secret_key;
 mod ssh;
@@ -33,6 +35,7 @@ pub use crate::openssl_file::{
     PBKDF2_ITERS, decode_blob_base64, decrypt_aes256_cbc_pbkdf2, decrypt_command, encode_blob_base64,
     encrypt_aes256_cbc_pbkdf2, one_time_passphrase,
 };
+pub use crate::passwords::Argon2id;
 pub use crate::router_key::{ChannelCertificate, RouterKey, ed25519_spki};
 pub use crate::secret_key::{KeyError, SecretKey};
 pub use crate::ssh::{Ed25519SshKeys, ssh_fingerprint};

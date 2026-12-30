@@ -153,8 +153,8 @@ pub struct Parts<S: Stores> {
     pub freeze_previews_after: Option<u64>,
     /// Whether someone who signs in with GitHub on no team gets a team of their own (decision 0041).
     pub open_sign_up: bool,
-    /// Whether anyone may look around the demo team (decision 2431).
-    pub demo: bool,
+    /// Whether anyone may look around the demo team (decision 2431), and who signs in to it with a password (2432).
+    pub demo: crate::demo::Demo,
     /// Where browsers reach this control plane, without a trailing slash.
     pub public_url: String,
     /// Public MCP host (`WEFT_MCP_URL`), when set: same `/v1/mcp`, Host-aware OAuth (decision 0213).
@@ -263,7 +263,7 @@ impl<S: Stores> AppState<S> {
             release_version: config.release_version.clone(),
             freeze_previews_after: config.freeze_previews_after,
             open_sign_up: config.open_sign_up,
-            demo: crate::demo::turned_on(config),
+            demo: crate::demo::Demo::of(config),
             public_url: config.public_url.clone(),
             mcp_url: config.mcp_url.clone(),
             dashboard: config.dashboard_dir.clone(),

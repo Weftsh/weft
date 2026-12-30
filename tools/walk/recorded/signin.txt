@@ -196,3 +196,6 @@ $   (WEFT_API_URL=http://127.0.0.1:<port>)
 <   x-content-type-options: nosniff
   {"code":"unauthorized","message":"this browser is not signed in: sign in with GitHub again"}
 -> ok       a control plane with WEFT_DEMO=1 answers a browser in the demo from samples and lets it change nothing, and without it takes it for nobody
+
+== an operator's digest of a reviewer's password starts a control plane, and the password in its place does not
+-> ok       an operator's digest of a reviewer's password starts a control plane, and the password in its place does not

@@ -23,7 +23,7 @@ const COOKIE: (&str, &str) = ("cookie", "weft_session=demo_look-around");
 
 fn app(on: bool) -> Router {
     let mut state = state();
-    state.demo = on;
+    state.demo.on = on;
     router(state)
 }
 
@@ -62,7 +62,7 @@ async fn says_it_is_the_demo_and_nobody_in_particular() {
         "whsec",
         weft_adapter_fakes::PLAN_PRICE,
     );
-    state.demo = true;
+    state.demo.on = true;
     let sent = ask(&router(state), "203.0.113.1", Method::GET, "/v1/me", &[COOKIE]).await;
     assert_eq!((sent.status, sent.team.as_deref()), (StatusCode::OK, Some("demo")));
     let who =
@@ -124,7 +124,7 @@ async fn is_nobody_on_the_routes_beside_the_operations() {
 #[tokio::test]
 async fn is_refused_in_front_of_every_handler_should_it_come_that_far() {
     let mut state = state();
-    state.demo = true;
+    state.demo.on = true;
     let scopes = from_fn_with_state(state.clone(), crate::scopes::hold_agents_to_their_scope::<InMemory>);
     let app = Router::new()
         .route("/v1/me", get(|| async { "reached" }))
@@ -150,7 +150,7 @@ async fn a_bearer_token_wins_over_the_demos_cookie() {
 #[tokio::test]
 async fn holds_each_address_to_three_hundred_a_minute_and_nobody_to_anothers() {
     let mut state = state();
-    state.demo = true;
+    state.demo.on = true;
     // A team's limit, which all of the demo's visitors would share, is not asked.
     state.abuse.api.team = Some(weft_domain::RateLimit::new(1, 60).unwrap());
     state.abuse.api.caller = state.abuse.api.team;
