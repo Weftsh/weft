@@ -101,6 +101,7 @@ pub mod team_active;
 pub mod team_turns;
 pub mod telemetry;
 mod timing;
+pub mod trust;
 pub mod upload_sweep;
 pub mod uptime;
 mod uptime_places;

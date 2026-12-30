@@ -114,6 +114,41 @@ fn compares_whole_names() {
     assert!(!may_name("`WEFT_DOMAIN_RESOLVER`", "crates/a/src/lib.rs", "const A: &str = \"WEFT_DOMAIN\";"));
 }
 
+/// `docs/self-hosting.md`, line 318, until 30 December 2026: the control plane did not start after it.
+const IN_THE_AGENTS_FOLDER: &str =
+    "echo SSL_CERT_FILE=/etc/weft/authorities.pem | sudo tee -a /etc/weft/control-plane.env > /dev/null";
+
+#[test]
+fn refuses_a_file_for_the_control_plane_in_the_folder_its_user_cannot_enter() {
+    let found = refused(&[("docs/guide.md", &format!("```sh\n{IN_THE_AGENTS_FOLDER}\n```\n"))]);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].starts_with("docs/guide.md:2: `/etc/weft/authorities.pem` "), "{found:?}");
+    for (line, path) in [
+        ("SSL_CERT_FILE=\"/etc/weft/a.pem\"", "/etc/weft/a.pem"),
+        ("echo 'SSL_CERT_FILE=/etc/weft/a.pem' >> $settings", "/etc/weft/a.pem"),
+        ("Environment=SSL_CERT_FILE='/etc/weft/tls/a.pem'", "/etc/weft/tls/a.pem"),
+        ("Set `SSL_CERT_FILE=/etc/weft/a.pem`, and start it again.", "/etc/weft/a.pem"),
+        ("file=/etc/weft/a.pem; echo SSL_CERT_FILE=$file", "/etc/weft/a.pem"),
+        ("folder=/etc/weft", "/etc/weft"),
+        ("folder=\"/etc/weft\" && cp a.pem $folder", "/etc/weft"),
+    ] {
+        assert_eq!(shut_to_the_control_plane(line), [path], "{line}");
+    }
+}
+
+#[test]
+fn leaves_alone_the_agents_files_the_settings_and_the_control_planes_own_folder() {
+    for line in [
+        "echo SSL_CERT_FILE=/etc/weft-control-plane/a.pem | sudo tee -a /etc/weft/control-plane.env > /dev/null",
+        "echo SSL_CERT_FILE=/etc/weft/a.pem | sudo tee -a /etc/weft/agent.env > /dev/null",
+        "EnvironmentFile=/etc/weft/control-plane.env",
+        "export WEFT_TOKEN=$(sudo cat /etc/weft/token)",
+        "`/etc/weft` is not that place",
+    ] {
+        assert_eq!(shut_to_the_control_plane(line), Vec::<&str>::new(), "{line}");
+    }
+}
+
 #[test]
 fn every_setting_the_guides_of_this_repository_name_is_read() {
     let root = crate::own_tree::whole();

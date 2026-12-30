@@ -109,7 +109,14 @@ async fn make() -> ((GitHubOAuth, String, String), ()) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await });
-    ((GitHubOAuth::at("Iv1.client", SECRET, &base, &base), CODE.to_owned(), CONFIRMING.to_owned()), ())
+    (
+        (
+            GitHubOAuth::at("Iv1.client", SECRET, &base, &base, &Trust::default()),
+            CODE.to_owned(),
+            CONFIRMING.to_owned(),
+        ),
+        (),
+    )
 }
 
 fn run<F: std::future::Future>(future: F) -> F::Output {
@@ -145,7 +152,7 @@ fn reads_every_organisation_and_team_of_someone_in_more_than_a_page_of_them() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, app).await });
-        let github = GitHubOAuth::at("Iv1.client", SECRET, &base, &base);
+        let github = GitHubOAuth::at("Iv1.client", SECRET, &base, &base, &Trust::default());
         let person = github.identify("a-code", weft_testkit::github_sign_in::REDIRECT, None).await.unwrap();
         assert_eq!((person.orgs.len(), person.teams.len(), person.admin_of.len()), (130, 130, 130));
         assert!(person.orgs.contains("org-129") && person.teams.contains("org-129/design"));
@@ -154,7 +161,7 @@ fn reads_every_organisation_and_team_of_someone_in_more_than_a_page_of_them() {
 
 #[test]
 fn says_github_is_unreachable_rather_than_that_the_person_was_refused() {
-    let github = GitHubOAuth::at("id", SECRET, "http://127.0.0.1:1", "http://127.0.0.1:1");
+    let github = GitHubOAuth::at("id", SECRET, "http://127.0.0.1:1", "http://127.0.0.1:1", &Trust::default());
     let answer = run(github.identify("code", weft_testkit::github_sign_in::REDIRECT, None));
     assert!(matches!(answer, Err(GitHubError::Unavailable(_))), "{answer:?}");
 }
@@ -163,7 +170,7 @@ fn says_github_is_unreachable_rather_than_that_the_person_was_refused() {
 fn refuses_when_the_apps_secret_is_wrong() {
     run(async {
         let ((good, code, _), ()) = make().await;
-        let wrong = GitHubOAuth::at("id", "not-the-secret", &good.web, &good.api);
+        let wrong = GitHubOAuth::at("id", "not-the-secret", &good.web, &good.api, &Trust::default());
         let answer = wrong.identify(&code, weft_testkit::github_sign_in::REDIRECT, None).await;
         assert_eq!(answer, Err(GitHubError::Refused("incorrect_client_credentials".to_owned())));
     });
@@ -173,7 +180,8 @@ fn refuses_when_the_apps_secret_is_wrong() {
 fn never_follows_a_redirect_off_github_and_so_never_hands_the_apps_secret_there() {
     run(async {
         let vendor = weft_testkit::redirect::Redirecting::start();
-        let github = GitHubOAuth::at("the-client", "the-apps-secret", &vendor.url, &vendor.url);
+        let github =
+            GitHubOAuth::at("the-client", "the-apps-secret", &vendor.url, &vendor.url, &Trust::default());
         assert!(github.identify("a-code", "https://weft.test/back", None).await.is_err());
         vendor.assert_nothing_followed();
     });
@@ -183,7 +191,8 @@ fn never_follows_a_redirect_off_github_and_so_never_hands_the_apps_secret_there(
 fn reads_no_more_of_an_answer_without_end_than_its_most() {
     run(async {
         let vendor = weft_testkit::endless::Endless::start();
-        let github = GitHubOAuth::at("the-client", "the-apps-secret", &vendor.url, &vendor.url);
+        let github =
+            GitHubOAuth::at("the-client", "the-apps-secret", &vendor.url, &vendor.url, &Trust::default());
         assert!(github.identify("a-code", "https://weft.test/back", None).await.is_err());
         vendor.assert_cut_off_at(weft_ports::MOST_ANSWER);
     });

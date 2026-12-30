@@ -4,12 +4,14 @@
 // Covers: bins/control-plane/src/http/{sign_in,cli_login,preview_sign_in,page_policy,codes,cookies,canonical}
 // Covers: crates/domain/src/{session,cookie_site,cli_code} crates/application/src/invitations
 // Covers: crates/adapters/postgres/src/invitations web/dashboard/src/{sign-in,sign-in-preview,hosted-links}
-// Covers: bins/control-plane/src/cookie_reach
+// Covers: bins/control-plane/src/{cookie_reach,trust} crates/adapters/github/src/lib
 import fs from "node:fs";
 import net from "node:net";
-import { area, ask, check, CP, deploy, done, equal, git, hostOf, includes, lacks, notHere, PATIENCE, push, quietly, repo, run, sleep, step, W, weft, write } from "../lib.mjs";
-import { chromium, close, github, letIn, person, settled, shot, sideways, words } from "../browser.mjs";
+import { area, ask, check, CP, deploy, done, E, equal, git, hostOf, includes, lacks, notHere, PATIENCE, push, quietly, repo, run, sleep, step, TREE, W, weft, write } from "../lib.mjs";
+import { chromium, close, github, letIn, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
 import { RELEASES } from "../machine.mjs";
+import { behindItsOwnCertificate, handsOnTo } from "../own-certificate.mjs";
+import { ownControl } from "../own-control.mjs";
 import { newcomer, server, terminal } from "../team.mjs";
 
 area("signin", "Signing in on the way to somewhere");
@@ -189,5 +191,33 @@ await step("someone who starts a team of their own there instead is still kept o
   equal(page.met.filter((m) => !/\b401\b/.test(m)), [], "what the browser refused, or met");
   await page.context().close();
 });
+await step("a control plane whose GitHub is behind a certificate that only its SSL_CERT_FILE knows signs people in, and without that line nobody", async () => {
+  const heard = [];
+  const hand = handsOnTo(4701, () => {}, "127.0.0.1");
+  const proxy = await behindItsOwnCertificate(4783, (asked, answer) => (heard.push(`${asked.method} ${asked.url.split("?")[0]}`), hand(asked, answer)), "127.0.0.1");
+  const own = ownControl(4782);
+  const env = { WEFT_GITHUB_URL: proxy, WEFT_GITHUB_API_URL: proxy, WEFT_OPEN_SIGN_UP: "1", WEFT_DASHBOARD_DIR: `${TREE}/web/dashboard/out` };
+  const log = (name) => fs.readFileSync(`${E}/walk/cp-${name}.log`, "utf8");
+  const exchanged = "POST /login/oauth/access_token";
+  let stop = await own.start("proxied", { ...env, SSL_CERT_FILE: `${E}/ca/ca.pem` });
+  const page = await person();
+  await signIn(page, "si-quin", { at: `${own.at}/` });
+  check(heard.includes(exchanged), "the sign-in did not go through the proxy");
+  includes(log("proxied"), `SSL_CERT_FILE names ${E}/ca/ca.pem: calls to GitHub go by it`, "what it says as it starts");
+  equal(log("proxied").match(/calls to vendors go by the authority/g)?.length, 1, "warnings that calls go by it");
+  await page.context().close();
+  await stop();
+  heard.length = 0;
+  stop = await own.start("unproxied", { ...env, SSL_CERT_FILE: undefined });
+  const refused = await person();
+  await refused.goto(`${own.at}/`);
+  await refused.getByRole("link", { name: /Continue with GitHub/ }).first().click();
+  await github(refused, "si-quin");
+  await refused.getByText("UnknownIssuer").waitFor();
+  write(`without it, si-quin reads: ${await words(refused)}`);
+  equal(heard.includes(exchanged), false, "whether GitHub was handed the code");
+  await refused.context().close();
+  await stop();
+}, { timeout: 60_000 });
 await close();
 done();
