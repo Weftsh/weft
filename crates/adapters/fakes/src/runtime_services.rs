@@ -120,6 +120,19 @@ mod tests {
 
     weft_testkit::runtime_services_contract!(told(), service = |dir: &TempDir| service("svc_1", dir.path()));
 
+    /// Where a test says it runs no services, it is still a runtime.
+    mod unable {
+        use super::*;
+
+        fn unable() -> MemoryRuntime {
+            let runtime = MemoryRuntime::default();
+            runtime.cannot_run_services("its runtime is not root");
+            runtime
+        }
+
+        weft_testkit::runtime_contract!((unable(), ()));
+    }
+
     #[test]
     fn a_command_succeeds_until_a_test_says_how_it_ends() {
         let (runtime, dir) = (MemoryRuntime::default(), TempDir::new("memory-runtime"));
