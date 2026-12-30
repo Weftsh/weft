@@ -37,7 +37,7 @@ async fn the_demo_asks_no_store_anything_and_answers_the_same_when_every_store_f
     let url = new_database("demo").await;
     let relay = Relay::to(&url).await;
     let mut plane = plane(&relay.url).await;
-    plane.demo.on = true;
+    plane.demo = true;
     let app = router(plane);
     relay.take();
     let before = answers(&app, "weft_session=demo_look-around").await;

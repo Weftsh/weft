@@ -542,7 +542,7 @@ openssl rand -base64 24 | tee /dev/tty | weft-control-plane digest-password   # 
 For a password of your own, 16 characters to 256 bytes, never write it as an argument, which other programs can read:
 
 ```sh
-read -rs PASSWORD && printf '%s\n' "$PASSWORD" | weft-control-plane digest-password; unset PASSWORD
+IFS= read -rs PASSWORD && printf '%s\n' "$PASSWORD" | weft-control-plane digest-password; unset PASSWORD
 ```
 
 Put both in `/etc/weft/control-plane.env`, the digest between single quotes, and restart the control plane:

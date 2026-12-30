@@ -6,9 +6,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::Semaphore;
-use weft_adapter_crypto::sha256_hex;
+use weft_adapter_crypto::{Argon2id, sha256_hex};
 use weft_ports::{NoDigest, PasswordDigest, Passwords};
 
+use crate::config::Config;
 use crate::reviewer_settings::ReviewerSettings;
 
 /// The shortest password a digest is made of, in characters.
@@ -40,6 +41,11 @@ impl std::fmt::Debug for Reviewer {
 pub struct TryAgain;
 
 impl Reviewer {
+    /// The one the operator set, if any.
+    pub(crate) fn set_by(config: &Config) -> Option<Arc<Self>> {
+        config.reviewer.as_ref().map(|settings| Arc::new(Self::of(settings, Arc::new(Argon2id))))
+    }
+
     pub fn of(settings: &ReviewerSettings, passwords: Arc<dyn Passwords>) -> Self {
         Self {
             email: settings.email.to_lowercase(),

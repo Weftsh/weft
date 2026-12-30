@@ -26,7 +26,7 @@ static DOCUMENT: LazyLock<Value> = LazyLock::new(openapi::document);
 /// The demo at `now`, with the clock that says so.
 fn demo_at(now: u64) -> (Router, Arc<ManualClock>) {
     let (mut state, clock) = (state(), Arc::new(ManualClock::at(now)));
-    state.demo.on = true;
+    state.demo = true;
     state.clock = clock.clone();
     (router(state), clock)
 }

@@ -14,7 +14,7 @@ async fn with_its_demo_on(world: &mut Weft) {
     let mut state = world.control_plane.as_deref().expect("it was just started").clone();
     let listener = super::down::listener();
     let api = format!("http://{}", listener.local_addr().unwrap());
-    state.demo.on = true;
+    state.demo = true;
     state.public_url.clone_from(&api);
     world.serving = Some(super::down::serve(listener, state.clone()));
     world.api = Some(api);

@@ -15,6 +15,7 @@ use crate::config::Config;
 use crate::github::SignInWithGitHub;
 use crate::importer::ImportFrom;
 use crate::own_macs::OwnMacs;
+use crate::reviewer::Reviewer;
 use crate::shell::Shell;
 pub use crate::stores::{AbuseOf, AutoscalingOf, InMemory, MovingOf, Postgres, StoreSet, Stores};
 
@@ -153,8 +154,8 @@ pub struct Parts<S: Stores> {
     pub freeze_previews_after: Option<u64>,
     /// Whether someone who signs in with GitHub on no team gets a team of their own (decision 0041).
     pub open_sign_up: bool,
-    /// Whether anyone may look around the demo team (decision 2431), and who signs in to it with a password (2432).
-    pub demo: crate::demo::Demo,
+    /// Whether anyone may look around the demo team (decision 2431).
+    pub demo: bool,
     /// Where browsers reach this control plane, without a trailing slash.
     pub public_url: String,
     /// Public MCP host (`WEFT_MCP_URL`), when set: same `/v1/mcp`, Host-aware OAuth (decision 0213).
@@ -165,8 +166,8 @@ pub struct Parts<S: Stores> {
     pub clock: Arc<dyn Clock>,
     pub domains: Domains,
     pub token: String,
-    /// The operator's own agent token, for agents they start by hand; `None` accepts only servers' own keys.
-    pub agent_token: Option<String>,
+    /// Whom the operator's settings let in besides whoever holds `token`.
+    pub also_let_in: AlsoLetIn,
     /// Signs and checks each server's own key (decision 0041).
     pub server_keys: Arc<dyn MessageAuth>,
     /// Signs and checks each app's own key, `WEFT_TOKEN` (decision 0057).
@@ -192,6 +193,27 @@ pub struct Parts<S: Stores> {
     pub(crate) database: crate::database_settings::Database,
     /// The apps that wait for a server, as the last passes of the loops that find them left them.
     pub(crate) without_server: Arc<crate::still_short::WithoutServer>,
+}
+
+/// Whom the operator's settings let in besides whoever holds their own token.
+#[derive(Clone)]
+pub struct AlsoLetIn {
+    /// The operator's own agent token, for agents they start by hand; `None` accepts only servers' own keys.
+    pub agent_token: Option<String>,
+    /// Tells the demo's reviewer by an email and a password (decision 2432); `None` lets nobody sign in to the demo.
+    pub reviewer: Option<Arc<Reviewer>>,
+}
+
+impl std::fmt::Debug for AlsoLetIn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AlsoLetIn(<hidden>)")
+    }
+}
+
+impl AlsoLetIn {
+    pub(crate) fn by(config: &Config) -> Self {
+        Self { agent_token: config.agent_token.clone(), reviewer: Reviewer::set_by(config) }
+    }
 }
 
 impl<S: Stores> AppState<S> {
@@ -263,7 +285,7 @@ impl<S: Stores> AppState<S> {
             release_version: config.release_version.clone(),
             freeze_previews_after: config.freeze_previews_after,
             open_sign_up: config.open_sign_up,
-            demo: crate::demo::Demo::of(config),
+            demo: crate::demo::turned_on(config),
             public_url: config.public_url.clone(),
             mcp_url: config.mcp_url.clone(),
             dashboard: config.dashboard_dir.clone(),
@@ -271,7 +293,7 @@ impl<S: Stores> AppState<S> {
             clock: Arc::new(clock),
             domains: domains_of(config),
             token: config.token.clone(),
-            agent_token: config.agent_token.clone(),
+            also_let_in: AlsoLetIn::by(config),
             server_keys: Arc::new(HmacSha256::ephemeral()),
             app_keys: Arc::new(HmacSha256::ephemeral()),
             macs: OwnMacs::ephemeral(),

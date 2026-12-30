@@ -7,6 +7,7 @@ use weft_adapter_fakes::TestPasswords;
 use weft_ports::NotADigest;
 
 use super::*;
+use crate::state::AlsoLetIn;
 
 const EMAIL: &str = "Reviewer@Example.com";
 const PASSWORD: &str = "a password of the reviewer's";
@@ -192,4 +193,23 @@ fn digests_no_password_that_is_too_short_or_that_no_sign_in_would_take() {
     }
     assert_eq!(refused("x".repeat(100_000).as_bytes()), Some(long));
     assert_eq!(refused(&[0xff; 20]), Some(DigestRefused::NotText.to_string()));
+}
+
+#[test]
+fn the_state_lets_in_whom_the_operator_set_and_prints_nothing_of_them() {
+    let digest = digest_password(PASSWORD.as_bytes(), &Argon2id).unwrap();
+    let (token, agents) = ("t".repeat(32), "a".repeat(32));
+    let let_in = |more: &[(&str, &str)]| {
+        let set = [&[("WEFT_TOKEN", &*token), ("WEFT_AGENT_TOKEN", &agents)], more].concat();
+        let get = |key: &str| set.iter().find(|(name, _)| *name == key).map(|(_, value)| (*value).to_owned());
+        AlsoLetIn::by(&Config::from_env(get).unwrap())
+    };
+    let both = [("WEFT_DEMO_REVIEWER_EMAIL", EMAIL), ("WEFT_DEMO_REVIEWER_DIGEST", digest.as_str())];
+    let set = let_in(&both);
+    assert_eq!(set.agent_token.as_ref(), Some(&agents));
+    let of = ReviewerSettings { email: EMAIL.to_owned(), digest: digest.clone() };
+    let id = Reviewer::of(&of, Arc::new(Argon2id)).digest_id();
+    assert_eq!(set.reviewer.as_ref().map(|reviewer| reviewer.digest_id()), Some(id));
+    assert_eq!(format!("{set:?}"), "AlsoLetIn(<hidden>)");
+    assert!(let_in(&[]).reviewer.is_none());
 }

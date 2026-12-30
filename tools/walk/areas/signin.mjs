@@ -220,6 +220,26 @@ await step("a control plane whose GitHub is behind a certificate that only its S
   await refused.context().close();
   await stop();
 }, { timeout: 60_000 });
+await step("an operator's digest of a reviewer's password starts a control plane, and the password in its place does not", async () => {
+  const own = ownControl(4779);
+  const password = "si-reviewers-own-password";
+  const digest = (input) => spawnSync(PROGRAM, ["digest-password"], { input, env: {}, encoding: "utf8", timeout: 20_000 });
+  const made = digest(`${password}\n`);
+  equal(made.status, 0, "how digest-password ended");
+  check(/^\$argon2id\$v=19\$\S+\n$/.test(made.stdout), "it printed something else than one digest");
+  const short = digest("too short\n");
+  equal([short.status === 0, short.stdout], [false, ""], "whether a short password has a digest");
+  includes(short.stderr, "fewer than 16 characters");
+  const reviewer = { WEFT_DEMO: "1", WEFT_DEMO_REVIEWER_EMAIL: "si-reviewer@example.com" };
+  await (await own.start("reviewer", { ...reviewer, WEFT_DEMO_REVIEWER_DIGEST: made.stdout.trim() }))();
+  const env = { ...own.settings, ...reviewer, WEFT_DEMO_REVIEWER_DIGEST: password };
+  const refused = spawnSync(PROGRAM, [], { env, encoding: "utf8", timeout: 20_000 });
+  equal(refused.status, 1, "how a control plane with the password for its digest ended");
+  includes(refused.stderr, "WEFT_DEMO_REVIEWER_DIGEST is not an Argon2id digest");
+  for (const said of [refused.stderr, fs.readFileSync(`${E}/walk/cp-reviewer.log`, "utf8")]) {
+    for (const secret of [password, made.stdout.trim(), reviewer.WEFT_DEMO_REVIEWER_EMAIL]) lacks(said, secret, "what it said as it started");
+  }
+}, { timeout: 60_000 });
 await step("a control plane with WEFT_DEMO=1 answers a browser in the demo from samples and lets it change nothing, and without it takes it for nobody", async () => {
   const own = ownControl(4779);
   const cookie = "weft_session=demo_walk";
@@ -245,26 +265,6 @@ await step("a control plane with WEFT_DEMO=1 answers a browser in the demo from 
   stop = await own.start("no-demo", {});
   equal((await who()).status, 401, "the same browser where the demo is off");
   await stop();
-}, { timeout: 60_000 });
-await step("an operator's digest of a reviewer's password starts a control plane, and the password in its place does not", async () => {
-  const own = ownControl(4779);
-  const password = "si-reviewers-own-password";
-  const digest = (input) => spawnSync(PROGRAM, ["digest-password"], { input, env: {}, encoding: "utf8", timeout: 20_000 });
-  const made = digest(`${password}\n`);
-  equal(made.status, 0, "how digest-password ended");
-  check(/^\$argon2id\$v=19\$\S+\n$/.test(made.stdout), "it printed something else than one digest");
-  const short = digest("too short\n");
-  equal([short.status === 0, short.stdout], [false, ""], "whether a short password has a digest");
-  includes(short.stderr, "fewer than 16 characters");
-  const reviewer = { WEFT_DEMO: "1", WEFT_DEMO_REVIEWER_EMAIL: "si-reviewer@example.com" };
-  await (await own.start("reviewer", { ...reviewer, WEFT_DEMO_REVIEWER_DIGEST: made.stdout.trim() }))();
-  const env = { ...own.settings, ...reviewer, WEFT_DEMO_REVIEWER_DIGEST: password };
-  const refused = spawnSync(PROGRAM, [], { env, encoding: "utf8", timeout: 20_000 });
-  equal(refused.status, 1, "how a control plane with the password for its digest ended");
-  includes(refused.stderr, "WEFT_DEMO_REVIEWER_DIGEST is not an Argon2id digest");
-  for (const said of [refused.stderr, fs.readFileSync(`${E}/walk/cp-reviewer.log`, "utf8")]) {
-    for (const secret of [password, made.stdout.trim(), reviewer.WEFT_DEMO_REVIEWER_EMAIL]) lacks(said, secret, "what it said as it started");
-  }
 }, { timeout: 60_000 });
 await close();
 done();

@@ -150,7 +150,7 @@ pub(super) async fn hold_sessions_to_own_pages<S: Stores>(
 
 /// A browser's session: a member, for their first team, or the demo's, where there is one.
 async fn by_session<S: Stores>(state: &AppState<S>, session: &str) -> Result<(TeamId, Caller), Response> {
-    if state.demo.on && demo::is_the_demos(session) {
+    if state.demo && demo::is_the_demos(session) {
         return Ok((TeamId::demo(), Caller::Demo));
     }
     match state.accounts().session_caller(session).await {
