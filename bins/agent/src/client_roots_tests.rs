@@ -76,7 +76,7 @@ fn an_agent_claims_work_behind_a_certificate_that_only_its_named_roots_hold() {
         let source = weft_adapter_fakes::FixtureSource::new("acme/shop", &[]);
         let runner = weft_adapter_fakes::ScriptedRunner::default();
         let runtime = weft_adapter_fakes::MemoryRuntime::default();
-        crate::Agent::new(config, Box::new(source), Box::new(runner), Box::new(runtime))
+        crate::Agent::new(config, Box::new(source), Box::new(runner), Box::new(runtime)).unwrap()
     };
     let claims = |agent: &crate::Agent| agent.client.claim(Vec::new(), None, None, Vec::new());
     let claimed = claims(&agent(Some(file(&data, "proxy.pem", &own))));

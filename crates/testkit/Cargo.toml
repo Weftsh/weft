@@ -1,6 +1,6 @@
 [package]
 name = "weft-testkit"
-description = "Port contract suites every adapter and fake must pass, plus test helpers: a reactor-free block_on, temporary directories, a vendor that redirects elsewhere, one that closes its connection on a call, one whose certificate only an authority of its own holds, and a recorder of what code says through tracing"
+description = "Port contract suites every adapter and fake must pass, plus test helpers: a reactor-free block_on, temporary directories, a vendor that redirects elsewhere, one that closes its connection on a call, one whose certificate only an authority of its own holds, a recorder of what code says through tracing, and a limit for a wait that leaves out a halt of the machine"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -16,8 +16,12 @@ weft-ports.workspace = true
 rcgen.workspace = true
 rustix.workspace = true
 rustls.workspace = true
+tokio = { workspace = true, features = ["time"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

@@ -3,7 +3,7 @@
 // itself to the next release.
 // Covers: install crates/application/src/{install,install_releases,agent_updates,agent_trial,uninstall,ssh_sessions}
 // Covers: bins/agent/src/{ssh_keys_only,ssh_guard,ssh_guard_command,ssh_guard_journal,ssh_guard_rules} crates/domain/src/ssh/{keys_only,guard_rules,guesses,lines}
-// Covers: crates/application/src/server_install
+// Covers: crates/application/src/server_install bins/agent/src/{left,kept_file}
 // Covers: bins/agent/src/{client_roots,releases,release_check,runtime_update,runtime_service,split_runtime,nofile_limit}
 // Covers: bins/control-plane/src/http/{agent_updates,join} bins/control-plane/src/{install_stamp,release_key,shell}
 // Covers: crates/domain/src/{server_release,rollout,install_key} crates/ports/src/{rollouts,install_keys}
@@ -15,6 +15,7 @@ import http from "node:http";
 import path from "node:path";
 import { area, ask, check, done, E, equal, includes, lacks, put, quietly, repo, run, SCRATCH, step, until, weft, write } from "../lib.mjs";
 import { HERE_TO_IT, Machine, released, RELEASES, THERE } from "../machine.mjs";
+import { askedAllAlong } from "../installed.mjs";
 import { behindItsOwnCertificate, handsOnTo } from "../own-certificate.mjs";
 import { ownControl, PROGRAM } from "../own-control.mjs";
 import { ownSshd } from "../own-sshd.mjs";
@@ -107,21 +108,12 @@ await step("the release before is installed by the script its own control plane 
 await step("this release installed over it: the app answers all the while, and the releases are the weft user's", async () => {
   released();
   await control("0.2.0");
-  let [asked, missed, on] = [0, [], true];
-  const asking = quietly(async () => {
-    while (on) {
-      const got = await app().catch((error) => ({ status: String(error.message ?? error) }));
-      asked += 1;
-      if (got.status !== 200) missed.push(got.status);
-      await new Promise((yes) => setTimeout(yes, 100));
-    }
-  });
+  const visits = askedAllAlong(app);
   // As a server's operator adds to both files of settings, which this install writes afresh: it names what it left out.
   await there.sh("echo WEFT_TRUSTED_PROXIES=10.9.8.0/24 >> /etc/weft/router.env");
   const told = (await install({ code: 0 })).all;
   await running("0.2.0");
-  on = false;
-  await asking;
+  const { asked, missed } = await visits.over();
   for (const [name, reads] of [["WEFT_GIT_BASE", "agent"], ["WEFT_TRUSTED_PROXIES", "router"]])
     includes(told, `left out of /etc/weft/${reads}.env, which every install writes afresh: ${name}. Add again what you still want, then: systemctl restart weft-${reads}\n`);
   for (const value of [`${HERE_TO_IT}:4701`, "10.9.8.0/24"]) lacks(told, value, "what the install says");
@@ -186,19 +178,10 @@ await step("the agent moves itself to the next release, behind a certificate tha
   // Its runtime service was installed to take releases over plain HTTP, which shows no certificate: a real server's are GitHub's.
   await there.sh(`sed -i 's|^Environment=WEFT_RELEASES=.*|Environment=WEFT_RELEASES=${own}|' /etc/systemd/system/weft-runtime.service && grep -c '^Environment=WEFT_RELEASES=https:' /etc/systemd/system/weft-runtime.service && systemctl daemon-reload && systemctl restart weft-runtime`, { shown: "its runtime service told to take releases there too, and nothing of the certificate" });
   await control("0.2.1", "0.2.0", own);
-  let [asked, missed, on] = [0, [], true];
-  const asking = quietly(async () => {
-    while (on) {
-      const got = await app().catch((error) => ({ status: String(error.message ?? error) }));
-      asked += 1;
-      if (got.status !== 200) missed.push(got.status);
-      await new Promise((yes) => setTimeout(yes, 100));
-    }
-  });
+  const visits = askedAllAlong(app);
   await running("0.2.1");
   await until("the router to follow", async () => /weft-router$/m.test((await there.sh("readlink /proc/[0-9]*/exe | grep 0.2.1/weft-router")).out), { timeout: 60_000 });
-  on = false;
-  await asking;
+  const { asked, missed } = await visits.over();
   write(`asked all along, it missed ${missed.length}`);
   equal(missed.length, 0, `visitors not answered of ${asked} (${[...new Set(missed)].join(", ")})`);
   await layout();
@@ -218,6 +201,23 @@ await step("a release on trial there whose note cannot be read is started three 
   includes((await started()).all, `went back to ${before}`);
   equal(await points("current"), before, "the release that starts next");
   includes((await there.sh(`cat ${at}/went-back`)).out, `${taken}\nit was started three times`);
+});
+await step("an agent that cannot read which apps are frozen there does not start, says which file, and takes over once it is put back", async () => {
+  released();
+  const [file, kept] = ["/var/lib/weft/frozen.json", "/var/lib/weft/frozen.kept"];
+  const calledIn = async () => (await quietly(mine)).last_seen;
+  const refused = async () => Number((await quietly(() => there.sh(`grep -c 'cannot read ${file}, which' /var/log/weft-agent.log; true`))).out);
+  // A link that points to itself: there, and nobody can read it.
+  await there.sh(`if [ -e ${file} ]; then mv ${file} ${kept}; fi && ln -s ${file} ${file} && systemctl restart weft-agent`, { shown: "frozen.json made one that cannot be read, and the agent restarted" });
+  await until("the agent to be started twice, and end each time", async () => (await refused()) >= 2, { timeout: 60_000 });
+  includes((await there.sh("grep 'cannot read' /var/log/weft-agent.log | tail -n 1")).out, "mend the file, or remove it", "what its log says");
+  const [last, visit] = [await calledIn(), await app()];
+  equal([visit.status, visit.text], [200, "installed\n"], "the app, all the same");
+  equal((await there.sh(`readlink ${file}`)).out.trim(), file, "the file, as it was");
+  await there.sh(`rm ${file} && if [ -e ${kept} ]; then mv ${kept} ${file}; fi`, { shown: "frozen.json put back, and nothing else done" });
+  await until("the agent to call in again", async () => (await calledIn()) > last, { timeout: 60_000, every: 1000 });
+  await running("0.2.1");
+  equal((await app()).status, 200, "the app, after");
 });
 await step("the agent takes its work from a control plane behind a certificate that only its SSL_CERT_FILE knows, and from none once that line is gone", async () => {
   released();

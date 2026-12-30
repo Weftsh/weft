@@ -5,6 +5,30 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 
 ## Unreleased
 
+## 0.1.40 (2026-12-30)
+
+### Servers
+
+- A server behind a proxy that shows its own certificate can use its team's bucket, for uploaded folders, builds, caches
+  and backups, once `SSL_CERT_FILE` in `/etc/weft/agent.env` names that proxy's authority (#2343).
+
+### Dashboard
+
+- What you have to do by hand is easier to follow. When you drain, remove or destroy a server, or turn edge mode off, each
+  DNS record to change has a line of its own, and so have the uninstall command and what to do about the bucket's key
+  (#2335).
+- The same goes for the DNS records left after you delete a project, servers whose builds failed for different reasons,
+  servers that have yet to build a deployment, servers with an older agent, and what was not deployed again after you
+  changed a variable, a key or a linked service (#2349, #2390).
+
+### Marketplace
+
+No service can be installed yet. These are ready for when one can:
+
+- `weft marketplace show` says why a service is stopped, still starting or failed (#2345).
+- `weft servers drain`, a refused `weft servers remove` and the dashboard also say to link a service to its apps again
+  once it is restored on another server (#2335).
+
 ## 0.1.39 (2026-12-30)
 
 ### Servers

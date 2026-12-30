@@ -324,7 +324,7 @@ fn a_check_that_hangs_holds_up_nothing_else() {
         std::thread::spawn(move || {
             let mut listens = None;
             while !over.load(Ordering::SeqCst) {
-                let port = Ports::load(&data).of(DB);
+                let port = Ports::load(&data).unwrap().of(DB);
                 listens = listens.or_else(|| TcpListener::bind((Ipv4Addr::LOCALHOST, port?)).ok());
                 std::thread::sleep(Duration::from_millis(5));
             }

@@ -6,7 +6,7 @@
 //! What it asks of a runtime that runs services is a macro of its own, `weft_testkit::runtime_services_contract!`.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use weft_domain::{AppLimits, EnvTarget, ImageConfig};
 use weft_ports::{
@@ -14,6 +14,7 @@ use weft_ports::{
 };
 
 use crate::TempDir;
+use crate::time_that_ran::Limit;
 
 /// A process that keeps running until it is stopped.
 pub fn long_running(id: &str, dir: &TempDir) -> ProcessSpec {
@@ -268,9 +269,9 @@ pub fn says_how_a_command_in_a_service_ended(runtime: &impl Runtime, spec: &Proc
 /// Its limit leaves the command time to start and speak on a busy machine.
 pub fn stops_a_command_in_a_service_at_its_limit(runtime: &impl Runtime, spec: &ProcessSpec, _: &Path) {
     runtime.start(spec).unwrap();
-    let started = Instant::now();
+    let limit = Limit::of(Duration::from_secs(30));
     let ended = runtime.run_in(&spec.id, &goes_on(), Duration::from_secs(10)).unwrap();
-    assert!(started.elapsed() < Duration::from_secs(30), "stopped long after: {:?}", started.elapsed());
+    assert!(!limit.is_over(), "stopped long after: {:?}", limit.ran());
     assert!(ended.timed_out && !ended.succeeded, "{ended:?}");
     assert!(ended.output_tail.contains("dumping"), "what it said until then: {ended:?}");
     assert_eq!(runtime.processes().unwrap(), [(spec.id.clone(), ProcessStatus::Running)], "it runs on");

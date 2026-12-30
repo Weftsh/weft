@@ -4,6 +4,9 @@ use weft_testkit::TempDir;
 
 use super::*;
 
+#[path = "runtime_unread_tests.rs"]
+mod unread;
+
 fn runtime() -> (ProcessRuntime, TempDir) {
     let dir = TempDir::new("process-runtime");
     (ProcessRuntime::new(dir.path().join("run")).unwrap(), dir)

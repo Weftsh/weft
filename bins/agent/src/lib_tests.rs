@@ -76,6 +76,7 @@ pub(crate) fn started_on<R: Runtime + Send + Sync + 'static>(
         Box::new(ScriptedRunner::default()),
         Box::new(runtime),
     )
+    .unwrap()
     .with_disk(|_| None)
 }
 
