@@ -140,6 +140,32 @@ fn settings_that_only_say_how_a_value_is_written_and_the_search_path_stay_and_al
     service.is_as_it_was();
 }
 
+/// Postgres lets `weft` set some that it then refuses to reset, `transaction_read_only` for one. None may keep the password
+/// and the door from being set back, so here is each that may be set, in each place, and two that `pg_settings` leaves out.
+/// `transaction_deferrable` may not: Postgres takes it only before a transaction's first query, which `ALTER` comes after.
+#[test]
+fn no_setting_a_linked_app_can_make_keeps_the_rest_from_being_undone() {
+    let service = Served::started();
+    let every = "DO $$ DECLARE one text; BEGIN
+            FOR one IN SELECT format('ALTER %s SET %s', whose, setting) FROM
+                (VALUES ('ROLE weft'), ('ROLE weft IN DATABASE neondb'), ('DATABASE neondb')) AS places (whose),
+                (SELECT format('%I FROM CURRENT', name) FROM pg_settings
+                    WHERE context = 'user' AND name <> 'transaction_deferrable' UNION ALL VALUES
+                    ('transaction_read_only = on'), ('seed = 0.5'), ('role = weft')) AS all_of (setting)
+            LOOP EXECUTE one; END LOOP;
+        END $$;
+        ALTER DATABASE neondb CONNECTION LIMIT 0;
+        ALTER ROLE weft PASSWORD 'theirs'";
+    does(&service, every);
+    service.waits_until("undone", || works(&service));
+    looks_again(&service, 1);
+    assert_eq!(service.admin(DOOR), "t|-1|t");
+    let stay = "SELECT count(*), count(DISTINCT split_part(it, '=', 1)) FROM pg_db_role_setting, unnest(setconfig) AS it
+        WHERE setrole = 0 OR setrole = 'weft'::regrole";
+    assert_eq!(service.admin(stay), "33|11");
+    service.is_as_it_was();
+}
+
 /// Also one that has read its settings and is not in Postgres's list yet, which `post_auth_delay` makes last.
 #[test]
 fn a_session_with_a_setting_that_was_taken_away_ends_and_no_other_does() {
@@ -175,7 +201,11 @@ fn a_session_with_a_setting_that_was_taken_away_ends_and_no_other_does() {
 fn a_try_that_waits_for_a_transaction_an_app_left_open_is_tried_again_until_all_is_undone() {
     let mut service = Served::started();
     let keeps = service.folder.path().join("keep-password.sh");
-    let quick = std::fs::read_to_string(&keeps).unwrap().replace("'10s'", "'1s'");
+    // Only the wait for what the app holds is cut short: a session that is told to end may take longer.
+    let (all, some) =
+        ("SET statement_timeout = '10s';\n", "SET statement_timeout = '10s'; SET lock_timeout = '1s';\n");
+    let quick = std::fs::read_to_string(&keeps).unwrap().replace(all, some);
+    assert!(quick.contains(some), "{quick}");
     std::fs::write(&keeps, quick).unwrap();
     for (did, holds) in [
         ("ALTER DATABASE neondb CONNECTION LIMIT 0", "ALTER DATABASE neondb CONNECTION LIMIT 5"),
@@ -188,8 +218,7 @@ fn a_try_that_waits_for_a_transaction_an_app_left_open_is_tried_again_until_all_
         service.starts(&ALONE);
         let mut held = asks(&service, "");
         assert_eq!(told(&mut held, &format!("{did}; BEGIN; {holds}; SELECT 'held';\n")), "held\n");
-        let gave_up =
-            || service.said().matches("\nERROR:  canceling statement due to statement timeout").count();
+        let gave_up = || service.said().matches("\nERROR:  canceling statement due to lock timeout").count();
         let (before, mut loops) = (gave_up(), service.runs(&LOOP));
         service.waits_until(did, || works(&service));
         assert_eq!(gave_up(), before + 1, "the first try ended it, or a later one did not");

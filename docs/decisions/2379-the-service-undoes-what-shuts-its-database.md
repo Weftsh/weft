@@ -18,6 +18,10 @@ The database takes connections, without a limit, and `weft` may connect.
   the ten that a restore leaves to the app (2050), which only say how a value is written. **Not a list of settings that do
   harm**: the first one lacked `idle_session_timeout`, as the one of 2050 did. So a harmless one, `work_mem` say, goes as
   well: an app sets it in its own sessions, where it reaches no other project.
+- **A setting is taken out of `pg_db_role_setting` itself, not with `RESET`**: Postgres lets `weft` set
+  `transaction_read_only` and `transaction_isolation` and then refuses to reset them. One refusal undoes the transaction, so
+  one such setting, harmless by itself, would keep the password and all else as the app left it, at every try. **Not a list
+  of those to leave out**: the next one Postgres refuses would be missing from it.
 - **Any connection limit goes**, not 0 alone: a limit of 1 keeps the others out as well.
 - **Where a setting was taken away, the sessions of `weft` end after it**, as each keeps the settings it began with. So does
   one that is only just starting, which Postgres does not list yet: it is found by the lock it has on its database. What

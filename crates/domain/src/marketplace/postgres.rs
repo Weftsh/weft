@@ -84,6 +84,9 @@ exec docker-entrypoint.sh postgres "$@"
 /// hold the role's row. The first try after a start ends none, as the apps have just come back and nothing says that one
 /// changed the password; `again` stands for what is kept once an app was in the way of that try.
 ///
+/// A setting is taken out of the table Postgres keeps them in: `RESET` refuses some that `weft` may set, such as
+/// `transaction_read_only`, and one refusal would undo the whole transaction, the password with it, at every try.
+///
 /// A session keeps the settings it began with, so where one was taken away they end after that too. Postgres lists a session
 /// only once it has read them; until then it has a lock on its database, by which it is found. `again` is said before, by a
 /// shell, as what `psql` prints itself is lost where that is killed: the next try then ends them.
@@ -116,8 +119,8 @@ SELECT coalesce(string_agg(undo, '; '), '') AS undoes, coalesce(bool_or(setting)
     SELECT 'GRANT CONNECT ON DATABASE neondb TO weft', false FROM pg_database
         WHERE datname = 'neondb' AND NOT has_database_privilege('weft', oid, 'CONNECT')
     UNION ALL
-    SELECT format('ALTER %s RESET %I', CASE WHEN setrole = 0 THEN 'DATABASE neondb'
-            WHEN setdatabase = 0 THEN 'ROLE weft' ELSE 'ROLE weft IN DATABASE neondb' END, name), true
+    SELECT format('UPDATE pg_db_role_setting SET setconfig = ARRAY(SELECT it FROM unnest(setconfig) AS it
+            WHERE split_part(it, ''='', 1) <> %L) WHERE setdatabase = %s AND setrole = %s', name, setdatabase, setrole), true
         FROM pg_db_role_setting LEFT JOIN pg_database ON setdatabase = pg_database.oid
             LEFT JOIN pg_roles ON setrole = pg_roles.oid,
             unnest(setconfig) AS setting, split_part(setting, '=', 1) AS name
@@ -142,6 +145,7 @@ SELECT pg_terminate_backend(pid, 5000) FROM :theirs \g /dev/null
 BEGIN;
 ALTER ROLE weft PASSWORD :'password';
 :undoes;
+DELETE FROM pg_db_role_setting WHERE setconfig = '{}';
 SELECT rolpassword AS wrote FROM pg_authid WHERE rolname = 'weft' \gset
 COMMIT;
 \if :sets
