@@ -5,7 +5,7 @@
 use super::jobs::{JobStep, jobs};
 use super::triggers::{ends_a_run, events, problems};
 use crate::scan::strip_hash_comments;
-use crate::temp_folder::TempFolder;
+use crate::temp_folder::{TempFolder, write_program};
 use crate::test_programs::program;
 
 fn read(file: &str) -> String {
@@ -168,16 +168,13 @@ fn the_sweep_runs_mains_script_and_none_of_the_pull_requests_code() {
 
 /// Runs the script of the step `name` of `file`, with a `gh` that does `gh`: whether it ended well, and its outputs.
 fn asks(file: &str, name: &str, gh: &str, env: &[(&str, &str)]) -> (bool, String) {
-    use std::os::unix::fs::PermissionsExt;
     let dir = TempFolder::new("order");
-    let put = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
-    put("out", "");
+    std::fs::write(dir.join("out"), "").unwrap();
     // The fetches, whose answer nobody reads here, and what a Mac does not have.
     for (name, text) in
         [("gh", gh), ("git", "[ \"$1\" = fetch ] || echo base"), ("timeout", "shift; exec \"$@\"")]
     {
-        put(name, &format!("#!/bin/sh\n{text}\n"));
-        std::fs::set_permissions(dir.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_program(&dir.join(name), &format!("#!/bin/sh\n{text}\n"));
     }
     let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap());
     let ran = program("bash")

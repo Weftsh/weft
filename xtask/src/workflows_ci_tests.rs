@@ -1,6 +1,6 @@
 //! CI's workflow against what broke it, and the script of its `gates` job run as GitHub runs it.
 
-use crate::temp_folder::TempFolder;
+use crate::temp_folder::{TempFolder, write_program};
 use crate::test_programs::program;
 
 use super::super::jobs;
@@ -277,7 +277,6 @@ fn the_mac_reads_one_caddy_from_cis_workflow() {
 /// then left out. What nobody can say passed is no base, and with none every gate runs (#1275).
 #[test]
 fn a_push_is_checked_against_a_commit_that_passed_or_against_none() {
-    use std::os::unix::fs::PermissionsExt;
     let text = ci();
     let jobs = jobs(&text);
     let mut steps = jobs.iter().flat_map(|job| &job.steps).filter_map(|step| step.run.as_deref());
@@ -297,8 +296,7 @@ fn a_push_is_checked_against_a_commit_that_passed_or_against_none() {
         ("echo '[]'", "echo '[]'", "unknown"),
     ] {
         let gh = format!("#!/bin/sh\ncase $2 in *event=push*) {push} ;; *) {dispatch} ;; esac\n");
-        std::fs::write(dir.join("gh"), gh).unwrap();
-        std::fs::set_permissions(dir.join("gh"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_program(&dir.join("gh"), &gh);
         std::fs::write(dir.join("env"), "").unwrap();
         let ran = program("bash")
             .args(["-eo", "pipefail", "-c", step])
@@ -321,10 +319,8 @@ fn a_push_is_checked_against_a_commit_that_passed_or_against_none() {
 /// (#1377). Only the plan may go on without a base, and then it hands every leg none.
 #[test]
 fn no_leg_goes_on_without_the_base_the_plan_compared_with() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = TempFolder::new("base-not-fetched");
-    std::fs::write(dir.join("git"), "#!/bin/sh\nexit 128\n").unwrap();
-    std::fs::set_permissions(dir.join("git"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&dir.join("git"), "#!/bin/sh\nexit 128\n");
     let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap());
     let passes = |step: &str, base: &str| {
         let mut command = program("bash");
