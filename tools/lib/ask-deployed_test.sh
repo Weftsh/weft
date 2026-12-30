@@ -62,8 +62,15 @@ is "an app's own 404" "$(asks own.test "$ROUTER" 60)" "404 app: $(printf 'Nothin
 is "times it was asked" "$(times own.test)" 1
 is "an app that breaks" "$(asks broken.test "$ROUTER" 60)" "500 none: broken"
 is "times it was asked" "$(times broken.test)" 1
-is "a router that never learns of the app" "$(asks never.test "$ROUTER" 2)" "404 none: No app is deployed at never.test."
-[ "$(times never.test)" -ge 2 ] || fail "a router that never learns of the app was asked $(times never.test) times"
+# The clock is held: each `sleep` is one second, so a busy machine asks as often as a quiet one.
+held() (
+  unset SECONDS
+  SECONDS=0
+  sleep() { SECONDS=$((SECONDS + 1)); }
+  asks "$@"
+)
+is "a router that never learns of the app" "$(held never.test "$ROUTER" 2)" "404 none: No app is deployed at never.test."
+is "times it was asked" "$(times never.test)" 3
 # Port 1 has nobody: what was answered before is not taken for its answer.
 is "no answer" "$(asks own.test 1 60)" "000 none: "
 
