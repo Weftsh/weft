@@ -3,9 +3,9 @@
 ## What it models
 
 When a push may be kept as skipped because nothing on its project's deploy paths changed, so that no work stays out of
-production without a word. The code held to it is still to come: the issue "A push that changed nothing on a project's
-deploy paths is kept as skipped, and builds nothing" (#2508), with the rule for what is compared (#2516) and the step
-that keeps the skip (#2517).
+production without a word. The rule for what is compared is `push_base` in `crates/domain/src/push_base.rs`, held to this
+by the table in its tests (decision 2516). The rest is still to come: the issue "A push that changed nothing on a
+project's deploy paths is kept as skipped, and builds nothing" (#2508), and the step that keeps the skip (#2517).
 
 One branch of one project, a preview's or the production branch, whose list names one of two files. Commits that change
 the listed file, the other or both, each made on any before it, so a force push may take a change back; a push told

@@ -30,3 +30,4 @@ no compare API today, and a graceful empty state would need a new port method.
   `on`/`off` shape as branch previews.
 - The dashboard shows an "Auto-deploy off" badge on the project header and a "Manual deploys" badge on the
   Deployments tab when the flag is off, beside the existing Deploy action.
+- A project's deploy paths are looked at after this switch: decision 2516 has the order, and what a push is compared with.
