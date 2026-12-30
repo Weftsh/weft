@@ -28,6 +28,7 @@ use weft_ports::{
     BalanceCredit, BillingEndpoint, BillingError, BillingEvents, BillingEventsError, BillingProvider,
     CheckoutSession, CollectedInvoice, NewCheckout, Subscription,
 };
+use weft_reach::Trust;
 use weft_testkit::billing_events::EndpointsHost;
 use weft_testkit::billing_provider::StripeHost;
 use weft_testkit::real::{random_hex, setting};
@@ -113,7 +114,7 @@ struct Account {
 
 async fn account() -> (Account, Made) {
     let key = key();
-    let api = Api::at(API, &key, "");
+    let api = Api::at(API, &key, "", &Trust::default());
     let name = format!("Weft contract {}", random_hex(6));
     let product = text(&object(&api, Call::Post(&[("name", &name)]), "/v1/products"), "id");
     let tiers = [
@@ -129,8 +130,8 @@ async fn account() -> (Account, Made) {
         ("tiers[1][unit_amount]", "300"),
     ];
     let price = text(&object(&api, Call::Post(&tiers), "/v1/prices"), "id");
-    let made = Made { api: Api::at(API, &key, ""), product, price: price.clone() };
-    (Account { stripe: Stripe::new(&key, &price), api, price }, made)
+    let made = Made { api: Api::at(API, &key, "", &Trust::default()), product, price: price.clone() };
+    (Account { stripe: Stripe::new(&key, &price, &Trust::default()), api, price }, made)
 }
 
 impl BillingProvider for Account {
@@ -262,8 +263,15 @@ struct Endpoints {
 async fn endpoints() -> (Endpoints, MadeEndpoints) {
     let key = key();
     let ids = Arc::default();
-    let made = MadeEndpoints { api: Api::at(API, &key, ""), ids: Arc::clone(&ids) };
-    (Endpoints { stripe: Stripe::new(&key, ""), api: Api::at(API, &key, ""), ids }, made)
+    let made = MadeEndpoints { api: Api::at(API, &key, "", &Trust::default()), ids: Arc::clone(&ids) };
+    (
+        Endpoints {
+            stripe: Stripe::new(&key, "", &Trust::default()),
+            api: Api::at(API, &key, "", &Trust::default()),
+            ids,
+        },
+        made,
+    )
 }
 
 impl BillingEvents for Endpoints {

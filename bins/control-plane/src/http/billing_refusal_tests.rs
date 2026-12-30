@@ -8,6 +8,7 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use weft_adapter_fakes::PLAN_PRICE;
 use weft_adapter_stripe::Stripe;
+use weft_reach::Trust;
 
 use super::super::router;
 use super::super::tests::{State, authed};
@@ -25,7 +26,8 @@ async fn refusing(status: StatusCode) -> String {
 
 async fn says_whom_to_turn_to(state: State, path: &str, body: Option<Value>) {
     for status in [StatusCode::UNAUTHORIZED, StatusCode::FORBIDDEN] {
-        let stripe = Arc::new(Stripe::at(&refusing(status).await, "sk_test_stand_in", PLAN_PRICE));
+        let stripe =
+            Arc::new(Stripe::at(&refusing(status).await, "sk_test_stand_in", PLAN_PRICE, &Trust::default()));
         let app = router(state.clone().with_stripe(stripe, SECRET, PLAN_PRICE));
         let (answered, refused) = authed(&app, Method::POST, path, body.clone()).await;
         assert_eq!(answered, StatusCode::BAD_REQUEST, "{path}, {status}: {refused}");

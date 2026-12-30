@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use weft_domain::log_line::{FieldValue, LeavingLine, Level, Program};
 use weft_ports::{ControlPlaneLog, ControlPlaneLogError};
 
-use crate::{APP, PostHog, agent};
+use crate::{APP, PostHog};
 
 /// The attribute that says which request a line was written for, named as on the `$exception` of that request.
 const REQUEST_ID: &str = "request_id";
@@ -19,10 +19,10 @@ impl ControlPlaneLog for PostHog {
         if lines.is_empty() {
             return Ok(());
         }
-        let (url, key, limit) =
-            (format!("{}/i/v1/logs", self.host), format!("Bearer {}", self.key), self.limit);
+        let (url, key, agent) =
+            (format!("{}/i/v1/logs", self.host), format!("Bearer {}", self.key), self.agent(self.limit));
         let sent = tokio::task::spawn_blocking(move || {
-            let request = agent(limit).post(&url).header("Authorization", &key);
+            let request = agent.post(&url).header("Authorization", &key);
             request.send_json(body(&lines)).map(|response| response.status().as_u16())
         })
         .await;

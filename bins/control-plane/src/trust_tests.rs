@@ -33,6 +33,15 @@ fn an_empty_setting_names_no_file() {
     assert_eq!(of(Some("/etc/weft/ca.pem")), Some(PathBuf::from("/etc/weft/ca.pem")));
 }
 
+/// The hook's own `Trust`: the one the vendors' clients share may be held by what panicked.
+#[test]
+fn a_panic_reaches_a_posthog_that_only_the_named_authority_vouches_for() {
+    let posthog = OwnAuthority::start(|_| (200, "{}"));
+    crate::errors::report_panics(&posthog.url, "phc_test", Some(posthog.file()));
+    std::thread::spawn(|| panic!("made up")).join().unwrap_err();
+    assert_eq!(posthog.reached(), ["POST /batch/"]);
+}
+
 /// Nobody else vouches for the vendor, so a client made with another `Trust` never reaches it.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_clouds_and_the_names_in_dns_go_by_the_control_planes_trust() {

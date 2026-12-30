@@ -9,6 +9,7 @@ use std::time::Duration;
 use serde_json::{Map, Value, json};
 use weft_domain::Captured;
 use weft_ports::{Analytics, AnalyticsError};
+use weft_reach::Trust;
 
 /// How long a batch may take, so a PostHog that does not answer never holds a blocking thread for long: every
 /// operation sends one, and a pool of threads held by a silent PostHog would leave none for S3 or GitHub.
@@ -70,12 +71,14 @@ pub struct PostHog {
     host: String,
     key: String,
     limit: Duration,
+    trust: Trust,
 }
 
 impl PostHog {
     /// `host` is the PostHog instance, `https://us.i.posthog.com` or `https://eu.i.posthog.com`.
-    pub fn new(host: &str, key: &str) -> Self {
-        Self { host: host.trim_end_matches('/').to_owned(), key: key.to_owned(), limit: CALL_LIMIT }
+    pub fn new(host: &str, key: &str, trust: &Trust) -> Self {
+        let host = host.trim_end_matches('/').to_owned();
+        Self { host, key: key.to_owned(), limit: CALL_LIMIT, trust: trust.clone() }
     }
 
     /// Gives each batch `limit` to be sent and answered in, in place of ten seconds.
@@ -128,20 +131,17 @@ impl PostHog {
             return true;
         }
         matches!(
-            agent(limit).post(&format!("{}/batch/", self.host)).send_json(self.body(events)),
+            self.agent(limit).post(&format!("{}/batch/", self.host)).send_json(self.body(events)),
             Ok(response) if (200..=299).contains(&response.status().as_u16())
         )
     }
-}
 
-/// A client for one call of at most `limit`. Its own host alone: a redirect is never followed (decision 0111).
-fn agent(limit: Duration) -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .timeout_global(Some(limit))
-        .max_redirects(0)
-        .build()
-        .into()
+    /// A client for one call of at most `limit`, to a PostHog whose certificate its `Trust` takes (decision 2228). Its
+    /// own host alone: a redirect is never followed (decision 0111).
+    fn agent(&self, limit: Duration) -> ureq::Agent {
+        self.trust
+            .agent(|config| config.http_status_as_error(false).timeout_global(Some(limit)).max_redirects(0))
+    }
 }
 
 impl Analytics for PostHog {
@@ -149,9 +149,10 @@ impl Analytics for PostHog {
         if events.is_empty() {
             return Ok(());
         }
-        let (url, body, limit) = (format!("{}/batch/", self.host), self.body(&events), self.limit);
+        let (url, body, agent) =
+            (format!("{}/batch/", self.host), self.body(&events), self.agent(self.limit));
         let sent = tokio::task::spawn_blocking(move || {
-            agent(limit).post(&url).send_json(&body).map(|response| response.status().as_u16())
+            agent.post(&url).send_json(&body).map(|response| response.status().as_u16())
         })
         .await
         .map_err(|e| AnalyticsError::Unavailable(e.to_string()))?;
@@ -170,3 +171,6 @@ mod project_tests;
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "trust_tests.rs"]
+mod trust_tests;

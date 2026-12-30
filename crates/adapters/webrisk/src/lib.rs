@@ -9,6 +9,7 @@ use std::time::Duration;
 use serde_json::Value;
 use weft_domain::reputation::Threat;
 use weft_ports::{MOST_ANSWER, ReputationError, UrlReputation, text_at_most};
+use weft_reach::Trust;
 
 /// Google's own Web Risk API.
 pub const API: &str = "https://webrisk.googleapis.com";
@@ -34,24 +35,22 @@ impl std::fmt::Debug for WebRisk {
 
 impl WebRisk {
     /// Web Risk, asked with the operator's API key.
-    pub fn new(key: &str) -> Self {
-        Self::at(API, key)
+    pub fn new(key: &str, trust: &Trust) -> Self {
+        Self::at(API, key, trust)
     }
 
     /// The same, at the API at `base` (a stand-in, in tests and hand runs).
-    pub fn at(base: &str, key: &str) -> Self {
-        let http = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .timeout_global(Some(CALL_LIMIT))
-            // Its own host alone: ureq keeps every header but Authorization on a redirect, the key's included
-            // (decision 0111).
-            .max_redirects(0)
-            // Each call on a connection of its own: Google may close one kept for the next just as that call is
-            // written on it (#2234).
-            .max_idle_connections(0)
-            .user_agent("weft-control-plane")
-            .build()
-            .into();
+    pub fn at(base: &str, key: &str, trust: &Trust) -> Self {
+        // Each call on a connection of its own (#2234), to a server whose certificate `trust` takes (decision 2228).
+        let http = trust.agent(|config| {
+            config
+                .http_status_as_error(false)
+                .timeout_global(Some(CALL_LIMIT))
+                // Its own host alone: ureq keeps every header but Authorization on a redirect, the key's included
+                // (decision 0111).
+                .max_redirects(0)
+                .user_agent("weft-control-plane")
+        });
         let inner = Inner { base: base.trim_end_matches('/').to_owned(), key: key.to_owned(), http };
         Self { inner: Arc::new(inner) }
     }
@@ -114,3 +113,6 @@ mod closing_tests;
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "trust_tests.rs"]
+mod trust_tests;

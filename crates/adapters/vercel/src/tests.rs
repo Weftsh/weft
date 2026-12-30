@@ -61,7 +61,7 @@ async fn make() -> (VercelApi, ()) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await });
-    (VercelApi::at(&base), ())
+    (VercelApi::at(&base, &Trust::default()), ())
 }
 
 fn run<F: std::future::Future>(future: F) -> F::Output {
@@ -83,7 +83,8 @@ fn reads_dashboard_settings_and_branch_domains_and_leaves_out_system_variables()
 
 #[test]
 fn says_vercel_is_unreachable_rather_than_that_the_token_is_wrong() {
-    let answer = run(VercelApi::at("http://127.0.0.1:1").read("vercel-token", None, "storefront"));
+    let answer =
+        run(VercelApi::at("http://127.0.0.1:1", &Trust::default()).read("vercel-token", None, "storefront"));
     assert!(matches!(answer, Err(ImportError::Unavailable(_))), "{answer:?}");
 }
 
@@ -91,7 +92,12 @@ fn says_vercel_is_unreachable_rather_than_that_the_token_is_wrong() {
 fn never_follows_a_redirect_off_its_api() {
     run(async {
         let vendor = weft_testkit::redirect::Redirecting::start();
-        assert!(VercelApi::at(&vendor.url).read("the-teams-token", None, "shop").await.is_err());
+        assert!(
+            VercelApi::at(&vendor.url, &Trust::default())
+                .read("the-teams-token", None, "shop")
+                .await
+                .is_err()
+        );
         vendor.assert_nothing_followed();
     });
 }
@@ -100,7 +106,12 @@ fn never_follows_a_redirect_off_its_api() {
 fn reads_no_more_of_an_answer_without_end_than_its_most() {
     run(async {
         let vendor = weft_testkit::endless::Endless::start();
-        assert!(VercelApi::at(&vendor.url).read("the-teams-token", None, "shop").await.is_err());
+        assert!(
+            VercelApi::at(&vendor.url, &Trust::default())
+                .read("the-teams-token", None, "shop")
+                .await
+                .is_err()
+        );
         vendor.assert_cut_off_at(weft_ports::MOST_ANSWER);
     });
 }
@@ -124,7 +135,8 @@ async fn domains_by(page: Page) -> (Result<ImportedProject, ImportError>, Vec<St
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await });
-    let read = VercelApi::at(&base).read("vercel-token", Some("team_x"), "storefront").await;
+    let read =
+        VercelApi::at(&base, &Trust::default()).read("vercel-token", Some("team_x"), "storefront").await;
     let asked = asked.lock().unwrap().clone();
     (read, asked)
 }

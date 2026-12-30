@@ -10,6 +10,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use serde_json::{Value, json};
 use weft_ports::{BillingEndpoint, BillingEvents, BillingEventsError, MOST_PAGES};
+use weft_reach::Trust;
 use weft_testkit::billing_events::{EndpointsHost, events};
 
 use super::Stripe;
@@ -116,7 +117,7 @@ async fn make() -> (Hosted, ()) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await });
-    (Hosted { stripe: Stripe::at(&base, KEY, PLAN), account }, ())
+    (Hosted { stripe: Stripe::at(&base, KEY, PLAN, &Trust::default()), account }, ())
 }
 
 weft_testkit::billing_events_contract!(async make(), run);

@@ -8,6 +8,7 @@
 
 use std::collections::BTreeMap;
 use std::panic::PanicHookInfo;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -24,6 +25,7 @@ use weft_adapter_posthog::{
 };
 use weft_application::PlanError;
 use weft_domain::{Captured, Outside, Property, Timestamp, rate_key};
+use weft_reach::Trust;
 
 use crate::http::page_at;
 use crate::quotas::Quota;
@@ -129,9 +131,11 @@ fn exception(
 }
 
 /// Reports every panic from here on to PostHog at `host` with `key`, labeled `source: weft-backend`, before the
-/// hook that was set before prints it. Best effort: a short wait, and nothing in the hook may panic itself.
-pub fn report_panics(host: &str, key: &str) {
-    let posthog = PostHog::new(host, key);
+/// hook that was set before prints it. Best effort: a short wait, and nothing in the hook may panic itself. It goes by
+/// the authorities in `roots` with a `Trust` of its own: whoever panics may hold the one the vendors' clients share, and
+/// a warning written from here could wait for the log.
+pub fn report_panics(host: &str, key: &str, roots: Option<PathBuf>) {
+    let posthog = PostHog::new(host, key, &Trust::new(roots));
     let before = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

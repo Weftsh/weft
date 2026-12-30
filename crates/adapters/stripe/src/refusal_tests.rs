@@ -80,7 +80,7 @@ async fn every_operation(stripe: &Stripe) -> [(&'static str, Option<BillingError
 fn of_a_401_or_a_403_every_operation_says_whom_to_turn_to_and_nothing_of_what_stripe_said() {
     for (status, body) in [401, 403].into_iter().flat_map(|status| BODIES.map(|body| (status, body))) {
         let (base, _) = refusing(status, body);
-        for (operation, error) in run(every_operation(&Stripe::at(&base, KEY, PLAN))) {
+        for (operation, error) in run(every_operation(&Stripe::at(&base, KEY, PLAN, &Trust::default()))) {
             let error = error.unwrap();
             assert_eq!(error, BillingError::Refused(WORDS.to_owned()), "{operation}: {status} {body}");
             let shown = format!("{error} {error:?}");
@@ -96,9 +96,9 @@ fn of_a_401_or_a_403_every_operation_says_whom_to_turn_to_and_nothing_of_what_st
 fn the_log_says_the_status_and_the_call_of_a_401_or_a_403_and_nothing_else() {
     for status in [401, 403] {
         let (base, asked) = refusing(status, BODIES[0]);
-        run(every_operation(&Stripe::at(&base, KEY, PLAN)));
+        run(every_operation(&Stripe::at(&base, KEY, PLAN, &Trust::default())));
         let asked = asked.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        let api = Api::at(&base, KEY, PLAN);
+        let api = Api::at(&base, KEY, PLAN, &Trust::default());
         let mut calls = BTreeSet::new();
         for (method, path) in asked {
             let call = match method.as_str() {
@@ -145,7 +145,7 @@ fn the_log_says_the_status_and_the_call_of_a_401_or_a_403_and_nothing_else() {
 #[test]
 fn a_400_keeps_stripes_words_and_is_no_line_in_the_log() {
     let (base, _) = refusing(400, r#"{"error": {"message": "Promotion code not found or inactive"}}"#);
-    let api = Api::at(&base, KEY, PLAN);
+    let api = Api::at(&base, KEY, PLAN, &Trust::default());
     let (said, events) = weft_testkit::traced(|| api.call(Call::Post(&[]), "/v1/checkout/sessions", "price"));
     assert_eq!(said, Err(BillingError::Refused("Promotion code not found or inactive".to_owned())));
     assert!(events.iter().all(|event| !event.target.starts_with("weft")), "{events:?}");

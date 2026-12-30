@@ -12,6 +12,7 @@ use weft_ports::{
     BalanceCredit, BillingError, BillingProvider, CheckoutSession, CheckoutState, CollectedInvoice,
     NewCheckout, Subscription,
 };
+use weft_reach::Trust;
 
 use api::{Api, Call, blocking, every};
 use read::TEAM_KEY;
@@ -29,13 +30,13 @@ pub struct Stripe {
 
 impl Stripe {
     /// Stripe, called with the operator's secret key; `plan_price` is the price its teams' plans are at.
-    pub fn new(key: &str, plan_price: &str) -> Self {
-        Self::at(API, key, plan_price)
+    pub fn new(key: &str, plan_price: &str, trust: &Trust) -> Self {
+        Self::at(API, key, plan_price, trust)
     }
 
     /// The same, at the API at `base` (a stand-in, in tests and hand runs).
-    pub fn at(base: &str, key: &str, plan_price: &str) -> Self {
-        Self { api: Arc::new(Api::at(base, key, plan_price)) }
+    pub fn at(base: &str, key: &str, plan_price: &str, trust: &Trust) -> Self {
+        Self { api: Arc::new(Api::at(base, key, plan_price, trust)) }
     }
 
     async fn call<T: Send + 'static, E: From<BillingError> + Send + 'static>(
@@ -318,3 +319,6 @@ mod refusal_tests;
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "trust_tests.rs"]
+mod trust_tests;
