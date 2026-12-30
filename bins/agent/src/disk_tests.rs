@@ -101,7 +101,8 @@ fn stops_looking_at_its_most_entries() {
     let since = now - Duration::from_secs(60);
     let files = |most| {
         let mut files = 0;
-        walk(&weft_folders::Folder::open(data.path()).unwrap(), since, most, |_| true, |_, _| files += 1);
+        walk(&weft_folders::Folder::open(data.path()).unwrap(), since, most, |_| true, |_, _| files += 1)
+            .unwrap();
         files
     };
     assert_eq!(files(4), 4);

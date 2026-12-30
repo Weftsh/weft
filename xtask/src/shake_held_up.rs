@@ -22,6 +22,9 @@ const AT_ONCE: usize = 6;
 /// then with nothing held up, as `sudo` never works under the `strace` of who is not root.
 const ALONE: usize = 3;
 
+/// Every way to rename, each with a `?`, as `strace` refuses a name its architecture lacks: arm64 has no `rename`.
+const RENAMES: &str = "?rename,?renameat,?renameat2";
+
 const NO_STRACE: &str = "each test with its threads held up at a `rename` and an `accept4`: that needs Linux and a \
                          `strace` that may trace, and here is none";
 const ADVICE: &str = "Any machine that is busy holds up a thread like this, and what these tests waited for was then not \
@@ -89,11 +92,11 @@ fn failed(ended: &Ended, listed: &BTreeSet<Test>) -> BTreeSet<Test> {
 /// do many went past their nets; and strace lets go of the programs a test starts, whose time is not the test's.
 fn script(strace: &str, held: Option<Duration>) -> String {
     let inject = held.map(|held| held.as_micros()).map_or(String::new(), |held| {
-        format!("-e inject=rename:delay_enter={held}:when=1 -e inject=accept4:delay_exit={held}:when=1 ")
+        format!("-e 'inject={RENAMES}:delay_enter={held}:when=1' -e inject=accept4:delay_exit={held}:when=1 ")
     });
     format!(
         "case \" $* \" in *\" --exact \"*) ;; *) exec \"$@\" ;; esac\n\
-         exec {strace} -f -b execve -qq -o /dev/null -e trace=rename,accept4 {inject}\"$@\"\n"
+         exec {strace} -f -b execve -qq -o /dev/null -e 'trace={RENAMES},accept4' {inject}\"$@\"\n"
     )
 }
 

@@ -226,6 +226,103 @@ fn aged_all(folder: &Path) {
     }
 }
 
+/// Puts something that cannot be looked at, also by root, where `path` of the service is, and what was there back.
+fn cannot_look_at(db: &Filling, path: &str, cannot: bool) {
+    let (there, away) = (db.folder().path().join(path), db.folder().path().join("away"));
+    if cannot {
+        std::fs::rename(&there, &away).unwrap();
+        // A folder that is a file cannot be opened, and a link to itself leads to no time it was written.
+        if path == "image.json" {
+            std::os::unix::fs::symlink(&there, &there).unwrap();
+        } else {
+            std::fs::write(&there, "no folder").unwrap();
+        }
+    } else {
+        std::fs::remove_file(&there).unwrap();
+        std::fs::rename(&away, &there).unwrap();
+    }
+}
+
+/// Under the floor, one look at which `fails` cannot be looked at, between looks that work.
+#[track_caller]
+fn is_no_growth_after_a_look_that_failed(fails: &str) {
+    let db = Filling::up(&format!("filling-unread-{fails}"));
+    aged(&db.folder().path().join("image.json"));
+    db.writes("services/svc_1/data/table", 1_000);
+    db.writes("services/svc_1/rootfs/tmp", 1_000);
+    db.server.runtime.print(DB, "ready");
+    let cannot = |cannot: bool| match fails {
+        "output" => db.server.runtime.cannot_size_output(cannot.then_some(DB)),
+        path => cannot_look_at(&db, path, cannot),
+    };
+    db.free(SHORT);
+    db.look();
+    cannot(true);
+    db.look();
+    cannot(false);
+    db.look();
+    assert_eq!(db.runs(), [DB], "it wrote nothing");
+    db.writes("services/svc_1/data/table", 1_001);
+    db.look();
+    assert!(db.runs().is_empty(), "it is judged again");
+}
+
+#[test]
+fn data_that_could_not_be_walked_at_one_look_is_no_growth_at_the_next() {
+    is_no_growth_after_a_look_that_failed("data");
+}
+
+#[test]
+fn a_filesystem_that_could_not_be_opened_at_one_look_is_no_growth_at_the_next() {
+    is_no_growth_after_a_look_that_failed("rootfs");
+}
+
+#[test]
+fn a_filesystem_of_which_it_could_not_be_read_when_it_was_fetched_is_no_growth_at_the_next_look() {
+    is_no_growth_after_a_look_that_failed("image.json");
+}
+
+#[test]
+fn output_that_could_not_be_sized_at_one_look_is_no_growth_at_the_next() {
+    is_no_growth_after_a_look_that_failed("output");
+}
+
+#[test]
+fn a_service_that_cannot_be_measured_is_left_out_and_an_app_that_grew_is_stopped() {
+    let db = Filling::up("filling-unread-app");
+    build(&db.server.data, "rev_1");
+    aged(&db.server.data.path().join("builds/prj_1/rev_1.deploy.json"));
+    db.server.runtime.start(&long_running(APP, &db.server.data)).unwrap();
+    db.free(SHORT);
+    db.look();
+    cannot_look_at(&db, "dumps", true);
+    assert_eq!(db.agent.services_written(), Some(BTreeMap::new()));
+    db.writes("builds/prj_1/rev_1/log", 1);
+    db.look();
+    assert_eq!(db.runs(), [DB]);
+}
+
+#[test]
+fn a_file_that_is_gone_is_none_and_one_that_cannot_be_read_an_error() {
+    assert_eq!(unless_gone(Ok(7)).unwrap(), Some(7));
+    assert_eq!(unless_gone::<u64>(Err(ErrorKind::NotFound.into())).unwrap(), None);
+    for kind in [ErrorKind::PermissionDenied, ErrorKind::Other] {
+        assert_eq!(unless_gone::<u64>(Err(kind.into())).unwrap_err().kind(), kind);
+    }
+}
+
+#[test]
+fn a_folder_that_is_not_there_and_an_image_not_fetched_yet_count_as_nothing() {
+    let db = Filling::up("filling-not-there");
+    aged(&db.folder().path().join("image.json"));
+    db.writes("services/svc_1/data/table", 1_000);
+    db.writes("services/svc_1/rootfs/tmp", 30);
+    std::fs::remove_dir(db.folder().dumps()).unwrap();
+    std::fs::remove_file(db.folder().path().join("image.json")).unwrap();
+    let written = db.agent.services_written().unwrap()[DB];
+    assert_eq!((written.bytes, written.files), (1_000, 2), "its data and its output");
+}
+
 #[test]
 fn a_backup_in_hand_goes_first_with_its_dump_also_one_on_its_way_to_the_bucket() {
     for (gate, on_its_way) in [("command", false), ("bucket", true)] {

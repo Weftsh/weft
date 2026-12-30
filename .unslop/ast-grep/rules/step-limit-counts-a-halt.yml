@@ -6,7 +6,7 @@ note: |
   The clock goes on while the machine stands still, and a limit that only means "this never comes" was over before the
   thing had run at all ("nothing more in 60 s; read so far: ...", #2354). `comes_to` and `all_come` wait for one thing
   and for several, `Limit::of(within)` with `is_over()` is for a loop of your own, and its `wait_for(future)` for
-  `tokio::time::timeout`.
+  `tokio::time::timeout`. `answered` is for a call that blocks, such as one of `ureq`.
   A time that is only told, and ends no wait: `// ast-grep-ignore: step-limit-counts-a-halt` on the line before, with why.
 
   It does not see a limit made of a `sleep` in a `select!`, nor what stands in a macro that takes no expressions.
@@ -66,15 +66,6 @@ ignores:
   - crates/features/src/steps/visitors.rs
   #
   - crates/features/src/steps/waiting_build.rs
-  #
-  # #2361
-  - crates/features/src/steps/billing.rs
-  #
-  - crates/features/src/steps/reports.rs
-  #
-  - crates/features/src/steps/smoke.rs
-  #
-  - crates/features/src/steps/whole_logs.rs
   #
 rule:
   any:

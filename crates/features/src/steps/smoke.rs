@@ -16,6 +16,7 @@ use weft_ports::{
 
 use super::builds::{answer, answer_as};
 use super::https::ANSWERED_WITHIN;
+use super::time_that_ran::answered;
 use crate::world::Weft;
 
 /// The image every scenario's server takes screenshots with: `ChromeImages` builds it.
@@ -66,18 +67,17 @@ fn draw(command: &str, root: &std::path::Path) -> CommandOutcome {
         return outcome(false, &format!("chrome: cannot open {url}"));
     };
     let port = host.split_once(':').map_or("80", |(_, port)| port);
-    let http: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .max_redirects(0)
-        .timeout_global(Some(ANSWERED_WITHIN))
-        .build()
-        .into();
+    let http: ureq::Agent =
+        ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).build().into();
     let get = |path: &str, cookie: Option<&str>| {
         let mut request = http.get(format!("http://{address}:{port}{path}")).header("host", host);
         if let Some(cookie) = cookie {
             request = request.header("cookie", cookie);
         }
-        request.call().map_err(|e| e.to_string())
+        answered(ANSWERED_WITHIN, move || {
+            let (head, mut body) = request.call()?.into_parts();
+            Ok(ureq::http::Response::from_parts(head, body.read_to_string()?))
+        })
     };
     let kept = get(&format!("/{path}"), None).and_then(|response| {
         let header = |name: &str| {
@@ -88,10 +88,7 @@ fn draw(command: &str, root: &std::path::Path) -> CommandOutcome {
             (status, ..) => Err(format!("the router answered the grant with {status}")),
         }
     });
-    let page = kept.and_then(|(to, cookie)| {
-        let mut response = get(&to, Some(&cookie))?;
-        response.body_mut().read_to_string().map_err(|e| e.to_string())
-    });
+    let page = kept.and_then(|(to, cookie)| Ok(get(&to, Some(&cookie))?.into_body()));
     match page {
         Ok(said) if said.contains(UNDRAWN) => outcome(false, &format!("chrome: cannot draw {url}")),
         Ok(said) => match std::fs::write(root.join(shot), [PNG, said.as_bytes()].concat()) {

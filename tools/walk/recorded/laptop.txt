@@ -11,6 +11,7 @@ $ weft projects create lapp --repo acme/lapp
     auto-deploy  on
     worker-only  off
     freeze  previews after 15 idle minutes (default); production stays on (default)
+    Memory: production 512 MB, previews 256 MB
     build   (the repository's or its framework's)
   = 0
 $ weft deploy lapp --folder . --dry-run
@@ -140,6 +141,7 @@ $ weft projects update lapp --dev-command 'node server.js'
     auto-deploy  on
     worker-only  off
     freeze  previews after 15 idle minutes (default); production stays on (default)
+    Memory: production 512 MB, previews 256 MB
     install (the repository's or its framework's)
     build   (the repository's or its framework's)
     output  (the repository's or its framework's)
@@ -170,6 +172,7 @@ $ weft projects update lapp --dev-command 'node ./server.js'
     auto-deploy  on
     worker-only  off
     freeze  previews after 15 idle minutes (default); production stays on (default)
+    Memory: production 512 MB, previews 256 MB
     install (the repository's or its framework's)
     build   (the repository's or its framework's)
     output  (the repository's or its framework's)
@@ -214,6 +217,7 @@ $ weft projects update lapp --dev-command ''
     auto-deploy  on
     worker-only  off
     freeze  previews after 15 idle minutes (default); production stays on (default)
+    Memory: production 512 MB, previews 256 MB
     build   (the repository's or its framework's)
   = 0
 $ weft link lapp
@@ -281,3 +285,29 @@ it is ready, with 50 warnings
 
 == and without what would steer the terminal it is read in
 -> ok       and without what would steer the terminal it is read in
+
+== behind a proxy with its own certificate the command works once SSL_CERT_FILE names that authority, and without it sends nothing
+$ weft whoami
+$   (in /tmp/weft-e2e/walk/person/proxied)
+$   (WEFT_API_URL=https://127.0.0.1:<port>)
+$   (SSL_CERT_FILE=)
+  error: cannot reach the control plane at https://127.0.0.1:<port>: io: invalid peer certificate: UnknownIssuer
+  = 7
+$ weft whoami
+$   (in /tmp/weft-e2e/walk/person/proxied)
+$   (WEFT_API_URL=https://127.0.0.1:<port>)
+$   (SSL_CERT_FILE=/tmp/weft-e2e/walk/person/missing.pem)
+  error: cannot reach the control plane at https://127.0.0.1:<port>: io: invalid peer certificate: UnknownIssuer (could not read the root certificates in /tmp/weft-e2e/walk/person/missing.pem: No such file or directory (os error 2))
+  = 7
+$ weft --json whoami
+$   (in /tmp/weft-e2e/walk/person/proxied)
+$   (WEFT_API_URL=https://127.0.0.1:<port>)
+$   (SSL_CERT_FILE=/tmp/weft-e2e/ca/ca.pem)
+  {
+   "operator": true,
+   "team": "team_default",
+   "mails": true,
+   "apps_domain": "weft.localhost"
+  }
+  = 0
+-> ok       behind a proxy with its own certificate the command works once SSL_CERT_FILE names that authority, and without it sends nothing

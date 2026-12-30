@@ -1,19 +1,31 @@
 //! Talking to the control plane. Every failure comes back as an `ApiError`, so the exit code follows its code.
 
+use std::path::PathBuf;
+use std::time::Duration;
+
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use weft_contracts::{ApiError, ErrorCode, IDEMPOTENCY_KEY_HEADER, Method, Operation};
 use weft_ports::{MOST_ANSWER, text_at_most};
+use weft_reach::Trust;
 
 /// How long one call may take, a folder's archive sent whole on a slow link among them: a control plane that stops
 /// answering ends the command rather than holding a script for good.
-const CALL_WITHIN: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+const CALL_WITHIN: Duration = Duration::from_secs(30 * 60);
+
+/// Whom every call of a command takes a server's certificate from (decision 2231): Mozilla's authorities, and where those
+/// refuse it, the ones in the file `SSL_CERT_FILE` names in `env`, the command's own environment. It says nothing when
+/// those are what a call went by: scripts read what a command prints.
+pub(crate) fn trust(env: &impl Fn(&str) -> Option<String>) -> Trust {
+    Trust::new(env("SSL_CERT_FILE").filter(|file| !file.is_empty()).map(PathBuf::from))
+}
 
 pub(crate) struct Client {
     base: String,
     token: String,
     agent: ureq::Agent,
+    trust: Trust,
     /// Sent with every write, so the same command run again with the same key happens once (decision 0031).
     idempotency_key: Option<String>,
 }
@@ -25,18 +37,28 @@ impl std::fmt::Debug for Client {
 }
 
 impl Client {
-    pub(crate) fn new(base: &str, token: &str) -> Self {
-        let agent = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .timeout_global(Some(CALL_WITHIN))
-            .build()
-            .into();
+    pub(crate) fn new(base: &str, token: &str, trust: Trust) -> Self {
+        // It keeps its connections, for `weft mcp` and a followed log, which call again and again: for a tenth of the 150
+        // seconds that the control plane keeps an idle one, so none is closed there as a call is written on it.
+        let agent = trust.agent(|config| {
+            config
+                .http_status_as_error(false)
+                .timeout_global(Some(CALL_WITHIN))
+                .max_idle_connections(10)
+                .max_idle_age(Duration::from_secs(15))
+        });
         Self {
             base: base.trim_end_matches('/').to_owned(),
             token: token.to_owned(),
             agent,
+            trust,
             idempotency_key: None,
         }
+    }
+
+    /// Whom its calls trust, for a call of the same command to another server.
+    pub(crate) fn trust(&self) -> &Trust {
+        &self.trust
     }
 
     /// The same client, sending `key` with every write.
@@ -179,7 +201,7 @@ mod tests {
 
     #[test]
     fn reports_an_unreachable_control_plane_as_unavailable() {
-        let client = Client::new("http://127.0.0.1:1", "t");
+        let client = Client::new("http://127.0.0.1:1", "t", Trust::default());
         let error = client.get::<serde_json::Value>("/v1/projects").unwrap_err();
         assert_eq!(error.code, ErrorCode::Unavailable);
         assert!(
@@ -187,5 +209,31 @@ mod tests {
             "{}",
             error.message
         );
+    }
+
+    /// `weft mcp`, `weft run` and a followed log make one call after another.
+    #[test]
+    fn keeps_its_connection_for_the_next_call() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let client =
+            Client::new(&format!("http://{}", listener.local_addr().unwrap()), "t", Trust::default());
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            // Nobody answers a second connection.
+            drop(listener);
+            let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+            for _ in 0..2 {
+                let mut line = String::new();
+                while line != "\r\n" {
+                    line.clear();
+                    std::io::BufRead::read_line(&mut reader, &mut line).unwrap();
+                }
+                std::io::Write::write_all(&mut stream, b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}")
+                    .unwrap();
+            }
+        });
+        for _ in 0..2 {
+            assert_eq!(client.get::<Value>("/v1/me"), Ok(serde_json::json!({})));
+        }
     }
 }

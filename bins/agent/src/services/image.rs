@@ -15,6 +15,7 @@ use weft_folders::Folder;
 use weft_ports::{ImageBuild, ImageBuildError, ImageBuilder};
 
 use super::folders::ServiceFolder;
+use crate::disk::unless_gone;
 use crate::disk_floor::FloorWatch;
 
 /// How long one fetch, a few hundred megabytes, may take.
@@ -50,9 +51,9 @@ pub(crate) struct ServiceImage {
     failed: BTreeMap<String, Failed>,
 }
 
-/// When the filesystem that is there was whole.
-pub(super) fn fetched_at(folder: &ServiceFolder) -> Option<SystemTime> {
-    std::fs::metadata(folder.path().join(KEPT)).and_then(|kept| kept.modified()).ok()
+/// When the filesystem that is there was whole; none where it was not fetched yet.
+pub(super) fn fetched_at(folder: &ServiceFolder) -> std::io::Result<Option<SystemTime>> {
+    unless_gone(std::fs::metadata(folder.path().join(KEPT)).and_then(|kept| kept.modified()))
 }
 
 impl ServiceImage {

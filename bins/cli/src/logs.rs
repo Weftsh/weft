@@ -6,6 +6,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 
 use weft_contracts::{ApiError, ErrorCode, LogView, RouterLinks};
 use weft_ports::at_most;
+use weft_reach::Trust;
 
 use crate::ahead::read_ahead;
 use crate::client::segment;
@@ -161,17 +162,19 @@ const READ_WITHIN: std::time::Duration = std::time::Duration::from_secs(6 * 60 *
 /// (`WEFT_LINKS_VIA`, `http://203.0.113.9:8080`) when given, with the link's host as the `Host`, for a server whose
 /// names do not resolve to it yet. What went wrong never repeats the link, since its grant opens the log for five
 /// minutes.
-pub(crate) fn open(url: &str, via: Option<&str>) -> Result<Box<dyn Read + Send>, String> {
-    open_at_most(url, via, MOST_OF_A_SERVER)
+pub(crate) fn open(url: &str, via: Option<&str>, trust: &Trust) -> Result<Box<dyn Read + Send>, String> {
+    open_at_most(url, via, trust, MOST_OF_A_SERVER)
 }
 
-fn open_at_most(url: &str, via: Option<&str>, most: u64) -> Result<Box<dyn Read + Send>, String> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .max_redirects(0)
-        .timeout_global(Some(READ_WITHIN))
-        .build()
-        .into();
+fn open_at_most(
+    url: &str,
+    via: Option<&str>,
+    trust: &Trust,
+    most: u64,
+) -> Result<Box<dyn Read + Send>, String> {
+    let agent = trust.agent(|config| {
+        config.http_status_as_error(false).max_redirects(0).timeout_global(Some(READ_WITHIN))
+    });
     let request = match via.zip(url.strip_prefix("https://").and_then(|rest| rest.split_once('/'))) {
         Some((via, (host, path))) => {
             agent.get(format!("{}/{path}", via.trim_end_matches('/'))).header("host", host)
