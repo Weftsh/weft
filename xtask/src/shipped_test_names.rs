@@ -27,11 +27,11 @@ fn has_a_tests_name(file: &str) -> bool {
 }
 
 /// Whether the names `glob` leaves out, an entry of a Rust rule's `ignores`, are ones that no file that ships may have.
-/// One that says a place (`crates/fuzz/**`) or one file leaves nothing out by its name.
+/// It leaves out by name when one stands in or after its first part with a `*`, wherever that is. One that says a place
+/// (`crates/fuzz/**`) or one file leaves nothing out by its name.
 pub(crate) fn knows(glob: &str) -> bool {
-    let anywhere = glob.strip_prefix("**/");
-    let name = anywhere.or_else(|| glob.rsplit('/').next()).unwrap_or(glob);
-    let by_name = (anywhere.is_some() || name.contains('*')) && !["*", "**", "*.rs"].contains(&name);
+    let mut from_a_star = glob.split('/').skip_while(|part| !part.contains('*'));
+    let by_name = from_a_star.any(|part| !["*", "**", "*.rs", "src"].contains(&part));
     !by_name || has_a_tests_name(&glob.replace("**/", "src/").replace('*', "x/y"))
 }
 
