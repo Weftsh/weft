@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use weft_application::ServerKeys;
 use weft_domain::{ServerId, TeamId, Timestamp};
+use weft_testkit::time_that_ran::Limit;
 
 use super::router;
 use super::tests::{TOKEN, call, state};
@@ -57,24 +58,22 @@ async fn routes_of(app: &axum::Router, key: &str, server: &str) -> (String, Valu
     (etag, serde_json::from_slice(&body).unwrap())
 }
 
-/// A claim from srv_1 that may be held for `seconds`, with the routing table `etag` names; its answer, and
-/// how long it took.
-fn claim(
-    app: &axum::Router,
-    key: &str,
-    seconds: u64,
-    etag: &str,
-) -> tokio::task::JoinHandle<(Value, Duration)> {
+/// A claim that is out: its answer, how long it took, and the limit it began with, for one that is not to wait for its
+/// hold to run out.
+type Held = tokio::task::JoinHandle<(Value, Duration, Limit)>;
+
+/// A claim from srv_1 that may be held for `seconds`, with the routing table `etag` names.
+fn claim(app: &axum::Router, key: &str, seconds: u64, etag: &str) -> Held {
     claim_as(app, key, json!({"server": "srv_1", "wait_seconds": seconds, "routes": etag}))
 }
 
-fn claim_as(app: &axum::Router, key: &str, hello: Value) -> tokio::task::JoinHandle<(Value, Duration)> {
+fn claim_as(app: &axum::Router, key: &str, hello: Value) -> Held {
     let (app, key) = (app.clone(), key.to_owned());
     tokio::spawn(async move {
-        let started = Instant::now();
+        let (started, limit) = (Instant::now(), Limit::of(Duration::from_secs(5)));
         let (status, answer) = call(&app, Method::POST, "/v1/agent/claim", Some(hello), Some(&key)).await;
         assert_eq!(status, StatusCode::OK, "{answer}");
-        (answer, started.elapsed())
+        (answer, started.elapsed(), limit)
     })
 }
 
@@ -107,9 +106,9 @@ async fn a_held_claim_gets_the_build_a_deploy_queues_while_it_waits() {
     let held = claim(&app, &key, 20, &etag);
     subscribed(&state, "team_default").await;
     call(&app, Method::POST, "/v1/projects/shop/deployments", None, Some(TOKEN)).await;
-    let (answer, took) = held.await.unwrap();
+    let (answer, _, limit) = held.await.unwrap();
     assert!(answer["job"]["id"].is_string(), "{answer}");
-    assert!(took < Duration::from_secs(5), "answered by the deploy, not the hold running out: {took:?}");
+    assert!(!limit.is_over(), "answered by the deploy, not the hold running out: {:?}", limit.ran());
 }
 
 #[tokio::test]
@@ -125,9 +124,9 @@ async fn a_held_claim_says_its_routing_table_moved_when_a_domain_is_added() {
         call(&app, Method::POST, "/v1/projects/shop/domains", Some(domain), Some(TOKEN)).await.0,
         StatusCode::CREATED
     );
-    let (answer, took) = held.await.unwrap();
+    let (answer, _, limit) = held.await.unwrap();
     assert_eq!(answer, json!({"changed": true}));
-    assert!(took < Duration::from_secs(5), "{took:?}");
+    assert!(!limit.is_over(), "{:?}", limit.ran());
     let (moved, table) = routes(&app, &key).await;
     assert_ne!(moved, etag);
     assert!(table.to_string().contains("www.shop.example"), "{table}");
@@ -137,9 +136,9 @@ async fn a_held_claim_says_its_routing_table_moved_when_a_domain_is_added() {
 async fn a_claim_whose_routing_table_has_moved_is_answered_at_once() {
     let state = state();
     let (app, key) = (router(state.clone()), key_for(&state, "team_default"));
-    let (answer, took) = claim(&app, &key, 20, "\"an older table\"").await.unwrap();
+    let (answer, _, limit) = claim(&app, &key, 20, "\"an older table\"").await.unwrap();
     assert_eq!(answer, json!({"changed": true}));
-    assert!(took < Duration::from_secs(5), "{took:?}");
+    assert!(!limit.is_over(), "{:?}", limit.ran());
 }
 
 #[tokio::test]
@@ -147,7 +146,7 @@ async fn a_held_claim_runs_out_when_nothing_changes() {
     let state = state();
     let (app, key) = (router(state.clone()), key_for(&state, "team_default"));
     let (etag, _) = routes(&app, &key).await;
-    let (answer, took) = claim(&app, &key, 1, &etag).await.unwrap();
+    let (answer, took, _) = claim(&app, &key, 1, &etag).await.unwrap();
     assert_eq!(answer, json!({}));
     assert!(took >= Duration::from_secs(1), "{took:?}");
 }
@@ -165,9 +164,9 @@ async fn a_member_removed_between_two_claims_is_found_by_the_next_ones_first_loo
     assert_eq!(claim(&app, &key, 1, &etag).await.unwrap().0, json!({}), "its hold ran out");
     let (status, answer) = call(&app, Method::DELETE, "/v1/members/octocat", None, Some(TOKEN)).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
-    let (answer, took) = claim(&app, &key, 20, &etag).await.unwrap();
+    let (answer, _, limit) = claim(&app, &key, 20, &etag).await.unwrap();
     assert_eq!(answer, json!({"changed": true}));
-    assert!(took < Duration::from_secs(5), "{took:?}");
+    assert!(!limit.is_over(), "{:?}", limit.ran());
     let (_, table) = routes(&app, &key).await;
     assert!(!table["sign_in"]["members"].to_string().contains("octocat"), "{table}");
 }
@@ -196,17 +195,14 @@ async fn keeps_waiting_through_changes_that_give_it_no_work_and_leave_its_table_
     let blog = json!({"name": "blog", "repo": "other/blog"});
     call(&app, Method::POST, "/v1/projects", Some(blog), Some(&theirs)).await;
     call(&app, Method::POST, "/v1/projects/blog/deployments", None, Some(&theirs)).await;
-    let (answer, took) = held.await.unwrap();
+    let (answer, took, _) = held.await.unwrap();
     assert_eq!(answer, json!({}));
     assert!(took >= Duration::from_secs(1), "{took:?}");
 }
 
 /// srv_big, with the most free memory, and srv_2, held, both idle; and two new apps, `blog` and `shop`, whose deploys
 /// were queued before srv_2 asked.
-async fn two_new_apps_and_srv_2_held(
-    state: &State,
-    seconds: u64,
-) -> (axum::Router, tokio::task::JoinHandle<(Value, Duration)>) {
+async fn two_new_apps_and_srv_2_held(state: &State, seconds: u64) -> (axum::Router, Held) {
     let app = router(state.clone());
     let hello = json!({"server": "srv_big", "memory_mb": 8192});
     let big = key_of(state, "team_default", "srv_big");
@@ -236,9 +232,9 @@ async fn an_idle_server_is_given_a_new_app_as_soon_as_a_bigger_one_goes_to_work(
     let hello = json!({"server": "srv_big", "memory_mb": 8192});
     let (_, given) = call(&app, Method::POST, "/v1/agent/claim", Some(hello), Some(&big)).await;
     assert_eq!(given["job"]["work"]["repo"], "acme/blog", "{given}");
-    let (answer, took) = held.await.unwrap();
+    let (answer, _, limit) = held.await.unwrap();
     assert_eq!(answer["job"]["work"]["repo"], "acme/shop", "{answer}");
-    assert!(took < Duration::from_secs(5), "given by srv_big's claim, not its hold running out: {took:?}");
+    assert!(!limit.is_over(), "given by srv_big's claim, not its hold running out: {:?}", limit.ran());
 }
 
 /// Two held servers wake each other only while there is something to hand out: a look that hands out nothing and queues
@@ -274,9 +270,9 @@ async fn a_held_claim_is_answered_once_the_clock_passes_its_hold_and_something_w
     subscribed(&state, "team_default").await;
     clock.advance(Duration::from_secs(21));
     state.changes.announce(None).await;
-    let (answer, took) = held.await.unwrap();
+    let (answer, _, limit) = held.await.unwrap();
     assert_eq!(answer, json!({}));
-    assert!(took < Duration::from_secs(5), "{took:?}");
+    assert!(!limit.is_over(), "{:?}", limit.ran());
 }
 
 #[tokio::test]
@@ -287,9 +283,9 @@ async fn stopping_the_control_plane_answers_every_held_claim() {
     let held = claim(&app, &key, 20, &etag);
     subscribed(&state, "team_default").await;
     state.changes.close();
-    let (answer, took) = held.await.unwrap();
+    let (answer, _, limit) = held.await.unwrap();
     assert_eq!(answer, json!({}));
-    assert!(took < Duration::from_secs(5), "{took:?}");
+    assert!(!limit.is_over(), "{:?}", limit.ran());
 }
 
 #[tokio::test]

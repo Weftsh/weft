@@ -20,6 +20,7 @@ tokio = { workspace = true, features = ["sync", "time"] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["io-util"] }
+weft-testkit.workspace = true
 
 [lints]
 workspace = true

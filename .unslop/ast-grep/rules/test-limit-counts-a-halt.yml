@@ -6,13 +6,15 @@ note: |
   The clock goes on while the machine stands still, and a limit that only means "this never comes" was over before the
   thing had run at all (#2354). `Limit::of(within)` with `is_over()` is for a loop, its `wait_for(future)` for
   `tokio::time::timeout`, and its `recv(&receiver)` for `recv_timeout`. `answered` is for a call that blocks.
+  A time measured first and judged under its name is seen in an `assert!`, where the name or field is `took`, `waited` or
+  `elapsed`: make the `Limit` before the thing begins and ask `is_over()` once it has ended.
   A line about a real time, such as "nothing comes in these 200 ms", or how long a thing took, keeps its clock:
   `// ast-grep-ignore: test-limit-counts-a-halt` on the line before, with why.
   A test marked `start_paused` is passed over: its clock stands still in a halt.
 
   It does not see a limit that the system or a client keeps by itself (`set_read_timeout`, `connect_timeout`,
-  `park_timeout`, `wait_timeout_while`, `ureq`'s `timeout_global`), nor a measured time judged by its name
-  (`let took = began.elapsed();`), nor a `mod tests` in a program's own file.
+  `park_timeout`, `wait_timeout_while`, `ureq`'s `timeout_global`), nor a measured time judged under
+  another name or outside an `assert!`, nor a `mod tests` in a program's own file.
 # The steps of `crates/features` have a rule of their own, `step-limit-counts-a-halt`.
 files:
   - "{bins,crates}/**/*_tests.rs"
@@ -35,6 +37,8 @@ ignores:
   #
 utils:
   read-off-the-clock: { regex: '^(\w+::)*Instant::now\(\)|\belapsed\(\)(\.as_\w+\(\))?$' }
+  # A time that was measured before: a name or a field, and no call.
+  measured: { kind: identifier, regex: ^(took|waited|elapsed)$, not: { precedes: { kind: token_tree } } }
 rule:
   any:
     - kind: call_expression
@@ -48,6 +52,27 @@ rule:
       any:
         - has: { field: left, matches: read-off-the-clock }
         - has: { field: right, matches: read-off-the-clock }
+    # Measured first, and held below a limit under its name. Held above one, it is a real time. Told by the macro and not
+    # by the call it is read as, so that the line above it can say why one stays.
+    - kind: macro_invocation
+      all:
+        - has: { field: macro, regex: ^(debug_)?assert$ }
+        - has:
+            stopBy: end
+            any:
+              - all: [{ matches: measured }, { precedes: { regex: ^<=?$ } }]
+              # `took.as_secs() < 5`
+              - kind: identifier
+                regex: ^as_
+                follows: { regex: '^\.$', follows: { matches: measured } }
+                precedes: { kind: token_tree, precedes: { regex: ^<=?$ } }
+              # The other way round. The `>` that ends `::<Vec<_>>` stands before a bracket.
+              - all:
+                  - matches: measured
+                  - follows:
+                      stopBy: { regex: '^(,|;|&&|\|\|)$' }
+                      regex: ^>=?$
+                      not: { precedes: { kind: token_tree } }
     # Under another name none of these would be seen.
     - { kind: use_as_clause, has: { field: path, regex: '(^|::)(Instant|timeout|timeout_at)$' } }
   not:

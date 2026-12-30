@@ -77,7 +77,7 @@ impl Team {
     }
 
     /// `server`'s claim, held, which says `more` too: it has looked and found nothing.
-    async fn holds(&self, server: &str, more: Value) -> tokio::task::JoinHandle<(Value, Duration)> {
+    async fn holds(&self, server: &str, more: Value) -> Held {
         let key = key_of(&self.state, "team_default", server);
         let (etag, _) = routes_of(&self.app, &key, server).await;
         let mut hello = json!({"server": server, "memory_mb": 4096, "arch": "x86_64", "wait_seconds": 20,
@@ -92,9 +92,9 @@ impl Team {
 }
 
 /// The repository of the build a held claim was given, and at once.
-async fn given(held: tokio::task::JoinHandle<(Value, Duration)>) -> String {
-    let (answer, took) = held.await.unwrap();
-    assert!(took < Duration::from_secs(5), "given at once, not as its hold ran out: {took:?}");
+async fn given(held: Held) -> String {
+    let (answer, _, limit) = held.await.unwrap();
+    assert!(!limit.is_over(), "given at once, not as its hold ran out: {:?}", limit.ran());
     answer["job"]["work"]["repo"].as_str().unwrap_or_else(|| panic!("{answer}")).to_owned()
 }
 

@@ -254,7 +254,10 @@
     "tool": {
       "description": "Repository tooling that ships nowhere",
       "mayUse": [],
-      "external": "*"
+      "external": "*",
+      "devMayUse": [
+        "testkit"
+      ]
     }
   },
   "vendors": [

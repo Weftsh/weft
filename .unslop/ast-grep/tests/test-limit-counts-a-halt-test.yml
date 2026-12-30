@@ -1,5 +1,6 @@
 id: test-limit-counts-a-halt
-# Its macros are written as the calls that the look inside macros makes of them (`xtask/src/rule_pack_macros.rs`).
+# Its macros are written as the calls that the look inside macros makes of them (`xtask/src/rule_pack_macros.rs`),
+# but for an `assert!` of a time measured first, which the rule reads as it stands.
 valid:
   # The helper's three forms.
   - 'async fn f() { let limit = Limit::of(WITHIN); while !there() { assert(!limit.is_over(), "it never came"); sleep(LOOK).await; } }'
@@ -8,7 +9,18 @@ valid:
   # It only measures.
   - 'fn f() { let began = Instant::now(); answers(); let took = began.elapsed(); println("{took:?}"); }'
   - 'fn f() { assert_eq(asked.elapsed(), WITHIN); }'
+  # A real time: it is not to be over sooner.
+  - 'fn f() { assert!(took >= Duration::from_secs(1), "{took:?}"); }'
+  - 'fn f() { assert!(Duration::from_secs(1) <= answers[0].took, "{answers:?}"); }'
+  - 'fn f() { let limit = Limit::of(WITHIN); asks(); assert(!limit.is_over(), "{:?}", limit.ran()); }'
+  - 'fn f() { assert!(read::<Minute>(said).took >= WITHIN && kept < 5, "it took < 5 s"); }'
   # The clock is the test's own.
+  - |
+    #[tokio::test(start_paused = true)]
+    async fn is_over_before_the_next_begins() {
+        let took = pass().await;
+        assert!(took < Duration::from_secs(5), "{took:?}");
+    }
   - |
     #[tokio::test(start_paused = true)]
     // Of the code's own limit.
@@ -34,6 +46,16 @@ invalid:
   - 'fn f() { let last = Instant::now() >= deadline; }'
   # In `tests_silent_connections.rs` of the Postgres adapter.
   - 'async fn f() { timeout(SOON, carries).await.expect("nothing is carried").unwrap(); }'
+  # Measured first, as in `held_claim_tests.rs` of the control plane and `lib_tests.rs` of the load suite.
+  - 'fn f() { assert!(took < Duration::from_secs(5), "{took:?}"); }'
+  - 'fn f() { assert!(answers[0].took < Duration::from_secs(30), "{:?}", answers[0].took); }'
+  - 'fn f() { assert!(took <= Duration::from_secs(5), "{took:?}"); }'
+  - 'fn f() { assert!(Duration::from_secs(5) > took, "{took:?}"); }'
+  - 'fn f() { assert!(WITHIN >= minute.took, "{minute:?}"); }'
+  - 'fn f() { assert!(waited < WITHIN); }'
+  - 'fn f() { debug_assert!(elapsed.as_secs() < 5); }'
+  - 'fn f() { assert!(took >= WITHIN && took < WITHIN * 2, "{took:?}"); }'
+  - 'fn f() { assert!(answers.iter().all(|a| a.took < WITHIN)); }'
   # The other spellings.
   - 'fn f() { let deadline = std::time::Instant::now() + WITHIN; }'
   - 'fn f() { let deadline = tokio::time::Instant::now() + WITHIN; }'

@@ -73,15 +73,11 @@ fn web() -> ServiceCallerPort {
 }
 
 /// Holds a connection `state` takes for `of` to be closed with the one line that `why` is in.
-async fn closed_saying(
-    state: &Arc<RouterState>,
-    of: ServiceCallerPort,
-    why: &str,
-    log: &impl Fn() -> String,
-) {
+async fn closed_saying(state: &Arc<RouterState>, of: ServiceCallerPort, why: &str, log: impl Fn() -> String) {
     let before = log().lines().count();
     let at = door(state, of).await;
     let took = closed(&mut TcpStream::connect(at).await.unwrap()).await;
+    // ast-grep-ignore: test-limit-counts-a-halt -- time that ran: `closed` gives it by `Limit`.
     assert!(took < Duration::from_secs(10), "{took:?}");
     let said = log();
     let lines: Vec<&str> = said.lines().skip(before).filter(|line| line.contains("to a service")).collect();
@@ -285,6 +281,7 @@ async fn an_unlink_either_end_reads_ends_it_within_five_seconds_and_an_idle_one_
         *table.pointer_mut(list).unwrap() = json!([]);
         write(dir, "routes.json", &table);
         let took = closed(&mut idle).await;
+        // ast-grep-ignore: test-limit-counts-a-halt -- time that ran: `closed` gives it by `Limit`.
         assert!(took < Duration::from_secs(5), "{took:?} without {list}, there: {ends_there}");
     };
     let links = "/services/services/0/links";

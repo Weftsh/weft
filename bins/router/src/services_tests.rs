@@ -217,6 +217,7 @@ async fn ends_open_connections_within_five_seconds_of_an_unlink_or_a_delete_and_
         assert!(early.is_err(), "an idle one is kept: {early:?}");
         write(&dir, "routes.json", &change);
         let took = closed(&mut idle).await;
+        // ast-grep-ignore: test-limit-counts-a-halt -- time that ran: `closed` gives it by `Limit`.
         assert!(took < Duration::from_secs(5), "{took:?} after {change}");
     }
 }

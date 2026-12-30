@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Barrier;
+use weft_testkit::time_that_ran::Limit;
 
 use super::*;
 
@@ -100,7 +101,6 @@ async fn a_request_past_its_limit_counts_as_unanswered() {
     let (address, _, _) = server("shop", Duration::from_secs(3600)).await;
     let mut slow = ask(&address, None);
     slow.limit = Duration::from_millis(100);
-    let answers = storm(&slow, 1).await;
-    assert_eq!(answers[0].status, 0);
-    assert!(answers[0].took < Duration::from_secs(1800), "it waited for the answer: {:?}", answers[0].took);
+    let answers = Limit::of(Duration::from_secs(30)).wait_for(storm(&slow, 1)).await;
+    assert_eq!(answers.expect("it waited for the answer")[0].status, 0);
 }

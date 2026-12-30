@@ -150,6 +150,7 @@ fn takes_an_app_up_again_where_it_was() {
         let first = crate::network::first_pid(runtime, &spec.id).unwrap();
         let network = |pid: &str| std::fs::read_link(format!("/proc/{pid}/ns/net")).unwrap();
         assert_ne!(network(&first.to_string()), network("self"), "restored into a network of its own");
+        // ast-grep-ignore: test-limit-counts-a-halt -- a real time: the PRD gives an app two seconds to be back.
         assert!(took < Duration::from_secs(2), "restored in {took:?}, past the PRD's two seconds");
         let said = runtime.read_output(&spec.id, 0).0;
         assert_eq!(
