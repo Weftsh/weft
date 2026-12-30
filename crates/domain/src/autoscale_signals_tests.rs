@@ -1,13 +1,16 @@
 //! The autoscaler's load signals (decision 0093): busy servers relieved or given a server, the warm spare, and
 //! scale-in weighing CPU.
 
+use std::collections::BTreeSet;
+
 use proptest::prelude::*;
 
 use super::*;
-use crate::autoscale_load::Busy;
 use crate::autoscale_load::tests::{app, cpu, loaded, steady};
+use crate::autoscale_load::{Busy, ServerLoad};
 use crate::autoscale_words::{busy_words, explain};
-use crate::placement::PREVIEW_MEMORY_MB;
+use crate::connect::Arch;
+use crate::placement::{Need, PREVIEW_MEMORY_MB, ServerLabel};
 
 fn id(s: &str) -> ServerId {
     ServerId::parse(s).unwrap()

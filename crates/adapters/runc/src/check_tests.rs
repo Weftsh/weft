@@ -1,12 +1,11 @@
 //! The first few make real containers: see `runtime_tests.rs`. `specs/tla/StartChecks.tla` is what they hold the code to.
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use weft_ports::Runtime;
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, write_program};
 
 use super::{CHECK, unheard};
 use crate::builds::tests::Sh;
@@ -139,8 +138,7 @@ fn a_check_starts_eight_commands_and_waits_for_each_before_its_word() {
     let dir = TempDir::new("check-children");
     let children = dir.path().join("children");
     let stand_in = dir.path().join("sh");
-    std::fs::write(&stand_in, format!("#!/bin/sh\necho started >> '{}'\n", children.display())).unwrap();
-    std::fs::set_permissions(&stand_in, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&stand_in, &format!("#!/bin/sh\necho started >> '{}'\n", children.display()));
 
     let ran = Command::new("/bin/sh").arg("-c").arg(CHECK).env("PATH", dir.path()).output().unwrap();
 

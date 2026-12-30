@@ -183,6 +183,26 @@ async fn a_service_is_shown_from_its_start_to_its_end_as_its_server_says() {
     assert_eq!(shown(&app, "cache").await, stands("failed", Some("it never listened")));
 }
 
+/// An agent that waits for work is held until something of its team changes. Its servers say all their words again each
+/// minute: were each such report news, every one of them would look again every time.
+#[tokio::test]
+async fn the_team_s_servers_hear_of_a_service_that_stands_otherwise_and_of_no_word_said_again() {
+    let (state, app) = servers_with_services().await;
+    let key = key(&state, OURS, "srv_1");
+    let mut news = state.changes.subscribe_all();
+    let stopped = json!({"id": "svc_db", "state": {"is": "stopped", "why": "it ended"}});
+    let removed = json!({"id": "svc_cache", "state": {"is": "removed"}});
+    authed(&app, Method::DELETE, "/v1/marketplace/services/cache", None).await;
+    for (word, what) in [(running("svc_db"), "it runs"), (stopped, "it stopped"), (removed, "it is gone")] {
+        news.mark_unchanged();
+        says(&app, &key, "srv_1", json!([word])).await;
+        assert!(news.has_changed().unwrap(), "{what}");
+        news.mark_unchanged();
+        says(&app, &key, "srv_1", json!([word])).await;
+        assert!(!news.has_changed().unwrap(), "{what}, said again");
+    }
+}
+
 /// Another server's service, another team's, one there is not, what is no id and a state from a later release, with a good
 /// word after them.
 #[tokio::test]

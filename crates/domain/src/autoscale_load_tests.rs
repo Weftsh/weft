@@ -39,6 +39,7 @@ pub(crate) fn loaded(id: &str, cpus: u32, percents: &[u64], apps: Vec<AppLoad>) 
         removable: true,
         movable: true,
         edge: false,
+        has_services: false,
         memory_total_mb: 4096,
         memory_reserved_mb: 512 * u64::try_from(apps.len()).unwrap(),
         apps: u32::try_from(apps.len()).unwrap(),

@@ -55,9 +55,13 @@ fn found_without_a_mod(file: &str) -> bool {
 }
 
 /// A `mod name;`, and what a `#[path]` above it says.
-struct Module {
-    name: String,
-    path: Option<String>,
+pub(crate) struct Module {
+    pub(crate) name: String,
+    pub(crate) path: Option<String>,
+    /// The line it is on, counted from nought.
+    pub(crate) line: usize,
+    /// It stands in a `mod tests { .. }`, whose name is a folder on the way to its file.
+    pub(crate) inline: bool,
 }
 
 impl Module {
@@ -84,7 +88,7 @@ impl Module {
 }
 
 /// Every module `text` names a file for. `cargo fmt` keeps a `mod` and each of its attributes on a line of its own.
-fn modules(text: &str) -> Vec<Module> {
+pub(crate) fn modules(text: &str) -> Vec<Module> {
     let mut found = Vec::new();
     // Reading comments out of every file is most of what this check would take, and most files name no module.
     if !text.lines().any(|line| line.contains("mod ") && line.contains(';')) {
@@ -94,11 +98,13 @@ fn modules(text: &str) -> Vec<Module> {
     // What a string holds names nothing, but for the path of an attribute that is code itself.
     let code = blank_literals(&said);
     let mut path = None;
-    for (line, said) in code.lines().map(str::trim).zip(said.lines().map(str::trim)) {
+    for (at, (whole, said)) in code.lines().zip(said.lines().map(str::trim)).enumerate() {
+        let line = whole.trim();
         if line.starts_with("#[path = ") {
             path = said.split('"').nth(1).map(str::to_owned);
         } else if let Some(name) = module_name(line) {
-            found.push(Module { name: name.to_owned(), path: path.take() });
+            let inline = whole.starts_with(char::is_whitespace);
+            found.push(Module { name: name.to_owned(), path: path.take(), line: at, inline });
         } else if !line.is_empty() && !line.starts_with("#[") {
             path = None;
         }

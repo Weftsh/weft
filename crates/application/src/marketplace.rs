@@ -34,7 +34,7 @@ pub use marketplace_backups::WorkToRun;
 pub use marketplace_deleting::{Deleted, Lost};
 pub use marketplace_error::{MarketplaceError, NoLastBackup};
 pub use marketplace_placing::CannotRun;
-pub use marketplace_running::{SaidOfService, ServerServices, ServiceToRun, WordOnService};
+pub use marketplace_running::{HeardOfServices, SaidOfService, ServerServices, ServiceToRun, WordOnService};
 pub use marketplace_schedule::BackupTurn;
 pub use marketplace_types::{CatalogItem, ConfigureBackup, ShownService};
 pub use marketplace_wiring::Rewired;

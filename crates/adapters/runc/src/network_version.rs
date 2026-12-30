@@ -100,14 +100,9 @@ mod tests {
     /// (passt 2025_05_03, `conf.c`): its package says which one it is.
     #[test]
     fn asks_the_package_of_a_pasta_that_says_nothing_through_a_pipe() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = weft_testkit::TempDir::new("pasta-says-nothing");
         let path = format!("{}:/usr/bin:/bin", dir.path().display());
-        let stand_in = |name: &str, script: &str| {
-            let file = dir.path().join(name);
-            std::fs::write(&file, script).unwrap();
-            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
-        };
+        let stand_in = |name: &str, script: &str| weft_testkit::write_program(&dir.path().join(name), script);
         stand_in("pasta", "#!/bin/sh\nexit 0\n");
         stand_in(
             "dpkg-query",

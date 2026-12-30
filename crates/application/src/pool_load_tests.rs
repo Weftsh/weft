@@ -85,6 +85,7 @@ fn pool(ids: &[&str]) -> Pool {
             removable: true,
             movable: true,
             edge: false,
+            has_services: false,
             memory_total_mb: 4096,
             memory_reserved_mb: 0,
             apps: 0,

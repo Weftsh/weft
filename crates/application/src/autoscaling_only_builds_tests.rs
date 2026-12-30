@@ -231,13 +231,15 @@ fn evens_servers_out_with_an_app_from_a_folder_once_a_bucket_has_its_build() {
 const SPEC: &str = include_str!("../../../specs/tla/Autoscaler.tla");
 
 /// The re-check as the model has it, word for word: `Model::drains` and `Model::relieves` are these lines in Rust.
-const RULE: [&str; 6] = [
+const RULE: [&str; 8] = [
     "CASE d.kind = \"drain\" -> \\A a \\in only : where[a] # d.target",
     "[] d.kind \\in {\"relieve\", \"even\"} -> d.app \\notin only",
     "[] d.kind = \"drain\" -> srv[d.target] = \"active\" /\\ Cardinality(Active) > 1",
     "/\\ srv[d.target] = \"active\" /\\ where[d.app] = d.target",
     "/\\ srv[d.to] = \"active\" /\\ d.to # d.target",
-    "Valid(d) == ValidButBoth(d) /\\ TakesItsKind(d) /\\ LeavesOnlyBuilds(d)",
+    "ValidButServices(d) == ValidButThree(d) /\\ TakesItsKind(d) /\\ LeavesOnlyBuilds(d)",
+    "LeavesServices(d) == d.kind \\in {\"drain\", \"destroy\"} => d.target \\notin services",
+    "Valid(d) == ValidButServices(d) /\\ LeavesServices(d)",
 ];
 
 const SERVERS: [&str; 3] = ["srv_1", "srv_2", "srv_own"];
@@ -300,7 +302,8 @@ impl Model {
 }
 
 /// `AutoscalerMC.must-fail-only.cfg` is what happens without it: in every state of three servers and two apps, whatever
-/// was decided before, a drain or a relief is applied only where the model allows it.
+/// was decided before, a drain or a relief is applied only where the model allows it. A service on the server forbids the
+/// drain (`AutoscalerServicesMC.must-fail-drain.cfg`) and no relief.
 #[test]
 fn still_valid_is_the_models_re_check_of_drains_and_reliefs() {
     for line in RULE {
@@ -312,11 +315,15 @@ fn still_valid_is_the_models_re_check_of_drains_and_reliefs() {
     let mut refused_for_the_build = 0;
     for state in Model::all() {
         let pool = state.pool();
-        let valid = |decision: &Scaling| still_valid(decision, &ScalingPolicy::default(), &pool);
+        let mut served = pool.clone();
+        served.servers.iter_mut().for_each(|s| s.has_services = true);
+        let on = |pool, decision: &Scaling| still_valid(decision, &ScalingPolicy::default(), pool);
+        let valid = |decision: &Scaling| on(&pool, decision);
         let from_commits = Model { only: [false; 2], ..state };
         for (s, from) in SERVERS.iter().enumerate() {
             let drain = Scaling::Drain(id(from));
             assert_eq!(valid(&drain), state.drains(s), "{drain:?} in {state:?}");
+            assert!(!on(&served, &drain), "{drain:?} of a server with a service in {state:?}");
             refused_for_the_build += usize::from(from_commits.drains(s) && !state.drains(s));
             for (a, t) in (0..2).flat_map(|a| (0..3).map(move |t| (a, t))) {
                 let relief = Scaling::Relieve {
@@ -326,6 +333,7 @@ fn still_valid_is_the_models_re_check_of_drains_and_reliefs() {
                     environment: EnvTarget::Production,
                 };
                 assert_eq!(valid(&relief), state.relieves(a, s, t), "{relief:?} in {state:?}");
+                assert_eq!(on(&served, &relief), valid(&relief), "{relief:?} with services in {state:?}");
                 refused_for_the_build +=
                     usize::from(from_commits.relieves(a, s, t) && !state.relieves(a, s, t));
             }

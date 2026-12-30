@@ -13,6 +13,8 @@ use std::path::Path;
 #[cfg(test)]
 #[path = "workflows_again_tests.rs"]
 mod again_tests;
+#[path = "workflows_base.rs"]
+mod base;
 #[path = "workflows_gh.rs"]
 mod gh;
 #[path = "workflows_jobs.rs"]
@@ -90,6 +92,7 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
                 .chain(jobs::problems(name, text))
                 .chain(sh_scripts::problems(root, text))
                 .chain(triggers::problems(text))
+                .chain(base::problems(text))
                 .map(|(line, problem)| format!("{DIR}/{name}:{line}: {problem}")),
         );
         if name == CI_YML {

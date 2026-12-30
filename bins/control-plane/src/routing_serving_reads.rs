@@ -1,9 +1,9 @@
 //! Reading what a team's apps serve, for its servers' routing tables, from the stores in memory one by one. On Postgres it
 //! is in the one statement of `routing_reads.rs`.
 
-use weft_adapter_postgres::{RoutingPlaces, RoutingServing};
+use weft_adapter_postgres::{RoutingPlaces, RoutingServices, RoutingServing};
 use weft_domain::{ProjectId, TeamId, Timestamp};
-use weft_ports::{AppStateStore, DeploymentStore, PublishedNameStore};
+use weft_ports::{AppStateStore, DeploymentStore, GoneServices, MarketplaceStore, PublishedNameStore};
 
 use crate::routing_reads::said;
 use crate::state::AppState;
@@ -28,5 +28,31 @@ pub(crate) async fn serving(
         routed: state.deployments.routed(&projects).await.map_err(said)?,
         names: state.servers.published_names_of(team).await.map_err(said)?,
         words,
+        services: services(state, team, places).await?,
     })
+}
+
+/// `team`'s services, without their passwords. What was deleted is read first, as `Marketplace::on_server` reads it.
+async fn services(
+    state: &AppState<InMemory>,
+    team: &TeamId,
+    places: &RoutingPlaces,
+) -> Result<RoutingServices, String> {
+    let mut gone = Vec::new();
+    for server in &places.servers {
+        let theirs = state.marketplace.to_remove(team, &server.id).await.map_err(said)?;
+        gone.extend(theirs.into_iter().map(|service| (service, server.id.clone())));
+    }
+    gone.sort();
+    let mut services = state.marketplace.of_team(team).await.map_err(said)?;
+    let mut buckets = Vec::new();
+    for service in &mut services {
+        service.sealed_password.clear();
+        if service.work.is_some() {
+            let config = state.marketplace.backup_config(team, &service.id).await.map_err(said)?;
+            buckets.extend(config.map(|config| (service.id.clone(), config.connected_at)));
+        }
+    }
+    buckets.sort();
+    Ok(RoutingServices { services, gone, buckets })
 }

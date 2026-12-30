@@ -3,7 +3,8 @@ Feature: Servers scale with load
   fill the ones there are, and says what it did and why in the activity log. A dry run only says what it
   would do. A server Weft made is drained and destroyed once the load is low: its apps move to the team's
   other servers first, one at a time, unless one fits nowhere or is a production that a custom domain reaches
-  by that server's address, which only its owner can point elsewhere (decision 0071). Servers the team
+  by that server's address, which only its owner can point elsewhere (decision 0071). One that a marketplace service is
+  on stays, since a service does not move. Servers the team
   connected itself are never removed (decision 0025). A server whose agent never calls in is given up on and destroyed, and a server
   whose creation went unanswered is found by asking the cloud, so none is billed unseen or made twice
   (decision 0038). It reads load as well as memory (decision 0093): a server whose apps keep its processors busy for
@@ -72,6 +73,20 @@ Feature: Servers scale with load
     And it prints "destroyed srv_"
     And the cloud holds no servers of Weft's
     And `weft servers list` shows the new server as "removed"
+
+  Scenario: A server Weft made that runs no apps stays while a marketplace service is on it
+    Given a server with 4096 MB is connected
+    And the server took its next job
+    And I ran `weft clouds connect hetzner --region fsn1 --max-servers 2` with the hetzner token "provider-token"
+    And I ran `weft servers create hetzner`
+    And the server Weft made calls in with 4096 MB
+    And the marketplace service shop-db is on the server Weft made
+    When the autoscaler looks at the pool
+    And the autoscaler looks at the pool
+    And I run `weft activity`
+    Then it does not print "draining srv_"
+    And the cloud holds 1 server of Weft's
+    And `weft servers list` shows the new server as "online"
 
   Scenario: A server running an app is not destroyed, even by hand
     Given a server with 600 MB is connected

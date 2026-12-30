@@ -5,7 +5,7 @@ use weft_domain::marketplace::{ServiceChange, ServiceStatus};
 use weft_testkit::block_on;
 
 use super::super::tests::{World, team};
-use super::{SaidOfService, WordOnService, is_news};
+use super::{HeardOfServices, SaidOfService, WordOnService, is_news};
 
 fn srv_1() -> ServerId {
     ServerId::parse("srv_1").unwrap()
@@ -27,6 +27,11 @@ fn only_a_word_that_changes_something_is_news() {
     assert!(!is_news(&service, &srv_1(), &progress("starting")), "said again");
 }
 
+/// One word on a service of the server's own.
+fn heard(changed: bool) -> HeardOfServices {
+    HeardOfServices { its_own: 1, changed }
+}
+
 #[test]
 fn what_is_told_and_heard_is_of_one_server() {
     let world = World::new();
@@ -44,8 +49,9 @@ fn what_is_told_and_heard_is_of_one_server() {
     let word = WordOnService { stands: Some(stands), ended: None };
     let words = BTreeMap::from([(service.id, word)]);
     let status = || block_on(marketplace.show(&team(), "shop-db")).unwrap().service.status;
-    assert_eq!(block_on(marketplace.heard(&team(), &srv_2, words.clone())), Ok(0));
+    assert_eq!(block_on(marketplace.heard(&team(), &srv_2, words.clone())), Ok(HeardOfServices::default()));
     assert_eq!(status(), ServiceStatus::Running);
-    assert_eq!(block_on(marketplace.heard(&team(), &srv_1(), words)), Ok(1));
+    assert_eq!(block_on(marketplace.heard(&team(), &srv_1(), words.clone())), Ok(heard(true)));
     assert_eq!(status(), ServiceStatus::Stopped);
+    assert_eq!(block_on(marketplace.heard(&team(), &srv_1(), words)), Ok(heard(false)), "said again");
 }

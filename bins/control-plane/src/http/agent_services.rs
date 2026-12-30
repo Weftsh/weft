@@ -115,8 +115,12 @@ pub(super) async fn record<S: Stores>(
         let id = ServiceId::parse(&said.id).ok()?;
         (word.stands.is_some() || word.ended.is_some()).then_some((id, word))
     });
-    let kept = state.marketplace().heard(&agent.team, &server, words.collect::<BTreeMap<_, _>>()).await?;
-    Ok(Json(serde_json::json!({ "kept": kept })))
+    let heard = state.marketplace().heard(&agent.team, &server, words.collect::<BTreeMap<_, _>>()).await?;
+    // Most words say again how a service stands, which wakes nobody.
+    if heard.changed {
+        state.changes.announce(Some(&agent.team)).await;
+    }
+    Ok(Json(serde_json::json!({ "kept": heard.its_own })))
 }
 
 fn stands(state: ServiceState) -> Option<SaidOfService> {

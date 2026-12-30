@@ -1,8 +1,8 @@
 //! Which server is told of the backup or restore in hand, and which of its words end it (`specs/tla/ServiceOps.tla`).
 
 use weft_application::marketplace::backup_secret_context;
-use weft_domain::BucketPlace;
 use weft_domain::marketplace::{MarketplaceBackupConfig, ServiceChange, WORK_LASTS};
+use weft_domain::{BucketPlace, CronSchedule};
 use weft_ports::MarketplaceStore;
 
 use super::*;
@@ -144,6 +144,25 @@ async fn a_word_on_any_work_but_the_one_in_hand_changes_nothing() {
     let mut states: Vec<_> = listed.as_array().unwrap().iter().map(|one| one["status"].clone()).collect();
     states.sort_by_key(ToString::to_string);
     assert_eq!(states, ["complete", "pending"]);
+}
+
+#[tokio::test]
+async fn a_server_that_waits_hears_of_a_backup_its_schedule_begins() {
+    let (mut state, app) = servers_with_services().await;
+    // Past the first minute after the schedule came.
+    state.clock = std::sync::Arc::new(weft_adapter_fakes::ManualClock::at(120_000));
+    backs_up_to_a_bucket(&state, "db").await;
+    let of = on(&state, OURS, "db", "srv_1");
+    let config = state.marketplace.backup_config(&of.team, &of.id).await.unwrap().unwrap();
+    let schedule = Some(CronSchedule::parse("* * * * *").unwrap());
+    state.marketplace.set_backup_config(MarketplaceBackupConfig { schedule, ..config }).await.unwrap();
+    let mut news = state.changes.subscribe_all();
+    crate::service_backups::look(&state).await;
+    assert_eq!(shown(&app, "db").await.0, "backing_up");
+    assert!(news.has_changed().unwrap());
+    news.mark_unchanged();
+    crate::service_backups::look(&state).await;
+    assert!(!news.has_changed().unwrap(), "none is due");
 }
 
 #[tokio::test]

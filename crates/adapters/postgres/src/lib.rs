@@ -125,7 +125,7 @@ pub use project_metrics::ProjectMetrics;
 pub use routing_look::{QueueLook, RoutingRead, RoutingSince};
 pub use routing_openers::RoutingOpeners;
 pub use routing_places::RoutingPlaces;
-pub use routing_serving::RoutingServing;
+pub use routing_serving::{RoutingServices, RoutingServing};
 use rows::readable;
 pub use server_list::ServerList;
 pub use shares::Shares;

@@ -25,6 +25,7 @@ use super::routing_moves::Parts;
 use super::routing_published::mark_published;
 use super::routing_read::TeamReading;
 use super::routing_routers::{forwarding, routers};
+use super::routing_services::services;
 use super::routing_spreads::SpreadParts;
 use super::routing_stopped::take_out;
 use crate::state::{AppState, Stores};
@@ -79,7 +80,8 @@ pub(super) async fn table_for<S: Stores>(
 /// one team that was `read`. A private project's routes are kept apart, with the team's networks and the apps in
 /// them, for calls inside those networks (decision 0167). A production spread across the team's servers is routed on
 /// each of them, each route naming the app's other serving servers (decision 0178). A stopped project has no route, and
-/// every server is told of it (decision 1829).
+/// every server is told of it (decision 1829). A service is named to the server that runs it and to those that run an app
+/// linked to it (decision 2051).
 pub(super) fn table_of(read: &TeamReading, asking: Option<&ServerId>, now: Timestamp) -> RoutingTable {
     let TeamReading { projects, placements, servers, domains, .. } = read;
     let parts = Parts::of(read, asking);
@@ -135,7 +137,7 @@ pub(super) fn table_of(read: &TeamReading, asking: Option<&ServerId>, now: Times
         routers: Vec::new(),
         names,
         stopped,
-        services: None,
+        services: services(read, places, asking, now),
     };
     table.routers = routers(&table, servers, now);
     table

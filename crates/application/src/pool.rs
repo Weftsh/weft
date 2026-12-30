@@ -43,7 +43,8 @@ pub struct Waiting<'a> {
 /// one of its server's apps until it is gone (decision 0178), and a server takes spreads where it takes productions and
 /// its agent says it takes spreads. What each server is labelled for says which apps may move to it. An app that has grown
 /// out of its server and has another to go to holds its room there as if its move were booked, and that server is not
-/// drained before it is. Nor is one with an app whose newest deploy waits for memory there (decision 1846).
+/// drained before it is. Nor is one with an app whose newest deploy waits for memory there (decision 1846), nor one with a
+/// marketplace service: one there always holds memory, which the server's record says.
 pub fn pool_of(
     max_servers: u32,
     made: &[CloudServer],
@@ -86,6 +87,7 @@ pub fn pool_of(
             removable: made.iter().any(|m| m.id == c.id),
             movable: !keeps(&c.id),
             edge: edge.is_some_and(|e| e.keeps(&c.id, now)),
+            has_services: record.services_mb > 0,
             memory_total_mb: c.memory_total_mb,
             memory_reserved_mb: c.memory_reserved_mb,
             apps: u32::try_from(apps_on(&c.id, whereabouts)).unwrap_or(u32::MAX),
@@ -107,6 +109,7 @@ pub fn pool_of(
         removable: true,
         movable: true,
         edge: false,
+        has_services: false,
         memory_total_mb: 0,
         memory_reserved_mb: 0,
         apps: 0,

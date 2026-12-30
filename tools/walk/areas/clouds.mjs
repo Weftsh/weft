@@ -168,22 +168,27 @@ const joins = async (who, address, more) => {
   await claims(id, more);
   return id;
 };
+// The server Weft made for `who` in its account of `token`, beside the ones in `own`, with the key its first boot is given.
+const boots = async (who, token, own) => {
+  const at = (path) => quietly(() => ask(`http://127.0.0.1:4702${path}`, { headers: { authorization: `Bearer ${token}` } }));
+  const machine = await until("its machine at the provider", async () => (await at("/v1/servers")).json().servers[0], { timeout: 15_000 });
+  const made = (await who.weft("servers list", { code: 0 })).out.match(/srv_\w+/g).find((id) => !own.includes(id));
+  const key = /WEFT_AGENT_TOKEN=['"]?([^\s'"$\\]{20,})/.exec((await at(`/stand-in/servers/${machine.id}/user-data`)).text)?.[1];
+  check(key, "no agent's key in what its first boot is given");
+  fs.mkdirSync(as(made), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(`${as(made)}/key`, key, { mode: 0o600 });
+  return made;
+};
 const psql = (sql) => quietly(() => run("psql", ["-qAt", "postgres://weft@127.0.0.1:13432/postgres", "-c", sql], { code: 0 })).then((ran) => ran.out.trim());
 await step("a hold at the limit names the account's own limit, and no other, also with a server connected by hand beside it", async () => {
   const xia = await newcomer("cl-xia");
   // No room for one more production on either, so the autoscaler would add a server.
   const small = { memory_mb: 256 };
   const own = await joins(xia, "127.0.0.52", small);
-  const at = (path) => quietly(() => ask(`http://127.0.0.1:4702${path}`, { headers: { authorization: "Bearer walk-hetzner-xia" } }));
   await xia.weft("clouds connect hetzner --region fsn1 --max-servers 1", { env: { HCLOUD_TOKEN: "walk-hetzner-xia" }, code: 0 });
   // The autoscaler may have made it already, at a look in between.
   await xia.weft("servers create hetzner");
-  const machine = await until("its machine at the provider", async () => (await at("/v1/servers")).json().servers[0], { timeout: 15_000 });
-  const made = (await xia.weft("servers list", { code: 0 })).out.match(/srv_\w+/g).find((id) => id !== own);
-  const key = /WEFT_AGENT_TOKEN=['"]?([^\s'"$\\]{20,})/.exec((await at(`/stand-in/servers/${machine.id}/user-data`)).text)?.[1];
-  check(key, "no agent's key in what its first boot is given");
-  fs.mkdirSync(as(made), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(`${as(made)}/key`, key, { mode: 0o600 });
+  const made = await boots(xia, "walk-hetzner-xia", [own]);
   const log = async () => (await quietly(() => xia.weft("activity", { code: 0 }))).out;
   await until("the autoscaler to hold", async () => { for (const id of [own, made]) await claims(id, small); return (await log()).includes("autoscaler: held at the limit"); }, { timeout: 75_000, every: 1000 });
   const said = (await xia.weft("activity", { code: 0 })).out;
@@ -191,6 +196,22 @@ await step("a hold at the limit names the account's own limit, and no other, als
   includes(said, /; at the limit of 1 server(?!s)/, "the reason under it");
   lacks(said, "limit of 2 server", "the activity log");
 }, { timeout: 120_000 });
+await step("a server Weft made that a service is on stays while nothing else needs it, and is drained once the service is deleted", async () => {
+  const tia = await newcomer("cl-tia");
+  const own = await joins(tia, "127.0.0.55", { memory_mb: 4096 });
+  await tia.weft("clouds connect hetzner --region fsn1 --max-servers 1", { env: { HCLOUD_TOKEN: "walk-hetzner-tia" }, code: 0 });
+  await tia.weft("servers create hetzner", { code: 0 });
+  const made = await boots(tia, "walk-hetzner-tia", [own]);
+  // None can be made yet, so this is a row as a service would leave it, there before the server calls in.
+  await psql(`INSERT INTO marketplace_services (id, team, name, template, status, server, memory_mb, port, sealed_password, created_at) SELECT 'mks_${made}', team, 'tia-db', 'neon', 'running', '${made}', 256, 5432, '\\x00', 1 FROM servers WHERE id = '${own}'`);
+  const both = async () => { for (const id of [own, made]) await claims(id, { memory_mb: 4096 }); };
+  const log = async () => (await quietly(() => tia.weft("activity", { code: 0 }))).out;
+  // The autoscaler looks every half minute.
+  for (const ends = Date.now() + 35_000; Date.now() < ends; await sleep(5_000)) await both();
+  lacks(await log(), "autoscaler: draining", "the activity log, while the service is there");
+  await psql(`DELETE FROM marketplace_services WHERE id = 'mks_${made}'`);
+  await until("the autoscaler to drain it", async () => { await both(); return (await log()).includes(`autoscaler: draining ${made}, which runs no apps, to remove it`); }, { timeout: 50_000, every: 1000 });
+}, { timeout: 150_000 });
 await step("an app whose deploy waits for more memory than its server has is not moved to even two servers out, and is once the deploy fits", async () => {
   const zoe = await newcomer("cl-zoe");
   // No command sets an app's memory yet (#380).

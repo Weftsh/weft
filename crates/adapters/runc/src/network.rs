@@ -345,13 +345,8 @@ mod tests {
     /// then had its connections to an app on its loopback reset). Whether pasta takes the option is asked of pasta.
     #[test]
     fn asks_pasta_whether_it_takes_the_option_not_what_its_help_says() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = weft_testkit::TempDir::new("pasta-option");
-        let stand_in = |script: &str| {
-            let pasta = dir.path().join("pasta");
-            std::fs::write(&pasta, script).unwrap();
-            std::fs::set_permissions(&pasta, std::fs::Permissions::from_mode(0o755)).unwrap();
-        };
+        let stand_in = |script: &str| weft_testkit::write_program(&dir.path().join("pasta"), script);
         let path = dir.path().to_str().unwrap();
         // As Debian 13's: the help that reaches the pipe has lost the option, which it takes.
         stand_in(concat!(
