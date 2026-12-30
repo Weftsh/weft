@@ -5,6 +5,7 @@ use std::net::{TcpListener, TcpStream};
 use std::thread::JoinHandle;
 
 use weft_contracts::{ApiError, CliCodeUse, ErrorCode};
+use weft_reach::Trust;
 
 use super::{Signed, login};
 
@@ -34,7 +35,7 @@ fn control_plane(status: &'static str, answer: &'static str) -> (String, JoinHan
 fn signing_in(api: &str) -> (String, JoinHandle<Result<Signed, ApiError>>) {
     let (said, mut out) = std::io::pipe().unwrap();
     let to = api.to_owned();
-    let ends = std::thread::spawn(move || login(&to, false, &mut out));
+    let ends = std::thread::spawn(move || login(&to, Trust::default(), false, &mut out));
     let page = BufReader::new(said).lines().map(Result::unwrap).find(|line| line.contains(api)).unwrap();
     (page.trim().to_owned(), ends)
 }
@@ -45,7 +46,7 @@ fn query(url: &str, name: &str) -> String {
 }
 
 /// The browser coming back to the CLI that `page` was opened by, with `bringing` beside its state: the page it is shown.
-fn come_back(page: &str, bringing: &str) -> String {
+pub(crate) fn come_back(page: &str, bringing: &str) -> String {
     let port: u16 = query(page, "port").parse().unwrap();
     let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
     let state = query(page, "state");

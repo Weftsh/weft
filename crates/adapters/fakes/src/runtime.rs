@@ -238,7 +238,8 @@ impl Runtime for MemoryRuntime {
     }
 
     fn output_bytes(&self, id: &str) -> Option<u64> {
-        lock(&self.processes).contains_key(id).then(|| self.output_tail(id).len() as u64)
+        let sized = self.services.sizes_output(id) && lock(&self.processes).contains_key(id);
+        sized.then(|| self.output_tail(id).len() as u64)
     }
 
     /// Its processes are only records, kept as they are.

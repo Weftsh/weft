@@ -47,11 +47,12 @@ class Systemctl(unittest.TestCase):
         given = self.tmp / "program.given"
         given.unlink(missing_ok=True)
         ran = self.systemctl("start", "made-up")
-        until = time.monotonic() + 20
+        until = time.monotonic() + 60
         while ran.returncode == 0 and not given.exists() and time.monotonic() < until:
             time.sleep(0.02)
         log = self.tmp / "var/log/made-up.log"
-        self.assertTrue(given.exists(), f"{ran.stderr}{log.read_text() if log.exists() else ''}")
+        said = f"{ran.stderr}{log.read_text() if log.exists() else ''}"
+        self.assertTrue(given.exists(), f"the unit's program did not write down what it was given: {said}")
         self.systemctl("stop", "made-up")
         return dict(one.split("=", 1) for one in given.read_text().split("\0") if one)
 

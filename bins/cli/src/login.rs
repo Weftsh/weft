@@ -10,6 +10,7 @@ use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use weft_contracts::{ApiError, CLI_TOKEN_PATH, CliCodeUse, CliSignedIn, ErrorCode};
+use weft_reach::Trust;
 
 use crate::client::Client;
 use crate::done::LoggedIn;
@@ -77,8 +78,14 @@ pub(crate) fn signed_in(signed: &LoggedIn) -> String {
     }
 }
 
-/// Signs in through the browser; returns who signed in, the token, and when it stops.
-pub(crate) fn login(api: &str, open_browser: bool, out: &mut dyn Write) -> Result<Signed, ApiError> {
+/// Signs in through the browser; returns who signed in, the token, and when it stops. The control plane at `api` is
+/// known by `trust`.
+pub(crate) fn login(
+    api: &str,
+    trust: Trust,
+    open_browser: bool,
+    out: &mut dyn Write,
+) -> Result<Signed, ApiError> {
     let failed =
         |e: std::io::Error| ApiError::new(ErrorCode::Internal, format!("cannot listen for the browser: {e}"));
     let listener = TcpListener::bind("127.0.0.1:0").map_err(failed)?;
@@ -93,7 +100,7 @@ pub(crate) fn login(api: &str, open_browser: bool, out: &mut dyn Write) -> Resul
         open(&url);
     }
     match listen(listener, state).recv_timeout(WAIT) {
-        Ok(Answer::Code { code, .. }) => exchange(api, code, verifier),
+        Ok(Answer::Code { code, .. }) => exchange(api, trust, code, verifier),
         Ok(Answer::Token { login, token, expires_at, days }) => Ok(Signed { login, token, expires_at, days }),
         Ok(Answer::NotAMember { why: Some(why), .. }) => Err(ApiError::new(ErrorCode::Forbidden, why)),
         Ok(Answer::NotAMember { login, why: None }) => Err(ApiError::new(
@@ -111,9 +118,9 @@ pub(crate) fn login(api: &str, open_browser: bool, out: &mut dyn Write) -> Resul
 
 /// The token for the code the browser brought back, asked of the control plane itself, with the verifier only this
 /// command has.
-fn exchange(api: &str, code: String, verifier: String) -> Result<Signed, ApiError> {
+fn exchange(api: &str, trust: Trust, code: String, verifier: String) -> Result<Signed, ApiError> {
     let CliSignedIn { login, token, expires_at, days } =
-        Client::new(api, "").post_signed_out(CLI_TOKEN_PATH, &CliCodeUse { code, verifier })?;
+        Client::new(api, "", trust).post_signed_out(CLI_TOKEN_PATH, &CliCodeUse { code, verifier })?;
     Ok(Signed { login, token, expires_at: Some(expires_at), days: Some(days) })
 }
 
@@ -244,7 +251,7 @@ fn open(url: &str) {
 
 #[cfg(test)]
 #[path = "login_code_tests.rs"]
-mod code_tests;
+pub(crate) mod code_tests;
 
 #[cfg(test)]
 mod tests {

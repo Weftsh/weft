@@ -3,7 +3,7 @@
 //! stand-in that a crowded Mac was still starting (#2353).
 //!
 //! It reads `for ... in $(seq ...)` (or `{1..100}`) with a `sleep` and a test of a file in the loop itself. It does not see
-//! a `while`, a `for ((...))`, a test of the file in a function that the loop calls, nor what a Python test waits for.
+//! a `while`, a `for ((...))`, a test of the file in a function that the loop calls. What a Python test waits for is `tools_lib_python_waits.rs`'s.
 
 use regex_lite::Regex;
 

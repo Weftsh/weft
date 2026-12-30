@@ -5,6 +5,7 @@ use cucumber::{given, then, when};
 use weft_domain::reputation::Threat;
 
 use super::https::ANSWERED_WITHIN;
+use super::time_that_ran::answered;
 use crate::world::Weft;
 
 /// A report as a program sends it to `/report`: what the control plane answered, and its words.
@@ -15,13 +16,12 @@ async fn someone_reports(world: &mut Weft, address: String, reason: String, deta
     let url = format!("{}/report", world.api.clone().expect("the control plane is not running"));
     let body = serde_json::json!({ "address": address, "reason": reason, "details": details }).to_string();
     let answer = tokio::task::spawn_blocking(move || {
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .timeout_global(Some(ANSWERED_WITHIN))
-            .build()
-            .into();
-        let mut sent = agent.post(&url).header("content-type", "application/json").send(&body).unwrap();
-        (sent.status().as_u16(), sent.body_mut().read_to_string().unwrap_or_default())
+        let sent = answered(ANSWERED_WITHIN, move || {
+            let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+            let mut sent = agent.post(&url).header("content-type", "application/json").send(&body)?;
+            Ok((sent.status().as_u16(), sent.body_mut().read_to_string().unwrap_or_default()))
+        });
+        sent.expect("the report was not answered")
     })
     .await
     .unwrap();

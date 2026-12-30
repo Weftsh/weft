@@ -189,7 +189,7 @@ async fn says_the_one_reason_there_is_or_how_many_were_dropped_for_each() {
 #[tokio::test(start_paused = true)]
 async fn a_full_buffer_leaves_the_other_its_room() {
     let (subscriber, _events, switch) = subscriber();
-    let _here = tracing::subscriber::set_default(subscriber);
+    let _here = weft_testkit::heard_while_kept(subscriber);
     let own = switch.on(Level::WARN).unwrap();
     let (lines, servers) = ServerLines::taken_from(Level::WARN);
     for _ in 0..WAITING + 1 {
@@ -228,7 +228,7 @@ impl ControlPlaneLog for StuckOn {
 async fn a_posthog_slow_with_one_loops_batch_does_not_hold_up_the_others() {
     for (stuck, sent) in [("a server's", "the control plane's"), ("the control plane's", "a server's")] {
         let (subscriber, _events, switch) = subscriber();
-        let _here = tracing::subscriber::set_default(subscriber);
+        let _here = weft_testkit::heard_while_kept(subscriber);
         let own = switch.on(Level::WARN).unwrap();
         let (state, loops) = beside(state(), Some((Level::WARN, own)));
         let lines = state.server_lines.clone().unwrap();
@@ -250,7 +250,7 @@ async fn a_posthog_slow_with_one_loops_batch_does_not_hold_up_the_others() {
 #[tokio::test(start_paused = true)]
 async fn never_sends_the_lines_that_tell_of_dropped_ones() {
     let (subscriber, _events, switch) = subscriber();
-    let _here = tracing::subscriber::set_default(subscriber);
+    let _here = weft_testkit::heard_while_kept(subscriber);
     let own = switch.on(Level::INFO).unwrap();
     let (state, loops) = beside(state(), Some((Level::INFO, own)));
     state.server_lines.as_ref().unwrap().count_dropped(NO_MODULE, 1);

@@ -66,7 +66,7 @@ impl World {
     async fn said(&self) -> Vec<String> {
         let (subscriber, _events, switch) = subscriber();
         let kept = switch.on(Level::WARN).unwrap();
-        let here = tracing::subscriber::set_default(subscriber);
+        let here = weft_testkit::heard_while_kept(subscriber);
         pass(&self.state).await;
         // The last holds on the lines: `send_on` ends once they are sent.
         drop((here, switch));

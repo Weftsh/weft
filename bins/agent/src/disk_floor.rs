@@ -331,7 +331,7 @@ fn written(builds: &Path, revision: &str) -> Option<Written> {
     let since = std::fs::metadata(kept).and_then(|file| file.modified()).ok()?;
     let mut written = Written::default();
     if let Ok(build) = Folder::open(&builds.join(revision)) {
-        crate::disk::walk(&build, since, MOST_ENTRIES, |_| true, |_, bytes| written.count(bytes));
+        drop(crate::disk::walk(&build, since, MOST_ENTRIES, |_| true, |_, bytes| written.count(bytes)));
     }
     Some(written)
 }

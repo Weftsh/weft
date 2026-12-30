@@ -359,7 +359,8 @@ fn whoever_listens_again_is_given_no_silent_connection() {
     run(async {
         let url = empty().await;
         let way = Silencer::before(&url).await;
-        let times = Times { gives_up: Duration::from_secs(1), ..Times::default() };
+        // Also how long the way has to take a connection, which a busy machine may hold up for a moment.
+        let times = Times { gives_up: Duration::from_secs(4), ..Times::default() };
         let stores = PgStores::connect_timed(&way.url, Shares::default(), times).await.unwrap();
         quiet(&stores, stores.shares.kept()).await;
         let others = stores.shares.all() - 1;

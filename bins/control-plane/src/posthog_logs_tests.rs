@@ -23,7 +23,7 @@ use crate::telemetry::subscriber;
 fn kept_of(from: Level, code: impl FnOnce()) -> Kept {
     let (subscriber, _events, switch) = subscriber();
     let kept = switch.on(from).unwrap();
-    tracing::subscriber::with_default(subscriber, code);
+    weft_testkit::heard_by(subscriber, code);
     kept
 }
 
@@ -138,7 +138,7 @@ async fn sends_from_its_level_on_and_neither_a_librarys_line_nor_telemetry() {
 #[tokio::test]
 async fn keeps_nothing_until_it_is_turned_on() {
     let (subscriber, _events, switch) = subscriber();
-    let kept = tracing::subscriber::with_default(subscriber, || {
+    let kept = weft_testkit::heard_by(subscriber, || {
         tracing::error!("before");
         let kept = switch.on(Level::INFO).unwrap();
         tracing::error!("after");
@@ -179,7 +179,7 @@ async fn sends_within_five_seconds_and_tells_of_what_was_not_taken_once_a_minute
             // A line a second for half a minute, then nothing.
             // ast-grep-ignore: test-wait-counted-in-looks -- what is written, on a paused clock: it waits for nothing.
             for _ in 0..30 {
-                tracing::dispatcher::with_default(&layer, || tracing::warn!("again"));
+                weft_testkit::heard_by(layer.clone(), || tracing::warn!("again"));
                 tokio::time::sleep(Duration::from_secs(1)).await;
             }
             tokio::time::sleep(Duration::from_secs(120)).await;
@@ -201,7 +201,7 @@ async fn sends_within_five_seconds_and_tells_of_what_was_not_taken_once_a_minute
 #[tokio::test(start_paused = true)]
 async fn never_sends_the_line_that_tells_of_dropped_ones() {
     let (subscriber, _events, switch) = subscriber();
-    let _here = tracing::subscriber::set_default(subscriber);
+    let _here = weft_testkit::heard_while_kept(subscriber);
     let kept = switch.on(Level::INFO).unwrap();
     tracing::warn!("the only one");
     let log = Refusing::default();
@@ -238,7 +238,7 @@ async fn names_a_team_as_its_events_do_and_on_standard_error_by_its_own_id() {
     let alice = TeamId::parse("team_gh_alice").unwrap();
     let (subscriber, _events, switch) = subscriber();
     let (state, loops) = beside(state(), switch.on(Level::INFO).map(|own| (Level::INFO, own)));
-    tracing::subscriber::with_default(subscriber, || {
+    weft_testkit::heard_by(subscriber, || {
         tracing::info!(team = %alice, quantity = 2, "a plan's quantity was set");
         tracing::error!(team = %alice, error = NO_FILE, "a backup of team_gh_alice failed");
     });

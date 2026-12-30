@@ -209,7 +209,7 @@ impl World {
     async fn pass_that_reads_nothing(&self) -> usize {
         let (subscriber, _events, switch) = subscriber();
         let kept = switch.on(Level::WARN).unwrap();
-        let here = tracing::subscriber::set_default(subscriber);
+        let here = weft_testkit::heard_while_kept(subscriber);
         let checked = check_every_production(&self.state, &self.probe).await;
         assert!(checked.is_empty(), "{checked:?}");
         drop((here, switch));

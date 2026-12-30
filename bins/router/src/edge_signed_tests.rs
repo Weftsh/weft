@@ -262,7 +262,7 @@ async fn says_whom_it_closed_once_where_the_table_lists_them_no_more_when_the_wh
     let logs = TempDir::new("router-edge-log");
     let file = Arc::new(std::fs::File::create(logs.path().join("log")).unwrap());
     let log = tracing_subscriber::fmt().with_ansi(false).with_writer(file).finish();
-    let _kept = tracing::subscriber::set_default(log);
+    let _kept = weft_testkit::heard_while_kept(log);
     let tables = [&lists(true, Some(&edge)), &lists(false, None)];
     let answers = across(tables, &own, [&header, &header]).await;
     assert!(answers.iter().all(Result::is_err), "{answers:?}");

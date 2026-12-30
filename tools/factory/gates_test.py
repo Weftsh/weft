@@ -3,8 +3,10 @@
 The logs are what the real programs printed when something was broken on purpose, shortened."""
 
 import hashlib
+import os
 import re
 import shutil
+import signal
 import subprocess
 import tarfile
 import tempfile
@@ -28,8 +30,8 @@ case "$*" in
     echo "error: the argument '--no-run' cannot be used with '--no-fail-fast'" >&2; exit 2 ;;
   'xtask affected') cat "$FAKE/log"; exit "$(cat "$FAKE/status")" ;;
   *) echo "in $PWD for $CARGO_TARGET_DIR" >>"$FAKE/asked"; echo "database: ${WEFT_TEST_DATABASE_URL:-none}" >>"$FAKE/asked"
-    # With a program of its own that goes on, as a build has.
-    [ ! -e "$FAKE/hangs" ] || { sleep 60 & echo "$!" >"$FAKE/half"; mv "$FAKE/half" "$FAKE/hung"; wait; }
+    # With a program of its own that goes on, as a build has: ten times as long as a test waits for its end.
+    [ ! -e "$FAKE/hangs" ] || { sleep 600 & echo "$!" >"$FAKE/half"; mv "$FAKE/half" "$FAKE/hung"; wait; }
     cat "$FAKE/on-main" 2>/dev/null; [ ! -e "$FAKE/fails-on-main" ] ;;
 esac
 """
@@ -240,17 +242,18 @@ class Gates(unittest.TestCase):
         for limit in ("1", "5", "20"):
             began = time.monotonic()
             code, said = self.run_it(STATIC.replace("  - tools/factory/x.sh: bash -n failed\n", ""), 1, WEFT_GATES_MAIN_LIMIT=limit)
-            # The same room beside its limit for each try, and less than the stand-in's own minute.
+            # The same room beside its limit for each try, and far less than the stand-in's own ten minutes.
             self.assertLess(time.monotonic() - began, int(limit) + 29)
             self.assertEqual((code, re.findall(r"^FAILED .*", said, re.M)), (1, ["FAILED static checks"]), said)
             # On a busy machine the first limit may end it before it started anything, which tries nothing.
             if (self.fake / "hung").exists():
                 break
         started = int((self.fake / "hung").read_text())
-        for _ in range(100):
+        for _ in range(1200):
             if subprocess.run(["kill", "-0", str(started)], capture_output=True).returncode:
                 return
             time.sleep(0.05)
+        os.kill(started, signal.SIGKILL)
         self.fail("what the command started on main still runs")
 
     def test_a_command_gets_a_database_and_its_own_exit_code(self):

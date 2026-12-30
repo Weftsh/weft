@@ -53,7 +53,7 @@ mod tests {
     #[test]
     fn a_line_a_full_disk_refuses_is_dropped_and_nothing_panics() {
         if std::env::var_os(TO_A_FULL_DISK).is_some() {
-            tracing::subscriber::with_default(subscriber(LinesLeaving::default()), || {
+            weft_testkit::heard_by(subscriber(LinesLeaving::default()), || {
                 tracing::info_span!("job", id = "job_1").in_scope(|| tracing::warn!("failed"));
             });
             return;
@@ -74,7 +74,7 @@ mod tests {
                 "WEFT_DATA_DIR" => Some(data.path().display().to_string()),
                 _ => None,
             });
-            tracing::subscriber::with_default(subscriber(LinesLeaving::default()), || {
+            weft_testkit::heard_by(subscriber(LinesLeaving::default()), || {
                 crate::nofile_limit::raise_for_this_process();
                 drop(crate::runtimes::chosen(&config.unwrap()).unwrap());
                 assert_eq!(crate::runtimes::screenshots(None, true, true), None);

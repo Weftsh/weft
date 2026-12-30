@@ -6,6 +6,7 @@ use std::sync::mpsc::sync_channel;
 use std::time::Duration;
 
 use weft_contracts::{ErrorCode, RouterLink, RouterLinks};
+use weft_reach::Trust;
 
 use super::{merge, open, open_at_most, whole_log};
 
@@ -141,7 +142,7 @@ fn reads_a_link_through_another_address_with_its_host_when_told_to() {
         "HTTP/1.1 200 OK\r\ncontent-length: 26\r\nconnection: close\r\n\r\n2026-12-02T14:00:01Z web a",
     );
     let mut body = String::new();
-    open("https://shop.weft.test/.weft/logs?grant=g.s", Some(&via))
+    open("https://shop.weft.test/.weft/logs?grant=g.s", Some(&via), &Trust::default())
         .unwrap()
         .read_to_string(&mut body)
         .unwrap();
@@ -158,7 +159,7 @@ fn a_log_longer_than_its_most_is_a_failure_that_says_so() {
         "HTTP/1.1 200 OK\r\ncontent-length: 54\r\nconnection: close\r\n\r\n\
          2026-12-02T14:00:01Z web a\n2026-12-02T14:00:02Z web b\n",
     );
-    let open = |url: &str| open_at_most(url, Some(&via), 27);
+    let open = |url: &str| open_at_most(url, Some(&via), &Trust::default(), 27);
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let read = whole_log("shop", links(&["srv_a"]), false, &open, &mut out, &mut err);
     assert_eq!(String::from_utf8(out).unwrap(), "2026-12-02T14:00:01Z web a\n");
@@ -172,8 +173,10 @@ fn a_log_longer_than_its_most_is_a_failure_that_says_so() {
 #[test]
 fn says_what_a_router_answered_and_never_the_link() {
     let (via, _) = one_answer("HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
-    let refused = open("https://shop.weft.test/.weft/logs?grant=g.s", Some(&via)).err().unwrap();
+    let refused =
+        open("https://shop.weft.test/.weft/logs?grant=g.s", Some(&via), &Trust::default()).err().unwrap();
     assert_eq!(refused, "its router answered 404");
-    let unreachable = open("https://127.0.0.1:1/.weft/logs?grant=secret.sig", None).err().unwrap();
+    let unreachable =
+        open("https://127.0.0.1:1/.weft/logs?grant=secret.sig", None, &Trust::default()).err().unwrap();
     assert!(!unreachable.contains("secret"), "{unreachable}");
 }

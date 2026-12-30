@@ -37,7 +37,7 @@ mod tests {
     #[test]
     fn a_line_a_full_disk_refuses_is_dropped_and_nothing_panics() {
         if std::env::var_os(TO_A_FULL_DISK).is_some() {
-            tracing::subscriber::with_default(subscriber(LinesLeaving::default()), || {
+            weft_testkit::heard_by(subscriber(LinesLeaving::default()), || {
                 tracing::error!(error = "no space left", "cannot write all of the load report");
             });
             return;

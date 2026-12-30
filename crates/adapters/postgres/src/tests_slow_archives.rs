@@ -37,8 +37,10 @@ async fn awaited(stores: &PgStores, bytes: u64) -> (Upload, Vec<u8>) {
 #[test]
 fn an_archive_that_takes_longer_than_a_silent_connection_is_given_is_kept_and_read() {
     run(async {
-        let way = Silencer::slow(&empty().await, 40 * MB).await;
-        let times = Times { gives_up: Duration::from_secs(1), ..Times::default() };
+        // `gives_up` is also how long the way has to take a connection, which a busy machine may hold up for a moment. So
+        // it is no shorter, and the way is slow enough that the archive still takes longer than any other statement has.
+        let way = Silencer::slow(&empty().await, 25 * MB).await;
+        let times = Times { gives_up: Duration::from_secs(3), ..Times::default() };
         let stores = PgStores::connect_timed(&way.url, Shares::default(), times).await.unwrap();
         let (Upload { team, id, .. }, archive) = awaited(&stores, MOST_PACKED).await;
 

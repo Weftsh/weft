@@ -13,6 +13,7 @@ use weft_ports::{BillingStore, CheckoutState, Clock, MessageAuth};
 
 use super::https::ANSWERED_WITHIN;
 use super::projects::{start_control_plane, weft};
+use super::time_that_ran::answered;
 use crate::world::{TOKEN, Weft};
 
 /// The secret the scenario's Stripe signs its webhook's events with: made up, as Stripe's look.
@@ -40,13 +41,12 @@ pub(super) async fn deliver(world: &mut Weft, body: String, secret: &str) -> u16
         .collect();
     let url = format!("{}/v1/webhooks/stripe", world.api.clone().expect("the control plane is not running"));
     let answer = tokio::task::spawn_blocking(move || {
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .timeout_global(Some(ANSWERED_WITHIN))
-            .build()
-            .into();
-        let sent = agent.post(&url).header("stripe-signature", &format!("t={now},v1={tag}")).send(&body);
-        sent.expect("Stripe was not answered").status().as_u16()
+        let sent = answered(ANSWERED_WITHIN, move || {
+            let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+            let signature = format!("t={now},v1={tag}");
+            Ok(agent.post(&url).header("stripe-signature", &signature).send(&body)?.status().as_u16())
+        });
+        sent.expect("Stripe was not answered")
     })
     .await
     .unwrap();

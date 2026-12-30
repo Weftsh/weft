@@ -93,8 +93,8 @@ pub fn run(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> i32 {
-    let via = env("WEFT_LINKS_VIA");
-    run_with(argv, env, input, out, err, &|url| logs::open(url, via.as_deref()))
+    let (via, trust) = (env("WEFT_LINKS_VIA"), client::trust(&env));
+    run_with(argv, env, input, out, err, &|url| logs::open(url, via.as_deref(), &trust))
 }
 
 /// What reads a link a server's router answers (a whole log's): its body, or why not.
@@ -143,10 +143,10 @@ pub fn run_with(
         return run_command(&cli, &env, out, err);
     }
     if let Command::Login { no_browser } = cli.command {
-        let api = api_url(&cli, &env);
+        let (api, trust) = (api_url(&cli, &env), client::trust(&env));
         // Asked first: a file the token cannot be added to is said before the person signs in, not after.
         let kept = credentials::token(&env, &api).map_err(|error| unread(&error));
-        let logged_in = kept.and_then(|_| login::login(&api, !no_browser, out)).and_then(|signed| {
+        let logged_in = kept.and_then(|_| login::login(&api, trust, !no_browser, out)).and_then(|signed| {
             credentials::save(&env, &api, &signed.token)
                 .map(|path| {
                     let kept_in = path.display().to_string();
@@ -202,7 +202,7 @@ fn connect(cli: &Cli, env: &impl Fn(&str) -> Option<String>) -> Result<Client, A
             )
         })?,
     };
-    Ok(Client::new(&api, &token).with_idempotency_key(cli.idempotency_key.clone()))
+    Ok(Client::new(&api, &token, client::trust(env)).with_idempotency_key(cli.idempotency_key.clone()))
 }
 
 fn unread(error: &std::io::Error) -> ApiError {
@@ -391,3 +391,5 @@ mod skill_tests;
 #[cfg(test)]
 #[path = "install_tests.rs"]
 mod install_tests;
+#[cfg(test)]
+mod trust_tests;

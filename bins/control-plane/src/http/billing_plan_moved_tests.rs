@@ -182,7 +182,7 @@ async fn what_could_not_be_read_is_left_out_and_logged_and_the_rest_is_said() {
     };
     let (subscriber, _events, switch) = subscriber();
     let kept = switch.on(Level::WARN).unwrap();
-    tracing::subscriber::with_default(subscriber, || {
+    weft_testkit::heard_by(subscriber, || {
         let counted = about(&team, Ok(10), Err(down()), now);
         assert_eq!(counted, only(&["currency", "interval", "servers", "monthly_usd"]));
         let read = about(&team, Err(down()), Ok(billing), now);

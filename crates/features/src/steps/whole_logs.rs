@@ -2,13 +2,14 @@
 //! `weft metrics --full` and their links, read from the scenario's own router as if each link's host were that
 //! router's address.
 
-use std::io::Read;
+use std::io::{Cursor, Read};
 
 use cucumber::{given, then, when};
 use weft_contracts::RouterLinks;
 
 use super::https::ANSWERED_WITHIN;
 use super::projects::weft;
+use super::time_that_ran::answered;
 use crate::world::{TOKEN, Weft};
 
 /// Reads `url` from the router at `router` (`127.0.0.1:<port>`), its host sent as `host`, or the link's own: its
@@ -16,18 +17,16 @@ use crate::world::{TOKEN, Weft};
 fn get(router: &str, url: &str, host: Option<&str>) -> Result<(u16, Box<dyn Read + Send>), String> {
     let rest = url.strip_prefix("https://").ok_or_else(|| format!("not a link a router answers: {url}"))?;
     let (named, path) = rest.split_once('/').unwrap_or((rest, ""));
-    let http: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .max_redirects(0)
-        .timeout_global(Some(ANSWERED_WITHIN))
-        .build()
-        .into();
-    let response = http
-        .get(format!("http://{router}/{path}"))
-        .header("host", host.unwrap_or(named))
-        .call()
-        .map_err(|e| e.to_string())?;
-    Ok((response.status().as_u16(), Box::new(response.into_body().into_reader())))
+    let http: ureq::Agent =
+        ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).build().into();
+    let request = http.get(format!("http://{router}/{path}")).header("host", host.unwrap_or(named));
+    let (status, body) = answered(ANSWERED_WITHIN, move || {
+        let response = request.call()?;
+        let (status, mut body) = (response.status().as_u16(), Vec::new());
+        response.into_body().into_reader().read_to_end(&mut body)?;
+        Ok((status, body))
+    })?;
+    Ok((status, Box::new(Cursor::new(body))))
 }
 
 /// What the CLI reads a router's link with in a scenario: the scenario's router, whatever host the link names.
