@@ -191,32 +191,30 @@ await step("on a nearly full disk, an app that wrote nothing runs on after its s
   await deploy("hy-keeper", [], { token: nora.token, as: "hy-nora" });
   const at = await address("hy-keeper", { token: nora.token, as: "hy-nora" });
   const answers = (path = "/") => quietly(async () => (await kept.visit(at, path)).status);
-  // The agent looks at the disk every second.
-  const looks = () => sleep(2500);
-  // What it keeps before the disk is nearly full is judged by no look.
-  fs.rmSync(`${DISK}/filled`);
   await until("the app to answer", async () => (await answers()) === 200, { timeout: 30_000 });
+  // An agent that starts has measured nothing yet: what the app keeps before that is no growth to it.
+  await kept.stop(["running"]);
   equal(await answers("/keep"), 200, "the app, asked to keep a file");
-  await looks();
+  fs.rmSync(`${DISK}/filled`);
   const { blocks, bavail, bsize } = fs.statfsSync(DISK);
   const filled = await quietly(() => run("fallocate", ["-l", String((bavail - Math.floor(blocks * 0.05)) * bsize), `${DISK}/filled`]));
   equal(filled.code, 0, `fallocate (${filled.out})`);
-  await looks();
+  await kept.starts();
   const [project] = fs.readdirSync(`${DISK}/builds`);
   const [build] = fs.readdirSync(`${DISK}/builds/${project}`, { withFileTypes: true }).filter((one) => one.isDirectory());
   const folder = `${DISK}/builds/${project}/${build.name}`;
   // A file in its place cannot be opened as a folder, as on an I/O error; the app has its own open all along.
   fs.renameSync(folder, `${DISK}/away`);
   fs.writeFileSync(folder, "no folder");
-  await looks();
+  await until("its agent to say that a look failed", async () => kept.said().includes("cannot tell what an app wrote in its folder"), { timeout: 60_000 });
   fs.rmSync(folder);
   fs.renameSync(`${DISK}/away`, folder);
-  await looks();
+  // Time for a look or two, which must not stop it: on a slow machine there may be none yet, and that fails nothing.
+  await sleep(2500);
   equal(await answers(), 200, "the app, which wrote nothing since");
-  includes(kept.said(), "cannot tell what an app wrote in its folder", "what its agent said of the look that failed");
-  await answers("/keep");
-  await until("the app that wrote to be stopped", async () => (await answers()) === 503, { timeout: 15_000 });
-}, { timeout: 150_000 });
+  // It writes until it is stopped: what it wrote before the first look that works is no growth.
+  await until("the app that wrote to be stopped", async () => { await answers("/keep"); return (await answers()) === 503; }, { timeout: 60_000, every: 2500 });
+}, { timeout: 240_000 });
 await close();
 for (const one of [behind, kept, shut]) await one?.die();
 await quietly(() => run("umount", ["--lazy", DISK]));

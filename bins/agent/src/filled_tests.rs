@@ -95,7 +95,7 @@ fn a_deploy_runs_the_new_revision_and_forgets_the_stopped_one_once_nothing_route
 }
 
 #[test]
-fn an_app_is_left_out_while_the_output_of_a_running_process_cannot_be_sized_and_not_of_one_that_ended() {
+fn an_app_has_no_measure_while_the_output_of_a_running_process_cannot_be_sized_and_has_one_once_it_ended() {
     let data = TempDir::new("agent-filled-unsized");
     let runtime = Arc::new(MemoryRuntime::default());
     let apps = apps(&data, &runtime);
@@ -105,13 +105,14 @@ fn an_app_is_left_out_while_the_output_of_a_running_process_cannot_be_sized_and_
     }
     runtime.print(web, "four");
     let counted = || apps.running_outputs().unwrap().into_iter().collect::<Vec<_>>();
-    let other = ("prj_2/rev_2".to_owned(), vec![0]);
+    let app = |outputs| ("prj_1/rev_1".to_owned(), outputs);
+    let other = ("prj_2/rev_2".to_owned(), Some(vec![0]));
     for unsized_one in [web, worker] {
         runtime.cannot_size_output(Some(unsized_one));
-        assert_eq!(counted(), std::slice::from_ref(&other), "{unsized_one}");
+        assert_eq!(counted(), [app(None), other.clone()], "{unsized_one}");
     }
     runtime.exit(worker, Some(0), "");
-    assert_eq!(counted(), [("prj_1/rev_1".to_owned(), vec![4]), other], "it ended, and its output is gone");
+    assert_eq!(counted(), [app(Some(vec![4])), other], "it ended, and its output is gone");
 }
 
 #[test]

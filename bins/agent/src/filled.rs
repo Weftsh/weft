@@ -51,22 +51,24 @@ impl Apps {
     }
 
     /// `running_apps`, each with what the output of each of its processes takes of the disk, in bytes: it is written for
-    /// the app, outside its folder, and is let go of as it is sent (`weft_os::output`). An app is left out while the output
-    /// of a process of it that runs cannot be sized; one that no longer runs may have none.
-    pub(crate) fn running_outputs(&self) -> Option<BTreeMap<String, Vec<u64>>> {
+    /// the app, outside its folder, and is let go of as it is sent (`weft_os::output`). An app has `None` while the
+    /// output of a process of it that runs cannot be sized; one that no longer runs may have none.
+    pub(crate) fn running_outputs(&self) -> Option<BTreeMap<String, Option<Vec<u64>>>> {
         let listed = self.listed()?;
         let app = |id: &str| split_id(id).map(|(project, revision, _)| Upstreams::key(project, revision));
         let running = listed.iter().filter(|(_, status)| *status == ProcessStatus::Running);
         let mut outputs: BTreeMap<_, _> =
-            running.filter_map(|(id, _)| Some((app(id)?, Vec::new()))).collect();
+            running.filter_map(|(id, _)| Some((app(id)?, Some(Vec::new())))).collect();
         for (id, status) in &listed {
             let Some(app) = app(id) else { continue };
             let Some(of_app) = outputs.get_mut(&app) else { continue };
             if let Some(bytes) = self.runtime.output_bytes(id) {
-                of_app.push(bytes);
+                if let Some(sizes) = of_app {
+                    sizes.push(bytes);
+                }
             } else if *status == ProcessStatus::Running {
                 tracing::warn!(process = id, "cannot tell what the output of an app takes of the disk");
-                outputs.remove(&app);
+                *of_app = None;
             }
         }
         Some(outputs)

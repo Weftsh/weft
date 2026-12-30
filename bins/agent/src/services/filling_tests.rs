@@ -208,7 +208,7 @@ fn all_its_data_and_dumps_count_and_of_its_filesystem_what_changed_since_it_was_
     aged_all(&db.folder().rootfs());
     db.writes("services/svc_1/data/old", 1_000);
     aged(&db.folder().data().join("old"));
-    let written = |db: &Filling| db.agent.services_written().unwrap()[DB];
+    let written = |db: &Filling| db.agent.services_written(&BTreeMap::new()).unwrap()[DB];
     let before = written(&db);
     assert_eq!((before.bytes, before.files), (1_000, 2), "a file from before too, and its output");
     db.writes("services/svc_1/data/old", 1_000);
@@ -288,6 +288,20 @@ fn output_that_could_not_be_sized_at_one_look_is_no_growth_at_the_next() {
 }
 
 #[test]
+fn what_a_service_wrote_while_it_could_not_be_measured_counts_once_it_can() {
+    let db = Filling::up("filling-unread-grew");
+    db.free(SHORT);
+    db.look();
+    db.server.runtime.cannot_size_output(Some(DB));
+    db.writes("services/svc_1/data/table", 1_000);
+    db.look();
+    assert_eq!(db.runs(), [DB], "it cannot be told");
+    db.server.runtime.cannot_size_output(None);
+    db.look();
+    assert!(db.runs().is_empty(), "it grew since it was last measured");
+}
+
+#[test]
 fn a_service_that_cannot_be_measured_is_left_out_and_an_app_that_grew_is_stopped() {
     let db = Filling::up("filling-unread-app");
     build(&db.server.data, "rev_1");
@@ -296,7 +310,7 @@ fn a_service_that_cannot_be_measured_is_left_out_and_an_app_that_grew_is_stopped
     db.free(SHORT);
     db.look();
     cannot_look_at(&db, "dumps", true);
-    assert_eq!(db.agent.services_written(), Some(BTreeMap::new()));
+    assert_eq!(db.agent.services_written(&BTreeMap::new()), Some(BTreeMap::new()));
     db.writes("builds/prj_1/rev_1/log", 1);
     db.look();
     assert_eq!(db.runs(), [DB]);
@@ -319,7 +333,7 @@ fn a_folder_that_is_not_there_and_an_image_not_fetched_yet_count_as_nothing() {
     db.writes("services/svc_1/rootfs/tmp", 30);
     std::fs::remove_dir(db.folder().dumps()).unwrap();
     std::fs::remove_file(db.folder().path().join("image.json")).unwrap();
-    let written = db.agent.services_written().unwrap()[DB];
+    let written = db.agent.services_written(&BTreeMap::new()).unwrap()[DB];
     assert_eq!((written.bytes, written.files), (1_000, 2), "its data and its output");
 }
 
