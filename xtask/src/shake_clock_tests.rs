@@ -1,0 +1,152 @@
+use std::cell::Cell;
+
+use super::together::tests::{has_all, program};
+use super::*;
+use crate::own_tree::whole;
+use crate::temp_folder::TempFolder;
+
+const LONG: Duration = Duration::from_secs(120);
+/// Far more than `LIMIT` below, which no busy machine takes: these are red for the jump and for nothing else.
+const AN_HOUR: Duration = Duration::from_secs(3600);
+
+/// #2293's test, with a limit no machine is held up for, and as it was mended.
+const TOY: &str = r#"
+    use std::time::{Duration, Instant};
+    const LIMIT: Duration = Duration::from_secs(1800);
+    fn tries(mut again: impl FnMut() -> bool) -> usize {
+        let mut tries = 1;
+        while tries < 5 && again() { tries += 1; }
+        tries
+    }
+    #[test] fn has_a_limit() {
+        let deadline = Instant::now() + LIMIT;
+        assert_eq!(tries(|| Instant::now() < deadline), 5, "it gave up");
+    }
+    #[test] fn holds_its_clock() {
+        let mut left = 4;
+        assert_eq!(tries(|| { left -= 1; left >= 0 }), 5);
+    }
+    #[test] fn starts_a_program() {
+        let maps = std::process::Command::new("cat").arg("/proc/self/maps").output().unwrap();
+        assert!(maps.status.success());
+        assert!(!String::from_utf8_lossy(&maps.stdout).contains("/clock.so"), "its clock is not the real one");
+    }
+    #[test] fn fails_anyway() { panic!("always"); }
+"#;
+
+/// Whether this is a Mac, where nothing puts a library before a test program: its own test is the last one here.
+fn on_a_mac() -> bool {
+    if cfg!(target_os = "macos") {
+        println!("not run on a Mac: the library that moves the clock is Linux's");
+    }
+    cfg!(target_os = "macos")
+}
+
+#[test]
+fn a_test_that_holds_code_to_a_limit_is_red_and_one_that_holds_its_clock_is_not() {
+    if on_a_mac() {
+        return;
+    }
+    let dir = TempFolder::new("clock");
+    let tests = ["has_a_limit", "holds_its_clock", "starts_a_program", "fails_anyway"];
+    let programs = [program(&dir, "toy", TOY, &tests)];
+    let (said, passed) = within(whole(), &programs, &[], AN_HOUR, LONG).unwrap();
+    assert!(!passed, "{said}");
+    has_all(
+        &said,
+        &[
+            "4 tests, each alone with the clock 3600 seconds later from one look at it on",
+            // Look 1 sets the deadline.
+            "weft-toy has_a_limit failed all 4 times that the clock was later from look 2, 3, 4, 5 on, and neither time \
+             that it was not. The first time it said:\n",
+            "it gave up",
+            "`#[tokio::test(start_paused = true)]`, `ManualClock`",
+            "\n  cargo xtask shake --test has_a_limit",
+        ],
+    );
+    // The last is told of by the runs beside the loops.
+    for sound in ["holds_its_clock", "starts_a_program", "fails_anyway", "not tried"] {
+        assert!(!said.contains(sound), "{said}");
+    }
+}
+
+#[test]
+fn a_test_that_did_not_come_to_its_end_in_time_is_named_and_not_red() {
+    if on_a_mac() {
+        return;
+    }
+    let dir = TempFolder::new("clock-endless");
+    let text = "#[test] fn endless() { loop { std::thread::park(); } }";
+    let programs = [program(&dir, "toy", text, &["endless"])];
+    for limit in [Duration::ZERO, Duration::from_secs(1)] {
+        let (said, passed) = within(whole(), &programs, &[], LATER, limit).unwrap();
+        assert!(passed, "{said}");
+        let looks = listed(&LOOKS.collect::<Vec<_>>());
+        let seconds = limit.as_secs();
+        let untried = format!(
+            "\nnone failed for it\n\nnot tried, or stopped before their end, as the {seconds} seconds were over, at \
+             look {looks}: weft-toy endless"
+        );
+        assert!(said.ends_with(&untried), "{said}");
+    }
+}
+
+/// What comes of a test whose runs end so, one after the other: `None` is stopped, `Some(true)` fails.
+fn after(ends: &[Option<bool>]) -> (How, Vec<Option<usize>>) {
+    let (runs, asked) = (Cell::new(0), Cell::new(Vec::new()));
+    let run = |at| {
+        let end = ends[runs.replace(runs.get() + 1)];
+        asked.set([asked.take(), vec![at]].concat());
+        let said = format!("run {}", runs.get());
+        Ok(One { stopped: end.is_none().then_some(LONG), failed: end == Some(true), said })
+    };
+    (tried(&run, 7).unwrap(), asked.take())
+}
+
+#[test]
+fn only_a_test_that_fails_each_time_with_the_jump_and_never_without_is_red() {
+    let (fails, passes, stopped) = (Some(true), Some(false), None);
+    let (red, asked) = after(&[fails, passes, passes, fails, fails, fails]);
+    assert_eq!(red, How::Red("run 1".to_owned()));
+    assert_eq!(asked, [Some(7), None, None, Some(7), Some(7), Some(7)]);
+    for sound in [
+        &[passes][..],
+        &[fails, fails],
+        &[fails, passes, fails],
+        &[fails, passes, passes, passes],
+        &[fails, passes, passes, fails, fails, passes],
+    ] {
+        assert_eq!(after(sound).0, How::Sound, "{sound:?}");
+    }
+    assert_eq!(after(&[stopped]).0, How::Untried);
+    for once in [&[fails, stopped][..], &[fails, passes, passes, fails, stopped]] {
+        assert_eq!(after(once).0, How::Once, "{once:?}");
+    }
+}
+
+#[test]
+fn a_test_that_failed_once_as_the_time_ran_out_is_named_and_not_red() {
+    let came = vec![(("weft-toy", "b"), 3, How::Once), (("weft-toy", "a"), 3, How::Once)];
+    let (said, passed) = judge("2 tests", Duration::from_secs(30), came);
+    assert!(passed, "{said}");
+    let once = "failed once, and the time was over before it was known whether they always do, as the 30 seconds were \
+                over, at look 3: weft-toy a, weft-toy b";
+    assert_eq!(said, format!("2 tests\nnone failed for it\n\n{once}"));
+}
+
+#[test]
+fn a_library_that_is_not_built_is_no_pass() {
+    let dir = TempFolder::new("clock-unbuilt");
+    let refused = built(&dir, "no C").unwrap_err().to_string();
+    assert!(refused.starts_with("`cc` did not build what moves the clock:\n"), "{refused}");
+}
+
+#[test]
+fn a_mac_is_told_that_it_was_left_out_and_no_test_is_nothing_to_tell() {
+    assert_eq!(all(whole(), &[], &[]).unwrap(), None);
+    if cfg!(target_os = "macos") {
+        let dir = TempFolder::new("clock-mac");
+        let programs = [program(&dir, "toy", "#[test] fn one() {}", &["one"])];
+        assert_eq!(all(whole(), &programs, &[]).unwrap(), Some((NOT_HERE.to_owned(), true)));
+    }
+}

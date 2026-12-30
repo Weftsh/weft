@@ -46,6 +46,10 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 - **It holds in one process with the others you add or edit**: `cargo xtask shake` runs those of a test program so first,
   for 10 seconds at most where each run is short. nextest never does, `cargo test` always. Give each test a static, a
   folder and a port of its own, or let them take turns on a lock.
+- **It holds when its thread is held up between two looks at the clock**: `cargo xtask shake` then runs each alone with the
+  clock 0.7 seconds later from one of its looks at it on (`xtask/src/shake_clock.rs`), for 30 seconds at most in all, on
+  Linux. One that fails each time so, and never without, is red: hold its clock (below), or give the code a
+  function that says whether to go on, as `made_while` in `crates/os/src/pasta.rs` has.
 - **Read its last lines**: a test that needs root or builds images is left out, and `none failed` is not about it. They name
   the ones you added or edited, and say how to run them.
 - **So does a test that makes a container**: `cargo xtask shake --containers` runs those of `weft-adapter-runc` you added or
@@ -67,7 +71,9 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
     wait, or its result looked at on a later line;
   - a measured time, only inside `assert!` and under the names `elapsed`, `took` and `waited`.
 
-  A limit that has a name, or is given to the code under test, it cannot see.
+  A limit that has a name, or is given to the code under test, it cannot see: `cargo xtask shake` does, where it is 0.7
+  seconds or less and is reached at one of the first looks at the clock. It does not see a longer one, nor a test that counts
+  on a program or a thread of its own to be done by then.
   In a script that asks `date` (not `SECONDS`, which nothing in `PATH` moves), a `date` and a `sleep` put first in its `PATH`
   (`tools/lib/try-release_test.sh`).
 - **A step you change is tried in scenarios that use it**: `cargo xtask scenarios` names them after those the change adds

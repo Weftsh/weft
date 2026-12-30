@@ -1,5 +1,6 @@
 use super::*;
 use crate::changelog::repo::Repo;
+use crate::images;
 use crate::own_tree::{file, whole};
 use crate::web_tests::Suite;
 

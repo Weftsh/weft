@@ -1,6 +1,6 @@
 //! `cargo xtask shake`: the Rust tests, the scenarios of `weft-features` and the tests of scripts under `tools/` a change
 //! adds or edits, each run ten times while loops want every processor. Before that, a program's Rust tests together in one
-//! process (`shake_together.rs`).
+//! process (`shake_together.rs`), and each alone with a clock that is suddenly later (`shake_clock.rs`).
 //!
 //! A test that waits for a time and not for what it needs passes on a quiet machine, for its author and in CI, and stops
 //! somebody else's change on a busy one. The causes differ, so no lint sees them; what they share is that this shows them.
@@ -17,7 +17,7 @@ use crate::metadata::{cargo, workspace_packages};
 use crate::scenarios::{Named, git, to_run};
 use crate::shake_loops::{self, Loops};
 use crate::temp_folder::TempFolder;
-use crate::{Result, containers, images, postgres};
+use crate::{Result, containers, postgres};
 
 const RUNS: usize = 10;
 /// For the tests, the scenarios and the scripts' tests together. In CI this is a job beside the others, and with more it would be the longest of a small change (#769).
@@ -33,6 +33,8 @@ const USAGE: &str = "`shake` takes `--base <commit>` (default origin/main), `--t
                      browser, no `--test`; with `--containers`, the change's own tests that make containers, `--base` \
                      alone; or `--script <file>`, one test of a script under tools/, and nothing else";
 
+#[path = "shake_clock.rs"]
+mod clock;
 #[path = "shake_edited.rs"]
 mod edited;
 #[path = "shake_dashboard.rs"]
@@ -54,7 +56,7 @@ mod together;
 
 use edited::tests_in;
 use results::{Ended, Of};
-use selection::{Program, by_a_macro, everywhere, is, list, named, selection};
+use selection::{Program, apart, by_a_macro, everywhere, is, left_out, list, named, selection};
 
 /// A package and a test of it: by its function's name as found in a file, by its whole path as nextest lists it.
 type Test = (String, String);
@@ -66,7 +68,7 @@ struct Batch {
     selected: Vec<String>,
     /// What is told of: the tests nextest listed, or the scenarios that its one test runs.
     listed: BTreeSet<Test>,
-    /// The programs whose tests are run together in one process as well.
+    /// The programs whose tests run before the loops as well: together in one process, and with the clock later.
     programs: Vec<Program>,
     env: Vec<(&'static str, String)>,
     /// What runs these as root and takes away what they leave, for the tests that make containers.
@@ -130,11 +132,6 @@ fn asked<'a>(root: &Path, args: &[&'a str]) -> Result<Asked<'a>> {
     }
 }
 
-/// Those that do not run here, and those that do.
-fn apart(found: BTreeSet<Test>) -> (Vec<Test>, Vec<Test>) {
-    found.into_iter().partition(|(package, name)| left_out(package, name).is_some())
-}
-
 /// Runs what is `asked` for beside the loops, each of which is `program`, and says how each kind of it went.
 fn shaken(root: &Path, program: &Path, asked: Asked) -> Result {
     let Asked { tests: chosen, containers, one, scenarios, scripts, .. } = asked;
@@ -168,7 +165,13 @@ fn shaken(root: &Path, program: &Path, asked: Asked) -> Result {
     let mut all = Vec::new();
     // Before the loops, so that what fails here is never about a busy machine.
     for batch in &batches {
-        all.extend(together::all(root, &batch.programs, &batch.env)?);
+        // One test shares with nobody.
+        if one.is_none() {
+            all.extend(together::all(root, &batch.programs, &batch.env)?);
+        }
+        if batch.held.is_none() {
+            all.extend(clock::all(root, &batch.programs, &batch.env)?);
+        }
     }
     let count = LOOPS_A_PROCESSOR * std::thread::available_parallelism()?.get();
     let kinds = u32::try_from(batches.len())? + u32::from(!scripts.is_empty());
@@ -201,7 +204,9 @@ fn shaken(root: &Path, program: &Path, asked: Asked) -> Result {
     if all.iter().all(|(_, passed)| *passed) {
         Ok(())
     } else {
-        Err("the tests do not hold in one process or on a busy machine, or did not run: see above".into())
+        Err("the tests do not hold in one process, with the clock later or on a busy machine, or did not run: see \
+             above"
+            .into())
     }
 }
 
@@ -240,11 +245,7 @@ fn tests(root: &Path, chosen: &[Test], one: Option<&str>) -> Result<Option<Batch
     match one {
         Some(name) if listed.is_empty() => Err(format!("nextest lists no test named {name}").into()),
         _ if listed.is_empty() => Ok(None),
-        _ => {
-            // One test shares with nobody.
-            let programs = if one.is_some() { Vec::new() } else { programs };
-            Ok(Some(Batch { of: Of::Tests, selected, listed, programs, env: Vec::new(), held: None }))
-        }
+        _ => Ok(Some(Batch { of: Of::Tests, selected, listed, programs, env: Vec::new(), held: None })),
     }
 }
 
@@ -277,19 +278,6 @@ pub(crate) fn wanted(root: &Path, event: Option<&str>) -> Result<Wanted> {
     let here = tests.iter().any(runs) || !scenarios.is_empty() || !scripts.is_empty();
     let containers = !in_containers::own(root, "HEAD^1", &files)?.is_empty();
     Ok(Wanted { here, dashboard: !browser.is_empty(), containers })
-}
-
-/// Why a test does not run here, if it does not.
-fn left_out(package: &str, name: &str) -> Option<&'static str> {
-    match package {
-        containers::CRATE => Some("the tests of this crate need root"),
-        images::CRATE => Some("the tests of this crate build images"),
-        _ if name == SCENARIOS => Some(
-            "it is every scenario in one test: those the change adds or edits are run without the rest, and \
-             `cargo xtask shake --scenario <file>:<line>` runs one",
-        ),
-        _ => None,
-    }
 }
 
 fn plural(count: usize, one: &str) -> String {
