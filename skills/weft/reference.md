@@ -581,7 +581,7 @@ Show one marketplace service, its links, and whether BYO-S3 backup is configured
 
 ## `weft marketplace provision`
 
-Provision an Available marketplace template on the team (Coming soon: nothing can be provisioned yet).
+Provision an Available marketplace template on the team. Its data is on one server alone: if that server is lost, only its backups remain (Coming soon: nothing can be provisioned yet).
 
 - HTTP: `POST /v1/marketplace/services`
 - MCP tool: `provision_marketplace_service`

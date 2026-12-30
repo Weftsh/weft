@@ -129,8 +129,9 @@ Owed by the change that runs services, and to be reviewed with it, before any st
   `a_dump_that_runs_a_program_on_the_server_fails_and_leaves_what_was_there`.
 - Draining, moving and losing the server a service is on: what becomes of it and its data, said to the team before.
   **Answered** for a drain, #2097, `a_drain_names_the_services_on_the_server_and_neither_it_nor_its_end_changes_them`; and for
-  moving and removing, #2096, `keeps_a_server_a_service_is_on_as_it_stood_and_says_how_to_take_it_elsewhere`. **Still open**
-  for losing it: nothing says so as a service is installed. #2359, which blocks #2082.
+  moving and removing, #2096, `keeps_a_server_a_service_is_on_as_it_stood_and_says_how_to_take_it_elsewhere`; and for
+  losing it, #2359, `a_service_just_made_says_that_a_lost_server_takes_its_data_and_that_it_has_no_backup`: the CLI, the
+  API's reference, MCP, the dashboard's form and the page on weft.sh say it before anything is kept in the service.
 - docs/threat-model.md has a row for services: who reaches one, what a linked app that is taken over reaches through it,
   and what whoever may write to the backup bucket can do.
   **Answered**: #2081, in sections 4.2, 4.3, 4.5 and 5 (23 to 28).

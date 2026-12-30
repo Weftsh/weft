@@ -68,6 +68,7 @@ Feature: weft.sh Marketplace landing page
     When a visitor opens "/marketplace/neon"
     Then it says that it is Postgres 16 and not Neon's own software
     And it says that it is one server with no copies, backed up when you ask or on a schedule
+    And it says that a lost server leaves the last dump, without what was written since
     And it shows how to give a project the Postgres you have, for production, and says what a preview gets
 
   @first-available

@@ -100,6 +100,7 @@ Feature: The dashboard: the marketplace's catalog and the team's services
     Then I see "Runs on your own server and takes 512 MB of its memory."
     When I press "Install Self-Hosted Neon"
     Then the form offers the servers "The one with the most room, srv_1 (203.0.113.1), srv_2 (203.0.113.2)"
+    And the form says before its button "If its server is lost, only its backups remain: it has none until you make or schedule one."
     And axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
     And pictures are taken of the marketplace as "form"
@@ -129,6 +130,7 @@ Feature: The dashboard: the marketplace's catalog and the team's services
     When I open the marketplace signed in as "octocat"
     And I press "Install Self-Hosted Neon"
     Then I see "It goes on srv_1 (203.0.113.1), the one server that can run it."
+    And the form says before its button "If its server is lost, only its backups remain: it has none until you make or schedule one."
     And the form asks for no server
     When I name it "shop-db"
     And I install it

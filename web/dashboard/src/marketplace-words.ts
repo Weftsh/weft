@@ -69,6 +69,10 @@ export function installing({ name, memory_mb: memory }: MarketplaceCatalogItem):
   return `${name} starts on one of the team's servers${of} until it is deleted.`;
 }
 
+/** What losing the server of a service means, before anything is kept in it. */
+export const ON_ONE_SERVER =
+  "If its server is lost, only its backups remain: it has none until you make or schedule one.";
+
 /** Whether a service can be put on `server`, if it has the memory: that it has not is the API's to say. */
 export function runsServices({ status, runs_services: runs }: Server): boolean {
   return status === "online" && runs === true;

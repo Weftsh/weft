@@ -132,7 +132,10 @@ await step("a service that cannot be backed up is deleted only with --without-ba
       for (const said of ["it has no bucket for its backups", "`weft marketplace delete ran --without-backup`", lost]) includes(refused.all, said, "the refusal");
     }
     includes((await op("marketplace delete ran --without-backup --dry-run", { code: 0 })).out, lost, "what the dry run says");
-    includes((await op("marketplace show ran", { code: 0 })).out, "ran (neon) is running", "the service, after all that");
+    const shown = (await op("marketplace show ran", { code: 0 })).out;
+    includes(shown, "ran (neon) is running", "the service, after all that");
+    includes(shown, "Nothing of it is backed up until `weft marketplace backup-config ran` names a bucket", "what it says of a service with no bucket");
+    includes((await op("marketplace provision --help", { code: 0 })).out.replace(/\s+/g, " "), "Its data is on one server alone: if that server is lost, only its backups remain", "what is said before one is made");
     includes((await op("marketplace delete ran --without-backup", { code: 0 })).out, lost, "what the delete says");
     lacks((await op("marketplace delete never", { code: 0 })).out, "lost", "what is said of one that never ran");
     equal((await op("--json marketplace list", { code: 0 })).json(), [], "services left");

@@ -157,7 +157,7 @@ pub(crate) fn text(done: &MarketplaceDone) -> String {
             on(view),
             projects_of(view),
             if view.has_backup_config { format!("configured{}", to_bucket(view)) } else { "not configured".to_owned() },
-            bucket_changed(view),
+            not_backed_up(view),
             view.address.as_deref().map(|at| format!("\nIts address: {at}")).unwrap_or_default(),
             if view.newer_image { "\nIts template has a newer image, which opens the data it has." } else { "" },
             view.detail.as_deref().map(|why| format!("\n{why}")).unwrap_or_default()
@@ -170,7 +170,8 @@ pub(crate) fn text(done: &MarketplaceDone) -> String {
                 None => format!("Link a project with `weft marketplace link {} <project>`.", view.name),
             };
             let (name, template, status) = (&view.name, &view.template, &view.status);
-            format!("Provisioned {name} from {template}{}. Status: {status}. {next}", on(view))
+            let kept = one_server(view);
+            format!("Provisioned {name} from {template}{}. Status: {status}. {next}\n{kept}", on(view))
         }
         MarketplaceDone::Deleted(gone) => deleted(gone),
         MarketplaceDone::BackupConfigured(view) => {
@@ -275,8 +276,29 @@ fn to_bucket(view: &MarketplaceServiceView) -> String {
     [to, at].into_iter().flatten().collect()
 }
 
-/// That nothing is backed up any more, as the team has another bucket or none, and what to do about it.
-fn bucket_changed(view: &MarketplaceServiceView) -> String {
+/// What losing its server means for a service just made, which has no backup yet.
+fn one_server(view: &MarketplaceServiceView) -> String {
+    let server = view.server.as_deref().unwrap_or("one server");
+    format!(
+        "Its data is on {server} alone: if that server is lost, only its backups remain. It has none {}",
+        until_one_is_made(view)
+    )
+}
+
+/// What a first backup takes: naming a bucket makes none by itself.
+fn until_one_is_made(view: &MarketplaceServiceView) -> String {
+    let name = &view.name;
+    format!(
+        "until `weft marketplace backup-config {name}` names a bucket and `weft marketplace backup {name}`, or a \
+         schedule, makes a backup."
+    )
+}
+
+/// That nothing is backed up, as it has no bucket, or the team has another or none by now, and what to do about it.
+fn not_backed_up(view: &MarketplaceServiceView) -> String {
+    if !view.has_backup_config {
+        return format!("\nNothing of it is backed up {}", until_one_is_made(view));
+    }
     if !view.bucket_changed {
         return String::new();
     }

@@ -8,7 +8,7 @@ import { call, type MarketplaceCatalogItem } from "@weft/sdk";
 import { SelectField } from "@weft/ui";
 
 import { useAnswered } from "./current.tsx";
-import { installing, runsServices, serverWords } from "./marketplace-words.ts";
+import { installing, ON_ONE_SERVER, runsServices, serverWords } from "./marketplace-words.ts";
 import { NameCreateForm } from "./name-create-form.tsx";
 import type { Done } from "./reveal.tsx";
 import { useOperation } from "./use-operation.ts";
@@ -42,6 +42,7 @@ export function InstallForm({
           it.
         </p>
       ) : null}
+      <p className="text-sm text-muted-foreground">{ON_ONE_SERVER}</p>
       <NameCreateForm
         ariaLabel={`Install ${app.name}`}
         placeholder="shop-db"
