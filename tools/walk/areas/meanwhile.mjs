@@ -293,6 +293,20 @@ await step("a removed preview's build leaves the server once its agent asks, whi
   });
   check(has(production), "production's own build left with it");
 }, { timeout: 250_000 });
+await step("the build log of a preview removed before it was built says that nothing was built, and why", async () => {
+  await git(two.work, "checkout", "-q", "-b", "unbuilt");
+  await push(two.work, two.name, "unbuilt");
+  await git(two.work, "checkout", "-q", "main");
+  // Its server's agent is stopped, so the build waits until the preview is gone.
+  await box.stop(["running"]);
+  const made = (await bea.weft("--json deploy mw-two --branch unbuilt", { code: 0 })).json();
+  const id = (made.deployment ?? made).id;
+  await bea.weft("previews remove mw-two unbuilt", { code: 0 });
+  await box.starts();
+  await built("mw-two", { id, status: "skipped", ...mine() });
+  const log = (await bea.weft(["deployments", "logs", "mw-two", id], { code: 0 })).out;
+  equal(log.trimEnd().replace(/^[\d:]+ +/, ""), "Nothing was built: its preview was removed before it was built", "its build log");
+}, { timeout: 200_000 });
 await step("a repository that answers nothing fails its deploy in a few minutes, saying so, and the deploy after it goes ahead", async () => {
   await repo(MUTE, files("mute"));
   await bea.weft(`projects create ${MUTE} --repo acme/${MUTE}`, { code: 0 });
