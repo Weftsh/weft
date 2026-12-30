@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
 
 use weft_domain::build_cache::{CacheKind, ImageCache};
 use weft_ports::{ImageBuildError, ImageBuilder};
@@ -237,9 +237,10 @@ fn a_base_image_a_build_noted_is_there_until_it_ends_however_often_the_disk_is_s
             });
         }
         let building = threads.spawn(|| {
-            let started = Instant::now();
-            // ast-grep-ignore: test-limit-counts-a-halt -- how long it goes on building, no limit.
-            while started.elapsed() < Duration::from_secs(4) {
+            let racing = time_that_ran::Limit::of(Duration::from_secs(4));
+            let limit = time_that_ran::Limit::of(Duration::from_secs(60));
+            // On past the race where no build came to note it yet: a machine that stood still may have used all of it up.
+            while !racing.is_over() || (noted.load(Ordering::Relaxed) == 0 && !limit.is_over()) {
                 let building = store.building().unwrap();
                 // As the build before it left it: pulled, and read by no project's store.
                 let pulled = base.building().unwrap();

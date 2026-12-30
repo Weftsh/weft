@@ -3,14 +3,16 @@
 
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::process::{Child, Command};
+use std::time::Duration;
 
 use weft_testkit::TempDir;
+use weft_testkit::time_that_ran::Limit;
 
 use super::cgroup::{AGENT_SUBGROUP, AGENT_WEIGHT, BUILD_WEIGHT, CONTROLLERS, LIMITS, PERIOD_US, ROOT};
-use super::{Caps, Mechanism, argv, command, command_under, starts, test_delegated_base, wrap};
+use super::{
+    BuildCgroup, Caps, Mechanism, Wrapped, argv, command, command_under, starts, test_delegated_base, wrap,
+};
 
 fn sample() -> Caps {
     capped_at(300, 6 * 1024)
@@ -46,6 +48,53 @@ fn agent() -> (TempDir, String) {
 
 fn read(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_default().trim().to_owned()
+}
+
+/// A shell that takes all the processor it is let, until this is dropped: a test that fails leaves none running.
+struct Burner {
+    child: Child,
+    /// After the child, as it can only go once nothing runs in it.
+    cgroup: Option<BuildCgroup>,
+}
+
+impl Burner {
+    fn start(mut wrapped: Wrapped) -> Self {
+        wrapped.command.args(["-c", "while true; do :; done"]);
+        Self { child: wrapped.command.spawn().expect("spawn burner"), cgroup: wrapped.cgroup }
+    }
+
+    /// One for each processor, and two at least.
+    fn on_every_processor(wrapped: impl Fn() -> Wrapped) -> Vec<Self> {
+        let burners = std::thread::available_parallelism().map_or(2, |n| n.get().max(2));
+        (0..burners).map(|_| Self::start(wrapped())).collect()
+    }
+}
+
+impl Drop for Burner {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Waits until `seen` is as it should be, and says what it was last where that never comes.
+fn comes(what: &str, seen: impl Fn() -> String, so: impl Fn(&str) -> bool) {
+    let limit = Limit::of(Duration::from_secs(60));
+    loop {
+        let last = limit.is_over();
+        let now = seen();
+        if so(&now) {
+            return;
+        }
+        assert!(!last, "{what}, and it never came: {now:?}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// How nice the process `pid` is: the 19th word of its `stat`, whose second, its name in brackets, may hold spaces.
+fn niceness(pid: u32) -> i32 {
+    let stat = read(Path::new(&format!("/proc/{pid}/stat")));
+    stat.rsplit_once(')').unwrap().1.split_whitespace().nth(16).unwrap().parse().unwrap()
 }
 
 #[test]
@@ -146,26 +195,14 @@ fn stops_what_builds_of_an_agent_that_is_gone_left_and_no_one_elses() {
 fn delegated_cgroup_places_the_child_in_cgroup_procs() {
     let (root, own) = agent();
     let caps = capped_at(70, 64);
-    let mut wrapped = command_under(root.path(), &own, uid(), Path::new("sh"), &caps, false);
-    let cgroup = wrapped.cgroup.take().expect("build cgroup");
-    let procs = cgroup.procs();
-    let mut child = wrapped
-        .command
-        .args(["-c", "while true; do :; done"])
-        .spawn()
-        .expect("spawn sleeper in build cgroup");
-    let pid = child.id();
-    let seen = (0..50).find_map(|_| {
-        let text = read(&procs);
-        text.split_whitespace().any(|p| p == pid.to_string()).then_some(text).or_else(|| {
-            std::thread::sleep(Duration::from_millis(10));
-            None
-        })
-    });
-    assert!(seen.is_some(), "pid {pid} never appeared in {}: {:?}", procs.display(), read(&procs));
-    let _ = child.kill();
-    let _ = child.wait();
-    drop(cgroup);
+    let burner = Burner::start(command_under(root.path(), &own, uid(), Path::new("sh"), &caps, false));
+    let procs = burner.cgroup.as_ref().expect("build cgroup").procs();
+    let pid = burner.child.id().to_string();
+    comes(
+        "the child's id in cgroup.procs",
+        || read(&procs),
+        |ids| ids.split_whitespace().any(|id| id == pid),
+    );
 }
 
 #[test]
@@ -216,32 +253,15 @@ fn host_caps_preserve_headroom() {
     assert!(headroom >= 25, "cpu headroom {headroom}% for {cpus} processors: {caps:?}");
 }
 
+/// Every way a build is wrapped ends in this, so it holds whichever one this machine gives.
 #[test]
-fn heartbeat_keeps_ticking_while_wrapped_cpu_burners_run() {
+fn every_wrapped_burner_comes_to_run_ten_nicer_than_who_started_it() {
     let caps = capped_at(70, 256);
-    let burners = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).max(2);
-    let mut children = Vec::with_capacity(burners);
-    let mut guards = Vec::with_capacity(burners);
-    for _ in 0..burners {
-        let mut wrapped = command(Path::new("sh"), &caps);
-        wrapped.command.args(["-c", "while true; do :; done"]);
-        children.push(wrapped.command.spawn().expect("spawn burner"));
-        guards.push(wrapped.cgroup);
+    let nicer = (niceness(std::process::id()) + 10).min(19).to_string();
+    for burner in Burner::on_every_processor(|| command(Path::new("sh"), &caps)) {
+        let what = format!("a burner's niceness is to be {nicer}");
+        comes(&what, || niceness(burner.child.id()).to_string(), |nice| nice == nicer);
     }
-    let ticks = AtomicU64::new(0);
-    let started = Instant::now();
-    // ast-grep-ignore: test-limit-counts-a-halt -- how long it ticks, no limit.
-    while started.elapsed() < Duration::from_millis(400) {
-        ticks.fetch_add(1, Ordering::Relaxed);
-        std::thread::sleep(Duration::from_millis(1));
-    }
-    for mut child in children {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-    drop(guards);
-    let count = ticks.load(Ordering::Relaxed);
-    assert!(count >= 150, "only {count} heartbeat ticks in 400 ms beside {burners} wrapped burners");
 }
 
 #[test]
@@ -252,9 +272,20 @@ fn delegated_base_finds_the_agents_unit_cgroup() {
     assert!(why.contains("DelegateSubgroup=agent"), "{why}");
 }
 
+/// A cgroup made for one test, which goes with it.
+struct Made(PathBuf);
+
+impl Drop for Made {
+    fn drop(&mut self) {
+        // By `rmdir`, the inner one first: the files of a cgroup cannot be removed.
+        let _ = std::fs::remove_dir(self.0.join(AGENT_SUBGROUP));
+        let _ = std::fs::remove_dir(&self.0);
+    }
+}
+
 /// A real cgroup v2 parent this process can write: enough to prove delegated isolation caps CPU without
 /// systemd-run (the production `User=weft` case). Left out, loudly, where the host will not hand one.
-fn real_delegated_parent() -> Option<(PathBuf, String)> {
+fn real_delegated_parent() -> Option<(Made, String)> {
     let own = std::fs::read_to_string("/proc/self/cgroup").ok()?;
     let path = own.lines().find_map(|line| line.strip_prefix("0::"))?;
     let parent = path.rsplit_once('/')?.0;
@@ -268,16 +299,17 @@ fn real_delegated_parent() -> Option<(PathBuf, String)> {
     }
     let base_name = format!("weft-buildah-capped-{}", std::process::id());
     let base = format!("{parent}/{base_name}");
-    let base_dir = root.join(base.trim_start_matches('/'));
+    let made = Made(root.join(base.trim_start_matches('/')));
+    let base_dir = &made.0;
     std::fs::create_dir_all(base_dir.join(AGENT_SUBGROUP)).ok()?;
     std::fs::write(base_dir.join("cgroup.subtree_control"), "+cpu +memory +pids").ok()?;
     let _ = std::fs::write(base_dir.join(AGENT_SUBGROUP).join("cpu.weight"), "100");
-    Some((root.to_path_buf(), base))
+    Some((made, base))
 }
 
 #[test]
 fn delegated_cgroup_caps_a_cpu_burner_without_systemd_run() {
-    let Some((root, base)) = real_delegated_parent() else {
+    let Some((_made, base)) = real_delegated_parent() else {
         eprintln!(
             "buildah capped_tests: this user owns no cgroup v2 around its own; left out the real CPU-cap proof"
         );
@@ -288,37 +320,20 @@ fn delegated_cgroup_caps_a_cpu_burner_without_systemd_run() {
     };
     let own = format!("0::{base}/{AGENT_SUBGROUP}\n");
     let caps = capped_at(20, 64);
-    let burners = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).max(2);
-    let mut children = Vec::with_capacity(burners);
-    let mut guards = Vec::with_capacity(burners);
-    for _ in 0..burners {
-        let mut wrapped = command_under(&root, &own, uid(), Path::new("sh"), &caps, false);
+    let burners = Burner::on_every_processor(|| {
+        let wrapped = command_under(Path::new(ROOT), &own, uid(), Path::new("sh"), &caps, false);
         assert_eq!(wrapped.mechanism, Mechanism::DelegatedCgroup, "must not fall through to nice");
-        let dir = wrapped.cgroup.as_ref().unwrap().dir().to_path_buf();
+        wrapped
+    });
+    for burner in &burners {
+        let dir = burner.cgroup.as_ref().unwrap().dir();
         assert_eq!(read(&dir.join("cpu.weight")), BUILD_WEIGHT.to_string());
-        wrapped.command.args(["-c", "while true; do :; done"]);
-        children.push(wrapped.command.spawn().expect("spawn capped burner"));
-        guards.push(wrapped.cgroup);
+        let throttled = |stat: &str| {
+            let times = stat.lines().find_map(|line| line.strip_prefix("nr_throttled "));
+            times.is_some_and(|times| times != "0")
+        };
+        comes("nr_throttled in a burner's cpu.stat is to rise", || read(&dir.join("cpu.stat")), throttled);
     }
-    let ticks = AtomicU64::new(0);
-    let started = Instant::now();
-    // ast-grep-ignore: test-limit-counts-a-halt -- how long it ticks, no limit.
-    while started.elapsed() < Duration::from_millis(500) {
-        ticks.fetch_add(1, Ordering::Relaxed);
-        std::thread::sleep(Duration::from_millis(1));
-    }
-    for mut child in children {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-    drop(guards);
-    let _ = std::fs::remove_dir_all(root.join(base.trim_start_matches('/')));
-    let count = ticks.load(Ordering::Relaxed);
-    assert!(
-        count >= 200,
-        "only {count} heartbeat ticks in 500 ms beside {burners} delegated-cgroup burners \
-         (systemd-run forced off)"
-    );
 }
 
 /// What systemd said on Ubuntu 24.04 to a scope with a niceness, which every build had asked for.
