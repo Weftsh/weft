@@ -5,7 +5,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, write_program};
 
 const INSTALLER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../install/cli.sh");
 const SELF_HOST: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../install/self-host.sh");
@@ -31,8 +31,7 @@ fn sha256(path: &Path) -> String {
 fn release(dir: &Path, sums: impl Fn(&str) -> String) -> PathBuf {
     let stage = dir.join("stage");
     std::fs::create_dir_all(&stage).unwrap();
-    std::fs::write(stage.join("weft"), format!("#!/bin/sh\necho \"weft {VERSION}\"\n")).unwrap();
-    std::fs::set_permissions(stage.join("weft"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&stage.join("weft"), &format!("#!/bin/sh\necho \"weft {VERSION}\"\n"));
     let releases = dir.join("releases");
     let folder = releases.join(format!("v{VERSION}"));
     std::fs::create_dir_all(&folder).unwrap();

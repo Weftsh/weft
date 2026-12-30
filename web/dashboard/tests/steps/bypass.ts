@@ -6,7 +6,7 @@ import { expect } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { staysShutUntilTyped, startConfirming, typeAndConfirm } from "./confirm.ts";
-import { asOperator, reveal, test } from "./fixtures.ts";
+import { asOperator, drawn, reveal, test } from "./fixtures.ts";
 
 const { Given, When, Then } = createBdd(test);
 
@@ -41,7 +41,7 @@ When("I make a bypass token that opens production too", async ({ page }) => {
 
 When("I reload the page", async ({ page }) => {
   await page.reload();
-  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  await drawn(page);
 });
 
 When("I start revoking that token", async ({ page }) => {

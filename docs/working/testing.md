@@ -47,7 +47,10 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
   for 10 seconds at most where each run is short. nextest never does, `cargo test` always. Give each test a static, a
   folder and a port of its own, or let them take turns on a lock.
 - **Read its last lines**: a test that needs root or builds images is left out, and `none failed` is not about it. They name
-  the ones you added or edited, and say how to run one: `cargo xtask shake --test <name>` where it makes a container.
+  the ones you added or edited, and say how to run them.
+- **So does a test that makes a container**: `cargo xtask shake --containers` runs those of `weft-adapter-runc` you added or
+  edited, as CI does, and `--test <name>` one alone. Red: let it wait for what the runtime itself says (a line, an exit,
+  a file), not for a time.
 - **So does a test of a script under `tools/`**: `cargo xtask shake` runs those you add or edit too, as CI does, and
   `--script <file>` one alone. Let it wait for what the script says, or hold the clock: a `date` and a `sleep` of the test's
   own first in `PATH`, node's mocked timers and `Date.now`.

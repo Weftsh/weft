@@ -239,6 +239,14 @@ export async function heldByAField(page: Page, value: string): Promise<boolean> 
   );
 }
 
+/** Waits until a page just opened or loaded again, for whoever is signed in, has drawn all it reads. That nothing on it
+ * is busy says so only once React has started: the file of a project's page and of the team's holds nothing at all, and
+ * a look at it found no button to check (#2302). "Sign out" and what is busy are drawn together. */
+export async function drawn(page: Page): Promise<void> {
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+}
+
 /** Opens the form a page's action button (`Reveal`) offers, unless it is open already: "New project". */
 export async function reveal(page: Page, action: string): Promise<void> {
   const button = page.getByRole("button", { name: action, exact: true });

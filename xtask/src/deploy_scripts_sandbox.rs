@@ -1,9 +1,9 @@
 //! Shared install.sh harness for deploy script tests: a temp tree, PATH shims, and a health server.
 
+use crate::temp_folder::write_program;
 use crate::test_programs::program;
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::Arc;
@@ -24,10 +24,7 @@ pub(super) fn write_executable(path: &Path, contents: &str) {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).expect("create parent");
     }
-    std::fs::write(path, contents).expect("write script");
-    let mut perms = std::fs::metadata(path).expect("metadata").permissions();
-    perms.set_mode(0o755);
-    std::fs::set_permissions(path, perms).expect("chmod");
+    write_program(path, contents);
 }
 
 pub(super) struct HealthServer {

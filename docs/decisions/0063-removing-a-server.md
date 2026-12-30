@@ -74,3 +74,15 @@ limits the runtime service adds to three units (decision 0204). They go now, and
 operator keeps a setting of their own there. Two tests hold it, neither with a list of paths: one runs the whole install
 in a folder that stands in for a server, then the uninstall, and looks at what is left (`install_uninstall_left_tests.rs`);
 the other does the same with what the runtime service writes (`nofile_limit.rs`). Only what decision 0108 says stays may.
+
+## Changed 30 December 2026: the runtime service keeps the script current
+
+The install alone wrote `weft-uninstall`, while what a later release leaves on a server comes with that release: on a server
+installed before `weft-ssh-guard` there was, the script knew nothing of it and left it (#2296). So the runtime service, as it
+starts, leaves the script as its own release has it, beside the two commands it leaves for root: the text is the install's
+own (`crates/application/src/uninstall.rs`), read from root's copy of the program and from nothing the `weft` user can write,
+put in place by a rename, and only where it differs. The script stops that service before it removes itself, so nothing
+writes it back.
+
+What follows: the script is that of the release the server runs, not of the control plane that installed it. A server
+installed by a control plane that is ahead of the latest release has the release's script until the next release.

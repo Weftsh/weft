@@ -3,12 +3,11 @@
 //! that a model prints (#1480).
 
 use std::ffi::OsStr;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Output;
 
 use crate::own_tree::file;
-use crate::temp_folder::TempFolder;
+use crate::temp_folder::{TempFolder, write_program};
 use crate::test_programs::program;
 
 const SCRIPT: &str = "tools/check-specs.sh";
@@ -85,8 +84,7 @@ fn run_as(
 }
 
 fn put(bin: &Path, name: &str, text: &str) {
-    std::fs::write(bin.join(name), text).unwrap();
-    std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&bin.join(name), text);
 }
 
 #[test]

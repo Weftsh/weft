@@ -77,6 +77,26 @@ fn takes_a_download_that_runs_only_when_the_cache_before_it_had_nothing() {
     }
 }
 
+/// Without the other job nothing would ever be there to restore, and each run would download it.
+#[test]
+fn takes_a_cache_that_is_only_restored_when_another_job_keeps_the_same_one() {
+    let restored = CACHED.replace("actions/cache@", "actions/cache/restore@");
+    assert!(said("ci.yml", &restored).contains("no cached copy"));
+    let beside = |other: &str| {
+        said("ci.yml", &format!("{restored}  other:\n    runs-on: ubuntu-latest\n    steps:\n{other}"))
+    };
+    assert_eq!(beside(CACHED), "");
+    let cache = CACHED.split_once("      # Why.").unwrap().0;
+    for (was, is) in [
+        ("actions/cache@", "actions/cache/restore@"),
+        ("deny@0.22.3", "deny@0.22.2"),
+        ("~/.cargo/bin/cargo-deny", "~/.cargo/bin"),
+    ] {
+        let found = beside(&cache.replace(was, is));
+        assert!(found.contains("no cached copy"), "{was} to {is}: {found}");
+    }
+}
+
 #[test]
 fn knows_another_projects_release_from_wefts_own() {
     let asks = |command: &str| said("heavy.yml", &format!("      - run: |\n          {command}\n"));

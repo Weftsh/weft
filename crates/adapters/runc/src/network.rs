@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use weft_domain::container_network::{addressing, refusing};
-use weft_os::{PrivateDir, output_within};
+use weft_os::{PrivateDir, made_by_pasta, output_within};
 
 use crate::cli::QUICK;
 use crate::isolation::Forwards;
@@ -127,6 +127,25 @@ pub(crate) fn connect(
     forwards: &Forwards,
 ) -> Result<u32, String> {
     ensure_keeps_tcp_alive()?;
+    let (mut pasta, kept, holder) = made_by_pasta(|| started(user, root, forwards))?;
+    let written = [(PASTA, kept.kept()), (HOLDER, holder.kept())]
+        .into_iter()
+        .chain(forwards.inward.map(|(_, inside)| (INSIDE, inside.to_string())))
+        .try_for_each(|(file, text)| std::fs::write(bundle.join(file), text));
+    // Reaped when it ends, with the holder: nothing else waits for it, and it runs as long as its container does.
+    // ast-grep-ignore: child-waited-on-without-a-limit
+    std::thread::spawn(move || drop(pasta.wait()));
+    if let Err(error) = written {
+        disconnect(bundle);
+        holder.kill_as(&HOLDS);
+        return Err(format!("cannot keep its network beside it: {error}"));
+    }
+    Ok(holder.pid)
+}
+
+/// Starts pasta for `connect` and waits until it has made the network: pasta, as it is waited for and as it is kept, and
+/// the holder. A pasta that did not make one has ended, and was waited for.
+fn started(user: (u32, u32), root: bool, forwards: &Forwards) -> Result<(Child, Proc, Proc), String> {
     let errors = Errors::make().map_err(|e| format!("cannot make a file for pasta's errors: {e}"))?;
     let mut pasta = if root {
         // As the container's user, with no capabilities: what pasta faces is whatever the container sends.
@@ -160,27 +179,15 @@ pub(crate) fn connect(
         let (Some(pasta), Some(holder)) = known else { return Err("pasta ended as it started".to_owned()) };
         Ok((pasta, holder))
     });
-    let (kept, holder) = match made {
-        Ok(made) => made,
+    match made {
+        Ok((kept, holder)) => Ok((pasta, kept, holder)),
         Err(error) => {
-            // Nothing is left to wait for, and it is reaped here.
+            // Nothing is left to wait for, and it is reaped here: the app's port on the server is free by then, since the
+            // child it started, which the kernel ends a moment later, never has it (`PastaTries.md`).
             drop(weft_os::wait_within(&mut pasta, Duration::ZERO));
-            return Err(error);
+            Err(error)
         }
-    };
-    let written = [(PASTA, kept.kept()), (HOLDER, holder.kept())]
-        .into_iter()
-        .chain(forwards.inward.map(|(_, inside)| (INSIDE, inside.to_string())))
-        .try_for_each(|(file, text)| std::fs::write(bundle.join(file), text));
-    // Reaped when it ends, with the holder: nothing else waits for it, and it runs as long as its container does.
-    // ast-grep-ignore: child-waited-on-without-a-limit
-    std::thread::spawn(move || drop(pasta.wait()));
-    if let Err(error) = written {
-        disconnect(bundle);
-        holder.kill_as(&HOLDS);
-        return Err(format!("cannot keep its network beside it: {error}"));
     }
-    Ok(holder.pid)
 }
 
 /// Waits for pasta to have made and configured the namespaces, which it has once it runs the holder in them
@@ -338,13 +345,8 @@ mod tests {
     /// then had its connections to an app on its loopback reset). Whether pasta takes the option is asked of pasta.
     #[test]
     fn asks_pasta_whether_it_takes_the_option_not_what_its_help_says() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = weft_testkit::TempDir::new("pasta-option");
-        let stand_in = |script: &str| {
-            let pasta = dir.path().join("pasta");
-            std::fs::write(&pasta, script).unwrap();
-            std::fs::set_permissions(&pasta, std::fs::Permissions::from_mode(0o755)).unwrap();
-        };
+        let stand_in = |script: &str| weft_testkit::write_program(&dir.path().join("pasta"), script);
         let path = dir.path().to_str().unwrap();
         // As Debian 13's: the help that reaches the pipe has lost the option, which it takes.
         stand_in(concat!(

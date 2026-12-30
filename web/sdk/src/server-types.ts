@@ -147,6 +147,8 @@ export interface ServerDrained {
   readonly moving?: Move;
   /** The moving production's custom domains reached by address, each with the record to change by hand. */
   readonly repoint?: readonly Domain[];
+  /** The marketplace services on it, by name, which stay there and go on running; left out when there are none. */
+  readonly services?: readonly string[];
 }
 
 /** `ServerUndrained`: the server takes apps again; the move under way off it goes on to its end. */

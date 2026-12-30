@@ -1,5 +1,6 @@
 //! `servers.drain` (decision 0071): the server takes no new apps, and its apps move to the team's other servers,
-//! one at a time, as `Moving` books them; and `servers.undrain`, which stops that.
+//! one at a time, as `Moving` books them, while its marketplace services stay (decision 2051); and `servers.undrain`,
+//! which stops that.
 
 use std::collections::BTreeMap;
 
@@ -36,7 +37,10 @@ pub(super) async fn drain<S: Stores>(
         None => (drained.apps, None, Vec::new()),
     };
     let apps = u64::try_from(apps).unwrap_or(u64::MAX);
-    Ok(Json(ServerDrained { id: drained.server.to_string(), apps, moving, repoint }))
+    // Read once it drains: it takes no more of them from then on.
+    let staying = state.servers.services_on(&team, &drained.server).await.map_err(unavailable)?;
+    let services = staying.iter().map(ToString::to_string).collect();
+    Ok(Json(ServerDrained { id: drained.server.to_string(), apps, moving, repoint, services }))
 }
 
 /// `servers.undrain`: a person stops a drain. The server takes apps again; the move under way off it goes on.

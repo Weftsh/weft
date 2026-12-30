@@ -63,6 +63,8 @@ pub(crate) struct Behind<'a> {
     pub(crate) tmp: &'a Path,
     /// The folder it runs in.
     pub(crate) cwd: &'a Path,
+    /// The pasta that makes its network.
+    pub(crate) pasta: &'a Path,
 }
 
 impl Behind<'_> {
@@ -92,7 +94,7 @@ impl Behind<'_> {
             .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
             .collect();
         let ipv6 = Path::new("/proc/net/if_inet6").exists();
-        command.args(entry).arg("pasta").args(pasta(root, ipv6, &outward(&passed, &[]))).arg("--");
+        command.args(entry).arg(self.pasta).args(pasta(root, ipv6, &outward(&passed, &[]))).arg("--");
         self.in_a_root_of_its_own(command, &refusing(), log, (program, args))
     }
 

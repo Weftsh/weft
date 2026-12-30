@@ -1,5 +1,6 @@
 // Run by tests/shards.mjs once its first shard has ended: it starts a browser of its own. A read that a page makes
-// belongs to that page, however late its browser draws it (steps/page-returns.ts).
+// belongs to that page, however late its browser draws it (steps/page-returns.ts), and a page that has not begun to draw
+// is not one that has drawn all (`drawn`, steps/fixtures.ts).
 
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -8,6 +9,7 @@ import { after, before, test } from "node:test";
 
 import { chromium, type Browser } from "@playwright/test";
 
+import { drawn } from "../steps/fixtures.ts";
 import { Held, type Opened } from "../steps/page-reads.ts";
 import { Walk } from "../steps/page-returns.ts";
 
@@ -69,4 +71,26 @@ test("a tab drawn long after the click is still the one its reads are counted to
   assert.deepEqual([...tokens], [`${baseURL}/v1/tokens`]);
   const [members] = await Promise.all([walk.back(MEMBERS), drawnLate(MEMBERS)]);
   assert.deepEqual([...members], [`${baseURL}/v1/members`]);
+});
+
+test("a page is not drawn while its file holds nothing, nor while anything on it is busy", async () => {
+  const page = await browser.newPage();
+  // As a project's page is written: nothing, not even that it waits.
+  await page.setContent("<main></main>");
+  let done = false;
+  const waits = drawn(page).then(() => (done = true));
+  /** Looks as often as `expect` does, twice over, at what the page says now. */
+  const stillWaits = async (what: string) => {
+    // Nothing is waited for: the page is slow on purpose, and a busy machine only makes it slower.
+    // ast-grep-ignore: test-sleeps-a-fixed-time-typescript
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.equal(done, false, what);
+  };
+  await stillWaits("React has not started");
+  await page.evaluate(() => {
+    document.body.innerHTML = '<button>Sign out</button><p aria-busy="true">Loading…</p>';
+  });
+  await stillWaits("the page reads");
+  await page.evaluate(() => document.querySelector("p")?.remove());
+  await waits;
 });

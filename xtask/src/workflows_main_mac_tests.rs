@@ -1,9 +1,8 @@
 //! `main` on a Mac after a merge (issue 1009): when `mac.yml` runs there, and what its job `mac-report` says of a run that
 //! failed, or that passed near a limit (issue 1112). The step is the workflow's own, run with a `gh` that answers from files, through jq as GitHub's does.
 
-use crate::temp_folder::TempFolder;
+use crate::temp_folder::{TempFolder, write_program};
 use crate::test_programs::program;
-use std::os::unix::fs::PermissionsExt;
 
 use super::{Job, jobs};
 
@@ -98,8 +97,7 @@ fn report_on(had: &str, name: &str, run: Option<&str>, issues: Option<&str>) -> 
     let step = job(&jobs, "mac-report").steps.iter().find_map(|step| step.run.as_deref()).unwrap();
     let dir = std::env::temp_dir().join(format!("xtask-main-mac-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("gh"), GH).unwrap();
-    std::fs::set_permissions(dir.join("gh"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&dir.join("gh"), GH);
     std::fs::write(dir.join("written"), r#"{"html_url": "https://github.com/Weftsh/weft/issues/9"}"#)
         .unwrap();
     for (file, answer) in [("jobs", run), ("issues", issues)] {
@@ -186,8 +184,7 @@ fn takes_the_caddy(pinned: impl Fn(&str) -> String, own: impl Fn(&str) -> String
     let step = runs.find(|run| run.contains("shasum")).unwrap();
     let dir = TempFolder::new("mac-caddy");
     std::fs::create_dir_all(dir.join(".github/workflows")).unwrap();
-    std::fs::write(dir.join("caddy"), "#!/bin/sh\necho v2\n").unwrap();
-    std::fs::set_permissions(dir.join("caddy"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&dir.join("caddy"), "#!/bin/sh\necho v2\n");
     let packs = "tar -czf caddy.tar.gz caddy && rm caddy && shasum -a 256 caddy.tar.gz";
     let packed = program("bash").args(["-ec", packs]).current_dir(&dir).output().unwrap();
     let said = String::from_utf8(packed.stdout).unwrap();

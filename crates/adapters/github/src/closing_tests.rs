@@ -9,7 +9,7 @@ use super::*;
 const BOTH: &str = r#"{"access_token":"the-token","id":7,"login":"ada"}"#;
 
 fn at(github: &Closing) -> GitHubOAuth {
-    GitHubOAuth::at("the-client", "the-apps-secret", &github.url, &github.url)
+    GitHubOAuth::at("the-client", "the-apps-secret", &github.url, &github.url, &Trust::default())
 }
 
 #[test]

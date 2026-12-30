@@ -24,6 +24,19 @@ fn reads_no_ports_from_an_answer_that_does_not_name_them_all() {
 }
 
 #[test]
+fn knows_where_sshd_names_no_address_beside_a_wrong_password_through_keyboard_interactive() {
+    let all = "usepam yes\nkbdinteractiveauthentication yes\nusedns yes\n";
+    assert!(names_no_address(all));
+    for setting in ["usepam", "kbdinteractiveauthentication", "usedns"] {
+        assert!(
+            !names_no_address(&all.replace(&format!("{setting} yes"), &format!("{setting} no"))),
+            "{setting}"
+        );
+        assert!(!names_no_address(&all.replace(&format!("{setting} yes\n"), "")), "{setting} is not said");
+    }
+}
+
+#[test]
 fn makes_sshds_folder_as_the_install_does_and_leaves_one_that_is_there() {
     let dir = TempDir::new("sshd-folder");
     let folder = dir.path().join("run/sshd");

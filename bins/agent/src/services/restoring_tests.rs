@@ -98,14 +98,20 @@ fn a_dump_that_is_not_the_one_that_was_made_is_refused_and_nothing_runs() {
     for (id, object) in [("w1", changed), ("w2", [ROWS, b"more"].concat()), ("w3", Vec::new())] {
         in_the_bucket(&db, id, &object);
         db.tells(Some(restore(id)));
-        let why = format!(
-            "what the bucket holds is not the dump that was made, so nothing of it was run: it has {} bytes and the \
-             SHA-256 {}, and the dump had {} bytes and {}",
-            object.len(),
-            sha256_hex(&object),
-            ROWS.len(),
-            sha256_hex(ROWS)
-        );
+        let found = if object.len() > ROWS.len() {
+            // It is read no further, so nobody knows its digest.
+            format!("it is larger than the dump's {} bytes", ROWS.len())
+        } else {
+            format!(
+                "it has {} bytes and the SHA-256 {}, and the dump had {} bytes and {}",
+                object.len(),
+                sha256_hex(&object),
+                ROWS.len(),
+                sha256_hex(ROWS)
+            )
+        };
+        let why =
+            format!("what the bucket holds is not the dump that was made, so nothing of it was run: {found}");
         assert_eq!(db.failed(id), why);
     }
     db.tells(Some(restore("w4")));

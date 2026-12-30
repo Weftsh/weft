@@ -54,17 +54,29 @@ impl MarketplaceService {
 }
 
 impl BackupRecord {
-    /// What its team's activity log says of it: that it failed, when nobody was there to see it.
-    pub fn entry(&self) -> Option<Activity> {
-        let BackupState::Failed { why, at } = &self.state else { return None };
-        self.scheduled.then(|| Activity {
-            team: self.team.clone(),
-            at: *at,
-            by: "weft".to_owned(),
-            what: format!("could not back up {} on its schedule", self.service_name),
-            why: format!("the backup {} failed: {why}", self.id),
-            done: false,
-        })
+    /// What its team's activity log says as it ends, when nobody was there to see it: that it failed, where the schedule
+    /// began it, and what became of its service, where it was the `last` one before a delete.
+    pub fn entry(&self, last: bool) -> Option<Activity> {
+        let (name, id) = (&self.service_name, &self.id);
+        let (at, what, why, done) = match &self.state {
+            BackupState::Complete { at, .. } if last => (
+                at,
+                format!("deleted the marketplace service {name}"),
+                format!("its last backup {id} is complete"),
+                true,
+            ),
+            BackupState::Failed { why, at } if last || self.scheduled => {
+                let what = if last {
+                    format!("did not delete the marketplace service {name}")
+                } else {
+                    format!("could not back up {name} on its schedule")
+                };
+                let backup = if last { "its last backup" } else { "the backup" };
+                (at, what, format!("{backup} {id} failed: {why}"), false)
+            }
+            _ => return None,
+        };
+        Some(Activity { team: self.team.clone(), at: *at, by: "weft".to_owned(), what, why, done })
     }
 }
 

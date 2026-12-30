@@ -6,8 +6,8 @@ use std::future::Future;
 use std::collections::BTreeSet;
 
 use weft_domain::marketplace::{
-    BackupRecord, MarketplaceBackupConfig, MarketplaceLink, MarketplaceName, MarketplaceService, NewWork,
-    ServiceChange, ServiceStatus, TemplateId, WorkEnd,
+    BackupRecord, Deletion, MarketplaceBackupConfig, MarketplaceLink, MarketplaceName, MarketplaceService,
+    NewWork, ServiceChange, ServiceStatus, TemplateId, WorkEnd,
 };
 use weft_domain::{
     BackupId, EnvName, EnvTarget, ProjectId, ServerId, ServiceId, ServiceWorkId, Standing, TeamId, Timestamp,
@@ -59,6 +59,24 @@ pub struct Relinked {
     pub changed: BTreeSet<EnvTarget>,
 }
 
+/// Which services a delete may remove.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Deletes {
+    Any,
+    /// Only one that no app can have written to (`MarketplaceService::never_ran`).
+    NeverRan,
+}
+
+/// What a backup or a restore that ended left.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Finished {
+    /// The service, as it stands after it.
+    There(Box<MarketplaceService>),
+    /// It was the service's last backup, and it is complete: the service is gone. Where variables went, as `delete` answers,
+    /// and what was said when the delete was asked for.
+    Deleted { taken: BTreeSet<MarketplaceLink>, deletion: Deletion },
+}
+
 /// A team's marketplace services and their backups.
 ///
 /// - `of_team` / `find` / `find_id` read instances with their links.
@@ -77,14 +95,20 @@ pub struct Relinked {
 ///     another service wrote, refuses the whole link (`VariableTaken`), as does a project that is gone (`NoProject`).
 ///   - `unlink` and `delete` take away only what this service wrote: a value set by hand since stays.
 ///   - `delete` answers where variables went, `None` when the team has no such service.
+///   - `delete` of a service that `Deletes` leaves out is refused with where it stands (`NotNow`), read as the row is held:
+///     one that starts at the same moment stays.
 ///   - `delete` remembers the service for its server in the same step (`GoneServices`), and its name is free at once.
 ///   - `delete` keeps the records of the service's dumps, the newest `MAX_BACKUPS_OF_DELETED` of all the team deleted.
 /// - `begin` and `finish` are `MarketplaceService`'s own, on the row while it is held: one backup or restore at a time, work
 ///   past its end over first (`settle`), a backup's record written, or ended, with the service's status or not at all.
 ///   - `finish` answers `None` and changes nothing of a word that comes too late.
+///   - `finish` with a complete `NewWork::LastBackup` keeps its record and deletes the service in one step, all that
+///     `delete` does. However else that backup ends, whichever call ends it, the service stays and waits no more.
+///   - what `begin` said of a delete counts for that work alone: what an older release left of it, which ends work and
+///     knows of none, never deletes the service at the end of another.
 ///   - a record that ends leaves the newest `MAX_BACKUPS_KEPT` dumps, and `MAX_FAILURES_KEPT` failures, of its service.
-///   - a backup its schedule began that ends failed is told in the team's activity log in the step that ends it, whichever
-///     call that is (`BackupRecord::entry`): the log is in the same store.
+///   - a backup its schedule began that ends failed, and a last one however it ends, is told in the team's activity log in
+///     the step that ends it, whichever call that is (`BackupRecord::entry`): the log is in the same store.
 /// - Backup config is one row per service. `backups` are a service's own, and `backups_of_deleted` those left by services
 ///   of a template the team has deleted, both newest first.
 pub trait MarketplaceStore: Send + Sync {
@@ -137,6 +161,7 @@ pub trait MarketplaceStore: Send + Sync {
         &self,
         team: &TeamId,
         name: &MarketplaceName,
+        which: Deletes,
     ) -> impl Future<Output = Result<Option<BTreeSet<MarketplaceLink>>, MarketplaceStoreError>> + Send;
 
     /// Keeps `config` in place of the service's last. One said for another team than the service's is not kept.
@@ -179,7 +204,7 @@ pub trait MarketplaceStore: Send + Sync {
         id: &ServiceWorkId,
         end: WorkEnd,
         now: Timestamp,
-    ) -> impl Future<Output = Result<Option<MarketplaceService>, MarketplaceStoreError>> + Send;
+    ) -> impl Future<Output = Result<Option<Finished>, MarketplaceStoreError>> + Send;
 
     fn backups(
         &self,

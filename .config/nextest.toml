@@ -1,5 +1,29 @@
 experimental = ["setup-scripts"]
 
+# A test that hangs is ended after six minutes, named, with what it had said (issue 2288). More than the four that one
+# waits on purpose (`FILLS_WITHIN` in `weft-adapter-runc`), less than CI gives the step. One that needs longer gets an
+# override with its reason, not every test a wider limit. The container tests are ended under `sudo` too, but what one
+# had started as root stays.
+[profile.default]
+slow-timeout = { period = "60s", terminate-after = 6 }
+
+# One test runs every scenario of its part.
+[[profile.default.overrides]]
+filter = "package(weft-features)"
+slow-timeout = { period = "60s", terminate-after = 10 }
+
+# Each runs every test of the scripts, which on GitHub's Macs took up to 309 and 208 seconds in twelve green runs.
+[[profile.default.overrides]]
+platform = 'cfg(target_os = "macos")'
+filter = "package(xtask) and (test(passes_the_repos_own_tools_lib) or test(the_tools_own_tests_in_node_pass))"
+slow-timeout = { period = "60s", terminate-after = 12 }
+
+# A case in a real cloud account is never ended: its guard may need longer to remove the servers it made, and those left
+# are paid for (`leftovers.rs` of `weft-adapter-cloud`). The jobs of `vendors.yml` have a limit of their own.
+[[profile.default.overrides]]
+filter = "package(weft-adapter-cloud) and test(on_real_)"
+slow-timeout = { period = "60s" }
+
 # The tests of what people run on a Mac get a temporary folder that is a link, as a Mac's is: the script says why.
 [scripts.setup.linked-tmp]
 command = "sh tools/lib/linked-tmp.sh"

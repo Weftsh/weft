@@ -45,7 +45,9 @@ keeps two runners from passing the limit?
   drain, undrain, place and destroy. A server that runs apps is drained by moving them to the team's other
   servers, one at a time (decision 0071), and retired once the last has moved and its forwarding window is
   over; one whose app fits nowhere, or whose production a custom domain reaches by its address, is kept, and
-  the activity log says why. It destroys, or puts back to work under load, only a draining server it made: one the
+  the activity log says why. A server with a marketplace service on it is neither drained nor destroyed by the
+  autoscaler, since a service never moves; it counts against the limit, and apps come and go there as anywhere
+  (29 December 2026, #2098). It destroys, or puts back to work under load, only a draining server it made: one the
   team connected that a person drained stays as they left it.
 - **A person removing a server goes the same way**: `weft servers destroy` drains and retires it first, and
   is refused (exit code 6) while an app is placed on it, so a person can no longer destroy a server an app

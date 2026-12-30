@@ -145,6 +145,20 @@ export function forwards(domain: Domain): readonly string[] {
   );
 }
 
+/** What becomes of the marketplace services on a server that is drained, in the words `weft servers drain` uses. */
+function staying(id: string, services: readonly string[]): string[] {
+  const last = services.at(-1);
+  if (last === undefined) return [];
+  if (services.length === 1) {
+    return [
+      `${last} stays on ${id} and goes on running: a service does not move. To have it on another server, back it up, delete it once the backup is complete, then provision it there and restore the backup.`,
+    ];
+  }
+  return [
+    `${services.slice(0, -1).join(", ")} and ${last} stay on ${id} and go on running: a service does not move. To have one on another server, back it up, delete it once its backup is complete, then provision it there and restore the backup.`,
+  ];
+}
+
 /** What draining a server began, in the words `weft servers drain` uses, each record to change by hand last. */
 export function drained(done: ServerDrained): string {
   const { id, apps, moving: move } = done;
@@ -168,7 +182,7 @@ export function drained(done: ServerDrained): string {
       (record) => `Point ${domain.domain}'s ${record.type} record at ${to}'s address, ${record.value}.`,
     );
   });
-  return [began, ...changes].join(" ");
+  return [began, ...staying(id, done.services ?? []), ...changes].join(" ");
 }
 
 const KINDS: Record<string, string> = {

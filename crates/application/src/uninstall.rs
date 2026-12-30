@@ -1,5 +1,5 @@
 //! The script that takes Weft off a server (decision 0063), which every install leaves at
-//! `/usr/local/bin/weft-uninstall`: Weft runs it over SSH when the server is removed, and a person runs it as root
+//! `/usr/local/bin/weft-uninstall`, and the runtime service of every release after it: Weft runs it over SSH when the server is removed, and a person runs it as root
 //! when Weft could not. It stops the agent, its runtime service and the router for good, then every process of the
 //! `weft` user, which is every app and build they ran (an app's container maps its root to `weft`, and apps outlive
 //! their agent by design, decision 0034), and removes what they kept, the settings with the server's key, the
@@ -16,7 +16,10 @@
 //! user/group and `/etc/weft` as `root:weft` `0750` stay: the control plane reads secrets there (decision 0205). Whose
 //! those are is left as it was: the agent and every app run as `weft`, so none of them is given to its group.
 
-pub(crate) const UNINSTALL: &str = r#"#!/bin/sh
+/// Where a server has [`UNINSTALL`].
+pub const UNINSTALL_FILE: &str = "/usr/local/bin/weft-uninstall";
+
+pub const UNINSTALL: &str = r#"#!/bin/sh
 # Takes Weft off this server (decision 0063): its agent and router, every app and build they ran, and all they
 # kept. Weft runs it over SSH when the server is removed; run it as root to do the same by hand.
 # WEFT_UNINSTALL_ROOT, when set, prefixes every path Weft owns (tests only).

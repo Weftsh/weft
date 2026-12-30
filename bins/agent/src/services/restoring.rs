@@ -24,6 +24,7 @@ use super::running::Running;
 use super::saying::{Stands, WorkEnd};
 use super::work::{Doing, END_CAME};
 use crate::disk_floor::FloorWatch;
+use crate::shelf::Held;
 
 /// Holds the words of a restore that has not ended well, for as long as something of it may be in the service.
 const RESTORING: &str = "restoring";
@@ -44,20 +45,23 @@ pub(super) fn restored(
     let began = Instant::now();
     has_room(expected.bytes, folder, floor)?;
     let dump = doing.dump.coming()?;
-    let is_there = (doing.buckets)(&doing.bucket)
-        .and_then(|bucket| bucket.get_file(&doing.object, dump))
+    let fetched = (doing.buckets)(&doing.bucket)
+        .and_then(|bucket| bucket.get_file(&doing.object, dump, expected.bytes))
         .map_err(|e| format!("the dump did not come from the bucket: {e}"))?;
-    if !is_there {
-        return Err("the bucket does not hold the dump any more".to_owned());
+    match fetched {
+        Held::Whole(()) => {}
+        Held::Larger => {
+            return Err(not_it(&format!("it is larger than the dump's {} bytes", expected.bytes)));
+        }
+        Held::Nothing => return Err("the bucket does not hold the dump any more".to_owned()),
     }
     let (sha256, bytes) =
         File::open(dump).and_then(sha256_of).map_err(|e| format!("cannot read the dump: {e}"))?;
     if (bytes, &sha256) != (expected.bytes, &expected.sha256) {
-        return Err(format!(
-            "what the bucket holds is not the dump that was made, so nothing of it was run: it has {bytes} bytes and the \
-             SHA-256 {sha256}, and the dump had {} bytes and {}",
+        return Err(not_it(&format!(
+            "it has {bytes} bytes and the SHA-256 {sha256}, and the dump had {} bytes and {}",
             expected.bytes, expected.sha256
-        ));
+        )));
     }
     doing.dump.handed_over()?;
     let left = doing.limit.saturating_sub(began.elapsed());
@@ -67,6 +71,10 @@ pub(super) fn restored(
     note(folder, &doing.words)?;
     doing.ran(left)?;
     Ok(WorkEnd::Restored)
+}
+
+fn not_it(found: &str) -> String {
+    format!("what the bucket holds is not the dump that was made, so nothing of it was run: {found}")
 }
 
 /// Whether the dump and, beside the data that is there, as much again fit above the disk's floor, and why not.

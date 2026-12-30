@@ -4,7 +4,8 @@
 //! Of a real user's wrong password through keyboard-interactive, `error: PAM: Authentication failure` counts: sshd
 //! 9.2, 9.6 and 10.2 write it each time. `Failed keyboard-interactive/pam` comes beside it, only from half of
 //! `MaxAuthTries` on, so it is neither. Where PAM is set up to tell the user why, 9.2 leaves the first line out, and
-//! where sshd writes host names (`UseDNS yes`) it ends in no address: those wrong passwords are not counted.
+//! where sshd writes host names (`UseDNS yes`) it ends in no address: those wrong passwords are not counted, and
+//! decision 2042 says why (`Not chosen`).
 
 use core::net::IpAddr;
 

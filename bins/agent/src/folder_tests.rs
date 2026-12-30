@@ -234,6 +234,7 @@ fn keeps_no_setuid_bit_from_an_uploaded_folder() {
     std::fs::create_dir_all(&folder).unwrap();
     let tool = folder.join("tool");
     std::fs::write(&tool, "#!/bin/sh\n").unwrap();
+    // Not by `write_program`: nothing runs this file, and its mode has to be 4755.
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o4755)).unwrap();
     let archive = dir.path().join("site.tar.gz");
     crate::archive::pack_folder(&folder, &archive).unwrap();

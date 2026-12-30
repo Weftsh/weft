@@ -1,5 +1,7 @@
 # Weft Deploy
 
+[![mcptry](https://mcptry.com/badge/sh.weft/weft)](https://mcptry.com/servers/sh.weft/weft)
+
 [Site](https://weft.sh) · [Docs](https://weft.sh/docs) · [Quick start](#quick-start) ·
 [Self-hosting](https://weft.sh/docs/self-hosting) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md)
 

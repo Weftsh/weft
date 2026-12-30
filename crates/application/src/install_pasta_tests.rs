@@ -2,11 +2,10 @@
 //! a program its AppArmor profile allows make, and its passt ships no profile for pasta: the install gives it the one
 //! Ubuntu gives runc, where the kernel restricts and nothing else is pasta's.
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, write_program};
 
 use super::tests::{at, script};
 
@@ -31,8 +30,7 @@ fn run(switch: Option<&str>, profiles: &[(&str, &str)]) -> Ran {
     }
     let parser = dir.path().join("apparmor_parser");
     let noted = dir.path().join("loaded");
-    std::fs::write(&parser, format!("#!/bin/sh\necho \"$@\" >> '{}'\n", noted.display())).unwrap();
-    std::fs::set_permissions(&parser, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&parser, &format!("#!/bin/sh\necho \"$@\" >> '{}'\n", noted.display()));
     let run = format!("set -euo pipefail\n{function}\npasta_may_make_namespaces \"$1\" \"$2\" \"$3\"");
     let out = Command::new("bash")
         .env("LC_ALL", "C")

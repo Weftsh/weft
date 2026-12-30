@@ -2,7 +2,7 @@
 // and the dashboard, and that nothing is started, linked, backed up or restored by any of them before it is there.
 // Covers: crates/*/src/marketplace crates/contracts/src/{catalog_marketplace,site_marketplace_catalog,secret_key}
 // Covers: bins/control-plane/src/marketplace_reads
-// Covers: bins/control-plane/src/http/{marketplace,secret_key} crates/adapters/postgres/src/marketplace
+// Covers: bins/control-plane/src/http/{marketplace,secret_key,drain} crates/adapters/postgres/src/marketplace
 // Covers: bins/cli/src/{marketplace,args_marketplace,secret_key}
 // Covers: web/dashboard/src/{marketplace-catalog,marketplace-page,marketplace-service-card,marketplace-words}
 // Covers: web/sdk/src/{marketplace-operations,marketplace-types} web/dashboard/app/marketplace
@@ -78,6 +78,25 @@ await step("a server a service is on is not removed, and Weft names the service 
     lacks((await op("servers list", { code: 0 })).out, "removed", "the server, after both");
     await op("marketplace delete shop-db --without-backup", { code: 0 });
     includes((await op("servers remove srv_walk", { code: 0 })).out, "Removed srv_walk", "what the removal says then");
+  } finally {
+    await stop();
+    await gone();
+  }
+}, { guarded: true });
+await step("a drain says that the services on the server stay there, and what to do to have one elsewhere, and leaves them as they were", async () => {
+  const { url, psql, gone } = await database("weft_walk_market_drain");
+  const { start, op } = ownControl(4799);
+  const stop = await start("market-drain", { WEFT_DATABASE_URL: url });
+  try {
+    // Rows, as in the step before: a server that called in, and its services.
+    await psql(`INSERT INTO servers (id, team, agent_version, first_seen, last_seen) VALUES ('srv_walk', 'team_default', '0.0.0', 1, ${Date.now()})`);
+    for (const name of ["shop-db", "cache"]) await psql(`INSERT INTO marketplace_services (id, team, name, template, status, server, port, sealed_password, created_at) VALUES ('mks_${name}', 'team_default', '${name}', 'neon', 'running', 'srv_walk', 5432, '\\x00', 1)`);
+    const rows = () => psql("SELECT s::text FROM marketplace_services s ORDER BY name");
+    const before = await rows();
+    equal((await op("servers drain srv_walk", { code: 0 })).out.trim(), "srv_walk is draining, and runs no apps.\ncache and shop-db stay on srv_walk and go on running: a service does not move. To have one on another server, back it up, delete it once its backup is complete, then provision it there and restore the backup.", "what the drain says");
+    equal(await rows(), before, "the services, while the server drains");
+    includes((await op("servers undrain srv_walk", { code: 0 })).out, "srv_walk takes apps again", "what stopping it says");
+    equal(await rows(), before, "the services, once it is stopped");
   } finally {
     await stop();
     await gone();

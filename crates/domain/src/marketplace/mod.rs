@@ -26,7 +26,7 @@ pub use template::{
     ConfigField, Dumps, EnvExport, HealthCheck, ImageFile, NOTHING_TO_RESTORE, Pattern, RestoreBy,
     RuntimeSpec, ServiceTemplate, TemplateId, TemplateIdError, UnknownWord, Variable, VariableValue, filled,
 };
-pub use work::{NewWork, RecordEnd, ServiceWork, WORK_LASTS, WorkEnd};
+pub use work::{Deletion, NewWork, RecordEnd, ServiceWork, WORK_LASTS, WorkEnd};
 
 #[cfg(test)]
 #[path = "marketplace_tests.rs"]

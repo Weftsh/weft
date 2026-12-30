@@ -9,7 +9,8 @@ the scheduler places waiting apps and moves apps off draining servers, new serve
 switched or cancelled. Thresholds and load are abstracted: any proposal the policy's guards allow. Each server takes
 some kinds of app, and a person may change which at any time (decision 0024). An app deployed from a folder in a team
 with no bucket has its only build on its server, and a deploy may make any placed app one, or one no more
-(decision 0071)
+(decision 0071). A marketplace service may come to an active server and be deleted at any time, and never moves; a person
+may drain the server it is on
 
 ## What was checked
 
@@ -17,14 +18,18 @@ with no bucket has its only build on its server, and a deploy may make any place
 limit of two, two apps of one kind, two instances) and of `AutoscalerKindsMC` (17,760: a production and previews, either
 from a folder at times, one instance), with every waiting app placed while a server takes it; and of `AutoscalerEvenMC`
 (14,800: a settled pool of two unequal servers, two apps, one from a folder at times, two instances), with evening out
-coming to an end. Seven naive versions must break: applying decisions without the re-check (past the limit), re-checking
-all but a relief (its app lands on a server destroyed meanwhile), re-checking all but a relief's label (its app lands on
-a server that takes its kind no more), re-checking all but whether a server has an app's only build (that server is
-drained), evening out whenever the other server is emptier (an app goes back and forth for ever), booking such a move
-without looking again (the emptiest server becomes the fullest), and choosing a cancelled app again at once (no other
-ever moves)
+coming to an end; and of `AutoscalerServicesMC` (10,304: two servers, either with a service at times and drained by a
+person at times, one app, two instances), with the waiting app placed. Nine naive versions must break: applying
+decisions without the re-check (past the limit), re-checking all but a relief (its app lands on a server destroyed
+meanwhile), re-checking all but a relief's label (its app lands on a server that takes its kind no more), re-checking
+all but whether a server has an app's only build (that server is drained), re-checking a drain but for services and a
+destroy but for services (a server with one is drained, or destroyed), evening out whenever the other server is
+emptier (an app goes back and forth for ever), booking such a move without looking again (the emptiest server becomes
+the fullest), and choosing a cancelled app again at once (no other ever moves)
 
 ## What `Autoscaler` claims
+
+The claims are in `AutoscalerClaims.tla`, beside the steps.
 
 - `NeverOverMax`: never more servers than the account's max, booting and draining ones included.
 - `AppsOnLiveServers`: never destroys a server that still hosts an app.
@@ -35,6 +40,8 @@ ever moves)
   its app's kind as it is booked, whoever changes the labels meanwhile. An app already there stays.
 - `OnlyBuildsStay`, `NoDrainOfOnlyBuilds`: an app with its only build on the server it runs on is never moved, nor is a move
   booked for it, and the autoscaler never drains that server, whenever the app became one (decision 0071).
+- `ServicesOnLiveServers`, `NoDrainOfServices`: a service is never on a server that is gone, and the autoscaler never drains
+  a server that has one. A person may, and the autoscaler then neither destroys it nor stops at it.
 - `WaitingAppsArePlaced`: every app waiting for a server gets one, unless no active server takes its kind.
 - `EvensOntoActive`, `EvensWithinRoom`, `EvensNeverTooFar`: a move that evens servers out (decision 0246) is never booked
   to a server that is not active, over a server's room, or where its target would be fuller than the server the app leaves.
@@ -73,6 +80,13 @@ but the relief's label, and its app lands on a server that a person said takes i
 `AutoscalerMC.must-fail-only.cfg` re-checks everything but whether an app has its only build on the server, and drains it
 after a deploy from a folder. The code asks right before it books or drains (`BuildsKept`). A deploy that gets in after that
 is the model's `Deploy` of an app whose move is booked: the target cannot get the build, and the move is cancelled.
+
+`AutoscalerServicesMC` has the marketplace services. The other models have none (`Served` is empty), and so the states they
+had without them. `AutoscalerServicesMC.must-fail-drain.cfg` re-checks a drain but for services: one came to the server after
+the look. So `ServerStore::stand` looks for services in the step that begins the autoscaler's drain, under the pool's lock,
+which a new service takes too. `AutoscalerServicesMC.must-fail-destroy.cfg` re-checks a destroy but for services: after it was
+decided the server was put back to work, got a service, and a person drained it. `ServerStore::retire` refuses that
+(`ServiceRuns`). A person's drain is in this model for that alone: without it no draining server ever has a service.
 
 For evening out, `AutoscalerMC.must-fail-even.cfg` moves an app whenever the other server is emptier: a server's only app
 goes to the empty one and, a day later, back, for ever. `AutoscalerMC.must-fail-even-unchecked.cfg` books a decision without

@@ -9,9 +9,23 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use weft_domain::{GitHubLogin, GitHubUser, Timestamp};
 use weft_ports::{GitHubError, GitHubSignIn, MOST_ANSWER, SentFor, read_at_most};
+use weft_reach::Trust;
 
-/// What GitHub calls are allowed to take before the sign-in is given up on.
+/// What one call to GitHub may take before it is given up on.
 const CALL_LIMIT: Duration = Duration::from_secs(15);
+
+/// What each client here calls GitHub with, each call on a connection of its own (#2234): whose word it takes for GitHub's
+/// certificate is `trust`'s to say (decision 2228).
+fn calling(trust: &Trust) -> ureq::Agent {
+    trust.agent(|config| {
+        config
+            .http_status_as_error(false)
+            .timeout_global(Some(CALL_LIMIT))
+            // Its own host alone: a redirect is never followed (decision 0111).
+            .max_redirects(0)
+            .user_agent("weft-control-plane")
+    })
+}
 
 /// An OAuth app on GitHub, or on a GitHub Enterprise server.
 #[derive(Clone)]
@@ -36,29 +50,18 @@ impl std::fmt::Debug for GitHubOAuth {
 
 impl GitHubOAuth {
     /// The app on github.com.
-    pub fn new(client_id: &str, client_secret: &str) -> Self {
-        Self::at(client_id, client_secret, "https://github.com", "https://api.github.com")
+    pub fn new(client_id: &str, client_secret: &str, trust: &Trust) -> Self {
+        Self::at(client_id, client_secret, "https://github.com", "https://api.github.com", trust)
     }
 
     /// The app on another GitHub: Enterprise, or a stand-in in tests.
-    pub fn at(client_id: &str, client_secret: &str, web: &str, api: &str) -> Self {
-        let http = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .timeout_global(Some(CALL_LIMIT))
-            // Its own host alone: a redirect is never followed (decision 0111).
-            .max_redirects(0)
-            // Each call on a connection of its own: GitHub may close one kept for the next just as that call is
-            // written on it (#2234).
-            .max_idle_connections(0)
-            .user_agent("weft-control-plane")
-            .build()
-            .into();
+    pub fn at(client_id: &str, client_secret: &str, web: &str, api: &str, trust: &Trust) -> Self {
         Self {
             client_id: client_id.to_owned(),
             client_secret: client_secret.to_owned(),
             web: web.trim_end_matches('/').to_owned(),
             api: api.trim_end_matches('/').to_owned(),
-            http,
+            http: calling(trust),
         }
     }
 
@@ -246,3 +249,5 @@ pub use pull_requests::GitHubPullRequests;
 mod closing_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod trust_tests;

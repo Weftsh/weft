@@ -1,7 +1,11 @@
+use std::collections::BTreeSet;
+
 use proptest::prelude::*;
 
 use super::*;
+use crate::autoscale_load::ServerLoad;
 use crate::autoscale_words::explain;
+use crate::placement::ServerLabel;
 
 fn server(id: &str, state: PoolState, total: u64, reserved: u64, apps: u32) -> PoolServer {
     PoolServer {
@@ -10,6 +14,7 @@ fn server(id: &str, state: PoolState, total: u64, reserved: u64, apps: u32) -> P
         removable: true,
         movable: true,
         edge: false,
+        has_services: false,
         memory_total_mb: total,
         memory_reserved_mb: reserved,
         apps,

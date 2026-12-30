@@ -7,9 +7,9 @@ use weft_domain::{BackupId, CronSchedule, ServiceWorkId, TeamId, Timestamp};
 use weft_ports::{MarketplaceStoreError, ScheduledBackups};
 
 use crate::PgStores;
-use crate::marketplace::{bad, ended, from_millis, millis, unavailable, write_standing};
+use crate::marketplace::{bad, ended, from_millis, millis, unavailable};
 use crate::marketplace_backups::{add_backup, backup_config};
-use crate::marketplace_work::settled;
+use crate::marketplace_work::{settled, write_standing};
 
 /// Each half through an index that holds only what has a schedule, or work in hand.
 macro_rules! due_services {

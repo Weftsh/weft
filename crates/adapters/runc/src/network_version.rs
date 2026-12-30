@@ -78,7 +78,8 @@ pub(crate) fn keeps_tcp_alive_line(line: &str) -> Result<(), String> {
         _ => Err(format!(
             "pasta {line} drops idle TCP connections that use SO_KEEPALIVE (~10 s after the first probe): need \
              git{SINCE} or later (decision 0202). On Ubuntu 24.04 the weft-runtime service upgrades pasta when \
-             the agent moves to a release that includes this check; or re-run `weft servers install`"
+             the agent moves to a release that includes this check; or, once `weft servers rotate-key` has \
+             made an SSH key to add there if Weft holds none, re-run `weft servers install`"
         )),
     }
 }
@@ -99,14 +100,9 @@ mod tests {
     /// (passt 2025_05_03, `conf.c`): its package says which one it is.
     #[test]
     fn asks_the_package_of_a_pasta_that_says_nothing_through_a_pipe() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = weft_testkit::TempDir::new("pasta-says-nothing");
         let path = format!("{}:/usr/bin:/bin", dir.path().display());
-        let stand_in = |name: &str, script: &str| {
-            let file = dir.path().join(name);
-            std::fs::write(&file, script).unwrap();
-            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
-        };
+        let stand_in = |name: &str, script: &str| weft_testkit::write_program(&dir.path().join(name), script);
         stand_in("pasta", "#!/bin/sh\nexit 0\n");
         stand_in(
             "dpkg-query",

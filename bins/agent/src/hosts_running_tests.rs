@@ -9,7 +9,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use weft_domain::{ApiFunction, ApiFunctions, BuildOutput, ConfigKind, DeploySpec, Service, ServiceKind};
-use weft_testkit::{TempDir, free_port};
+use weft_testkit::{TempDir, free_port, write_program};
 
 use super::write;
 use crate::listener::{Owner, owner};
@@ -88,7 +88,7 @@ impl Host {
         }
         files.push(("bin/bun".to_owned(), "#!/bin/sh\nexec node \"$@\"\n".to_owned()));
         let files: Vec<_> = files.iter().map(|(path, text)| (path.as_str(), text.as_str())).collect();
-        let named = if bun == "node" { "chmod +x bin/bun; PATH=$PWD/bin:$PATH " } else { "" };
+        let named = if bun == "node" { "PATH=$PWD/bin:$PATH " } else { "" };
         let command = format!("{named}exec node .weft/function-host.mjs");
         Self::start(&DeploySpec { output: Some(output), ..serving(&command) }, &[], &files)
     }
@@ -122,7 +122,11 @@ impl Host {
         for (path, text) in files {
             let path = work.path().join(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, text).unwrap();
+            if text.starts_with("#!") {
+                write_program(&path, text);
+            } else {
+                std::fs::write(path, text).unwrap();
+            }
         }
         write(spec, work.path()).unwrap();
         // Parts of a second, which a deploy cannot ask for, so that no test waits one out.

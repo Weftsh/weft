@@ -33,9 +33,13 @@ fn openssl_key(pkcs1: bool) -> String {
     String::from_utf8(out.stdout).unwrap()
 }
 
-fn the_apps_key() -> &'static str {
+pub(crate) fn the_apps_key() -> &'static str {
     static KEY: OnceLock<String> = OnceLock::new();
     KEY.get_or_init(|| openssl_key(true))
+}
+
+fn app_at(url: &str, key: &str) -> GitHubAppClient {
+    GitHubAppClient::at(APP_ID, "weft-test", key, url, url, &Trust::default()).unwrap()
 }
 
 /// An installation as GitHub holds it: its account, the account's kind, and repositories as (full name, private).
@@ -245,7 +249,7 @@ async fn make_with(key: &str) -> (Hosted, ()) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await });
-    (Hosted { client: GitHubAppClient::at(APP_ID, "weft-test", key, &base, &base).unwrap(), hub }, ())
+    (Hosted { client: app_at(&base, key), hub }, ())
 }
 
 async fn make() -> (Hosted, ()) {
@@ -334,9 +338,9 @@ fn lists_every_page_of_repositories_and_gives_the_listing_token_back() {
 
 #[test]
 fn reads_a_pkcs8_key_as_well_as_the_pkcs1_key_github_hands_out() {
-    assert!(GitHubAppClient::new(APP_ID, "weft", &openssl_key(false)).is_ok());
-    assert!(GitHubAppClient::new(APP_ID, "weft", the_apps_key()).is_ok());
-    assert!(GitHubAppClient::new(APP_ID, "weft", "not a key").is_err());
+    assert!(GitHubAppClient::new(APP_ID, "weft", &openssl_key(false), &Trust::default()).is_ok());
+    assert!(GitHubAppClient::new(APP_ID, "weft", the_apps_key(), &Trust::default()).is_ok());
+    assert!(GitHubAppClient::new(APP_ID, "weft", "not a key", &Trust::default()).is_err());
 }
 
 #[test]
@@ -354,7 +358,7 @@ fn says_the_apps_own_key_is_wrong_rather_than_that_an_installation_refused() {
 
 #[test]
 fn sends_people_to_install_the_app_by_its_name_and_keeps_its_key_out_of_debug() {
-    let app = GitHubAppClient::new(APP_ID, "weft deploy", the_apps_key()).unwrap();
+    let app = GitHubAppClient::new(APP_ID, "weft deploy", the_apps_key(), &Trust::default()).unwrap();
     assert_eq!(app.install_url(), "https://github.com/apps/weft%20deploy/installations/new");
     assert!(!format!("{app:?}").contains("PRIVATE"), "{app:?}");
 }
@@ -363,7 +367,7 @@ fn sends_people_to_install_the_app_by_its_name_and_keeps_its_key_out_of_debug() 
 fn never_follows_a_redirect_off_githubs_api() {
     run(async {
         let vendor = weft_testkit::redirect::Redirecting::start();
-        let app = GitHubAppClient::at("1", "weft", the_apps_key(), &vendor.url, &vendor.url).unwrap();
+        let app = app_at(&vendor.url, the_apps_key());
         assert!(app.account(7).await.is_err());
         vendor.assert_nothing_followed();
     });
@@ -373,7 +377,7 @@ fn never_follows_a_redirect_off_githubs_api() {
 fn reads_no_more_of_an_answer_without_end_than_its_most() {
     run(async {
         let vendor = weft_testkit::endless::Endless::start();
-        let app = GitHubAppClient::at("1", "weft", the_apps_key(), &vendor.url, &vendor.url).unwrap();
+        let app = app_at(&vendor.url, the_apps_key());
         assert!(app.account(7).await.is_err());
         vendor.assert_cut_off_at(weft_ports::MOST_ANSWER);
     });
@@ -382,7 +386,7 @@ fn reads_no_more_of_an_answer_without_end_than_its_most() {
 #[test]
 fn asks_on_no_connection_github_may_be_closing() {
     let github = Closing::after(1, r#"{"account":{"login":"acme","type":"Organization"}}"#);
-    let app = GitHubAppClient::at("1", "weft", the_apps_key(), &github.url, &github.url).unwrap();
+    let app = app_at(&github.url, the_apps_key());
     app.account_blocking(7).expect("the first installation");
     app.account_blocking(8).expect("the second");
     assert_eq!(github.arrived(), ["GET /app/installations/7", "GET /app/installations/8"]);

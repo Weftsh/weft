@@ -1,12 +1,15 @@
 //! No app goes to a server known to have another kind of processor than the one it runs on (decision 0094).
 
+use std::collections::BTreeSet;
+
 use super::*;
 use crate::autoscale_load::AppLoad;
 use crate::autoscale_load::tests::{cpu, loaded, steady};
 use crate::autoscale_spread::spreading;
 use crate::autoscale_words::explain;
+use crate::connect::Arch;
 use crate::ids::TeamId;
-use crate::spreads::SpreadPhase;
+use crate::spreads::{Spread, SpreadPhase};
 
 const NOW: Timestamp = Timestamp::from_millis(10_000_000);
 const X86: Option<Arch> = Some(Arch::X86_64);
