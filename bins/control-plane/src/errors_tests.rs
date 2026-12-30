@@ -14,6 +14,7 @@ use weft_adapter_fakes::RecordingAnalytics;
 use weft_adapter_posthog::{LANG_JAVASCRIPT, LANG_RUST};
 use weft_domain::Captured;
 use weft_reach::Trust;
+use weft_testkit::time_that_ran::Limit;
 
 use super::*;
 use crate::http::router;
@@ -120,7 +121,7 @@ fn a_panic_is_an_exception_labeled_weft_backend_with_its_message_and_place() {
         PostHog::new(&host, "phc_test", &Trust::default())
             .send_blocking(&[event], std::time::Duration::from_secs(5))
     );
-    let (_, body) = received.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+    let (_, body) = Limit::of(std::time::Duration::from_secs(5)).recv(&received).unwrap();
     assert_eq!(body["batch"][0]["properties"]["source"], "weft-backend");
     assert_eq!(body["batch"][0]["properties"]["app"], "weft");
     assert_eq!(body["batch"][0]["properties"]["product"], "weft");

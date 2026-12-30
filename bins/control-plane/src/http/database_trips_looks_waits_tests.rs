@@ -64,14 +64,14 @@ async fn a_change_after_the_last_read_and_before_the_claim_waits_wakes_it() {
             state.changes.announce(Some(&its)).await;
             run(&database, OPEN).await;
         };
-        let began = Instant::now();
+        let limit = Limit::of(Duration::from_secs(10));
         // A claim that does not make this read is answered, and nothing would come to the gate.
         let both = async { tokio::join!(agent.asks(Some((20, &etag))), labels) };
-        let ended = tokio::time::timeout(Duration::from_secs(15), both).await;
+        let ended = Limit::of(Duration::from_secs(15)).wait_for(both).await;
         let ((status, answer), ()) = ended.unwrap_or_else(|_| panic!("no claim read {}", last.0));
         assert_eq!(status, StatusCode::OK, "{answer}");
         assert!(answer["job"].is_object(), "after {}: {answer}", last.0);
-        assert!(began.elapsed() < Duration::from_secs(10), "after {}: only as its hold ran out", last.0);
+        assert!(!limit.is_over(), "after {}: only as its hold ran out", last.0);
     }
 }
 

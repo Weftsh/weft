@@ -4,7 +4,7 @@
 use std::pin::pin;
 use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::Router;
 use axum::body::Body;
@@ -17,6 +17,7 @@ use weft_domain::{
     AccessPolicy, AgentReport, ProjectId, ServerId, Spread, SpreadEvent, SpreadPhase, TeamId, failover,
 };
 use weft_ports::{Clock, MoveStore, ServerStore, SpreadStore};
+use weft_testkit::time_that_ran::Limit;
 
 use super::router;
 use super::routing_table::challenges_passed_tests::passed_among;
@@ -176,19 +177,20 @@ async fn a_held_claim_is_answered_at_once_when_a_spread_starts_serving() {
         json!({"server": "srv_1", "address": "203.0.113.1", "wait_seconds": 20, "routes": etag}),
     );
     let held = tokio::spawn(async move {
-        let started = Instant::now();
+        let limit = Limit::of(Duration::from_secs(10));
         let (_, answer) = call(&app, Method::POST, "/v1/agent/claim", Some(hello), Some(AGENT_TOKEN)).await;
-        (answer, started.elapsed())
+        (answer, limit)
     });
     while plane.state.changes.held(&TeamId::first()) == 0 {
         tokio::task::yield_now().await;
     }
     plane.says("srv_2", "running").await;
-    let (answer, took) = held.await.unwrap();
+    let (answer, limit) = held.await.unwrap();
     assert_eq!(answer["changed"], true, "{answer}");
     assert!(
-        took < Duration::from_secs(10),
-        "answered when the spread served, not when the hold ran out: {took:?}"
+        !limit.is_over(),
+        "answered when the spread served, not when the hold ran out: {:?}",
+        limit.ran()
     );
 }
 
@@ -206,10 +208,10 @@ async fn a_server_gone_quiet_since_the_last_claim_is_found_by_the_next_ones_firs
     assert_eq!(ran_out, json!({}));
     plane.state.clock = Arc::new(ManualClock::at(NOW + failover::FAIL_AFTER.as_millis() as u64 + 1));
     plane.app = router(plane.state.clone());
-    let asked = Instant::now();
+    let limit = Limit::of(Duration::from_secs(10));
     let (_, answer) = agent(&plane.app, "/v1/agent/claim", hello(20)).await;
     assert_eq!(answer, json!({"changed": true}));
-    assert!(asked.elapsed() < Duration::from_secs(10), "found as the hold ran out: {:?}", asked.elapsed());
+    assert!(!limit.is_over(), "found as the hold ran out: {:?}", limit.ran());
     let home = plane.route("srv_1", "shop-1757ems0.weft.test").await.unwrap();
     assert!(home.get("servers").is_none(), "{home}");
 }
