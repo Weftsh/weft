@@ -5995,6 +5995,13 @@
             "description": "True when this control plane bills each team for its plan (decision 0087): `weft billing` has one to show.",
             "type": "boolean"
           },
+          "demo": {
+            "description": "In Weft's demo team alone: that it is the demo, that all of it is made-up sample data, and that nothing in it can\nbe changed (decision 2431). A page says it to whoever looks.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "login": {
             "description": "The member's GitHub login; absent for the operator's token.",
             "type": [

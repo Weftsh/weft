@@ -17,10 +17,12 @@ impl IdempotencyScope {
     pub fn of(team: &TeamId, caller: &Caller) -> Self {
         Self(match caller {
             Caller::Member(_) => format!("{team}/{}", caller.identity()),
-            // One team's alone already: the operator's, a token's, or an app's, which names its team.
-            Caller::Operator | Caller::Agent { .. } | Caller::Reader { .. } | Caller::App(_) => {
-                caller.identity()
-            }
+            // One team's alone already: the operator's, a token's, an app's, which names its team, or the demo's.
+            Caller::Operator
+            | Caller::Agent { .. }
+            | Caller::Reader { .. }
+            | Caller::App(_)
+            | Caller::Demo => caller.identity(),
         })
     }
 

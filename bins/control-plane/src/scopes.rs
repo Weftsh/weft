@@ -48,6 +48,10 @@ pub(crate) async fn hold_agents_to_their_scope<S: Stores>(
         Some(Caller::Agent { scope, .. }) => Held::Agent(scope.clone()),
         Some(Caller::App(key)) => Held::App(key.clone()),
         Some(Caller::Reader { reads, .. }) => Held::Reader(reads.clone()),
+        // Answered where the caller is found out (`crate::demo`), so none comes here; one that did would go no further.
+        Some(Caller::Demo) => {
+            return Failure::new(ErrorCode::Forbidden, crate::demo::NO_FURTHER).into_response();
+        }
         _ => return next.run(request).await,
     };
     let team = request.extensions().get::<Team>().map(|team| team.0.clone());

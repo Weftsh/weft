@@ -13,6 +13,7 @@ use super::cookies::{self, SESSION};
 use super::oauth::MCP_PATH;
 use super::pages::{escape, page};
 use super::{Failure, Team, same};
+use crate::demo;
 use crate::state::{AppState, Stores};
 
 /// Marks a request a browser's session asks, in its extensions: a secret no session is given is refused it further in
@@ -49,6 +50,10 @@ pub(super) async fn require_token<S: Stores>(
         Ok(found) => found,
         Err(refused) => return with_no_mark_left(&request, refused, &state.public_url),
     };
+    // The demo's caller goes no further in than this: what it is answered is a sample, or a refusal (decision 2431).
+    if caller == Caller::Demo {
+        return demo::answer(&state, &request).map_or_else(unauthorized, |answer| naming(&team, answer));
+    }
     let to_a_session = request.extensions().get::<BySession>().is_some();
     let named = |answer| if to_a_session { naming(&team, answer) } else { answer };
     if let Some(refused) = super::api_limits::hold_caller(&state, &team, &caller) {
@@ -143,8 +148,11 @@ pub(super) async fn hold_sessions_to_own_pages<S: Stores>(
     (StatusCode::FORBIDDEN, page("Not from this control plane", &body)).into_response()
 }
 
-/// A browser's session: a member, for their first team.
+/// A browser's session: a member, for their first team, or the demo's, where there is one.
 async fn by_session<S: Stores>(state: &AppState<S>, session: &str) -> Result<(TeamId, Caller), Response> {
+    if state.demo && demo::is_the_demos(session) {
+        return Ok((TeamId::demo(), Caller::Demo));
+    }
     match state.accounts().session_caller(session).await {
         Ok(SessionCaller::Member(team, caller)) => Ok((team, caller)),
         Ok(SessionCaller::SignedOut) => Err(Failure::new(

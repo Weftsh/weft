@@ -5,7 +5,9 @@ use serde_json::json;
 use weft_adapter_fakes::{ManualClock, MemoryRuntime};
 use weft_contracts::{RoutingTable, Upstreams};
 use weft_domain::{ConfigKind, DeploySpec, Service, ServiceKind};
+use weft_ports::Runtime;
 use weft_testkit::TempDir;
+use weft_testkit::runtime::long_running;
 
 use super::super::Apps;
 
@@ -90,6 +92,27 @@ fn a_deploy_runs_the_new_revision_and_forgets_the_stopped_one_once_nothing_route
     assert_eq!(apps.running_apps().unwrap().into_iter().collect::<Vec<_>>(), ["prj_1/rev_2"]);
     assert!(!apps.is_stopped("prj_1", "rev_1"), "forgotten once no table routes it");
     assert!(told_the_router(&data).is_empty());
+}
+
+#[test]
+fn an_app_has_no_measure_while_the_output_of_a_running_process_cannot_be_sized_and_has_one_once_it_ended() {
+    let data = TempDir::new("agent-filled-unsized");
+    let runtime = Arc::new(MemoryRuntime::default());
+    let apps = apps(&data, &runtime);
+    let (web, worker) = ("prj_1.rev_1.web", "prj_1.rev_1.worker");
+    for id in [web, worker, "prj_2.rev_2.web"] {
+        runtime.start(&long_running(id, &data)).unwrap();
+    }
+    runtime.print(web, "four");
+    let counted = || apps.running_outputs().unwrap().into_iter().collect::<Vec<_>>();
+    let app = |outputs| ("prj_1/rev_1".to_owned(), outputs);
+    let other = ("prj_2/rev_2".to_owned(), Some(vec![0]));
+    for unsized_one in [web, worker] {
+        runtime.cannot_size_output(Some(unsized_one));
+        assert_eq!(counted(), [app(None), other.clone()], "{unsized_one}");
+    }
+    runtime.exit(worker, Some(0), "");
+    assert_eq!(counted(), [app(Some(vec![4])), other], "it ended, and its output is gone");
 }
 
 #[test]
