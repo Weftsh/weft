@@ -9,6 +9,7 @@ use super::super::unquote;
 use super::downloads::own_key;
 use super::{Job, JobStep};
 use crate::legs;
+use crate::scan::strip_hash_comments;
 
 /// The outputs of the plan job that its own steps make, beside what `cargo xtask plan` prints.
 const OF_THE_JOB: &str = "base";
@@ -24,7 +25,9 @@ pub(in super::super) fn problems(text: &str, jobs: &[Job]) -> Vec<(usize, String
             "ci.yml has no `gates` job: the required aggregator is missing (decision 0208)".into(),
         )];
     };
-    let lines: Vec<&str> = text.lines().collect();
+    // `own_key` ends a step at a comment set left of its keys, and what stands below it reads as not there (#2371).
+    let plain = strip_hash_comments(text);
+    let lines: Vec<&str> = plain.lines().collect();
     let mut found = Vec::new();
     let always =
         gates.if_condition.as_deref().is_some_and(|c| c.contains("always()") && c.contains("!cancelled()"));
@@ -114,9 +117,9 @@ fn unbased(job: &Job, lines: &[&str]) -> Option<(usize, String)> {
 }
 
 /// Whether a step's own `env`, which wins over its job's, gives `BASE`, or is written so that this cannot tell: all on
-/// the line of the key, or taken from elsewhere (`<<`).
+/// the line of the key, or taken from elsewhere (`<<`). `lines` are the workflow's, without comments.
 fn may_set_base(step: &JobStep, lines: &[&str]) -> bool {
-    let on_its_line = own_key(step, lines, "env").is_some_and(|v| !v.is_empty() && !v.starts_with('#'));
+    let on_its_line = own_key(step, lines, "env").is_some_and(|v| !v.is_empty());
     on_its_line || step.env.iter().any(|(key, _)| matches!(unquote(key).as_str(), "BASE" | "<<"))
 }
 
@@ -182,3 +185,7 @@ mod tests;
 #[cfg(test)]
 #[path = "workflows_shake_tests.rs"]
 mod shake_tests;
+
+#[cfg(test)]
+#[path = "workflows_leg_env_tests.rs"]
+mod leg_env_tests;
