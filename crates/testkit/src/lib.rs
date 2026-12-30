@@ -142,4 +142,6 @@ pub use project_stops::stopped_project;
 pub use run::{all_at_once, block_on};
 pub use stopped::told_when_stopped;
 pub use temp_dir::TempDir;
-pub use traced::{TracedEvent, TracedSpan, asks_every_time, traced, traced_through};
+pub use traced::{
+    TracedEvent, TracedSpan, heard_by, heard_through, heard_while_kept, traced, traced_through,
+};

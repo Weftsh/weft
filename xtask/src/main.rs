@@ -52,6 +52,7 @@ mod mutants;
 mod orphan_kills;
 mod other_tree;
 mod own_files_by_name;
+mod own_subscriber;
 #[cfg(test)]
 mod own_tree;
 mod own_tree_ways;

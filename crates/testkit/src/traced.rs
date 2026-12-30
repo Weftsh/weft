@@ -1,5 +1,6 @@
 //! What code under test traced (decision 0172): each event, with its fields and the spans it was in, recorded by a
-//! subscriber that is the default only on the calling thread, for as long as the code runs.
+//! subscriber that is the default only on the calling thread, for as long as the code runs. And the three ways for a test
+//! to set a subscriber of its own, which then hears every line too: [`heard_by`], [`heard_while_kept`], [`heard_through`].
 
 use std::collections::BTreeMap;
 use std::fmt::Debug;
@@ -8,6 +9,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use tracing::field::{Field, Visit};
 use tracing::instrument::WithSubscriber;
 use tracing::span::{Attributes, Id};
+use tracing::subscriber::DefaultGuard;
 use tracing::{Dispatch, Event, Subscriber};
 use tracing_subscriber::layer::{Context, SubscriberExt};
 use tracing_subscriber::registry::LookupSpan;
@@ -44,10 +46,9 @@ impl TracedEvent {
 /// Runs `code` with a recording subscriber as this thread's default, and returns what it gave back and every event
 /// it traced, in order. Work moved to another thread is not recorded: drive futures with `block_on`.
 pub fn traced<T>(code: impl FnOnce() -> T) -> (T, Vec<TracedEvent>) {
-    asks_every_time();
     let events = Arc::new(Mutex::new(Vec::new()));
     let subscriber = Registry::default().with(Recorder { events: Arc::clone(&events) });
-    let given = tracing::subscriber::with_default(subscriber, code);
+    let given = heard_by(subscriber, code);
     let recorded = std::mem::take(&mut *events.lock().unwrap_or_else(PoisonError::into_inner));
     (given, recorded)
 }
@@ -55,19 +56,37 @@ pub fn traced<T>(code: impl FnOnce() -> T) -> (T, Vec<TracedEvent>) {
 /// Runs `work` as [`traced`] runs code, whichever thread carries it on: the recorder goes with the future. What `work`
 /// starts as a task of its own is not recorded.
 pub async fn traced_through<T>(work: impl Future<Output = T>) -> (T, Vec<TracedEvent>) {
-    asks_every_time();
     let events = Arc::new(Mutex::new(Vec::new()));
     let subscriber = Registry::default().with(Recorder { events: Arc::clone(&events) });
-    let given = work.with_subscriber(subscriber).await;
+    let given = heard_through(subscriber, work).await;
     let recorded = std::mem::take(&mut *events.lock().unwrap_or_else(PoisonError::into_inner));
     (given, recorded)
 }
 
+/// Runs `code` with `subscriber` as this thread's default, and gives back what it gave.
+pub fn heard_by<T>(subscriber: impl Into<Dispatch>, code: impl FnOnce() -> T) -> T {
+    asks_every_time();
+    tracing::dispatcher::with_default(&subscriber.into(), code)
+}
+
+/// Has `subscriber` be this thread's default until what this gives is dropped.
+#[must_use = "dropped at once, nothing is heard"]
+pub fn heard_while_kept(subscriber: impl Into<Dispatch>) -> DefaultGuard {
+    asks_every_time();
+    tracing::dispatcher::set_default(&subscriber.into())
+}
+
+/// Runs `work` with `subscriber` as the default of whichever thread carries it on. What `work` starts as a task of its own
+/// is not heard, unless it is given the subscriber (`with_current_subscriber`).
+pub async fn heard_through<T>(subscriber: impl Into<Dispatch>, work: impl Future<Output = T>) -> T {
+    asks_every_time();
+    work.with_subscriber(subscriber).await
+}
+
 /// Has `tracing` ask every subscriber whether a line is wanted, and not the thread that comes to the line first: one with
 /// no subscriber says no, and then nobody else records it either. It asks so while there are two, and this is a second
-/// one, nobody's default, which lives as long as the process. [`traced`] and [`traced_through`] see to it themselves:
-/// only a test that sets a subscriber of its own calls it.
-pub fn asks_every_time() {
+/// one, nobody's default, which lives as long as the process.
+fn asks_every_time() {
     static SECOND: OnceLock<Dispatch> = OnceLock::new();
     SECOND.get_or_init(|| Dispatch::new(Registry::default()));
 }
@@ -171,6 +190,46 @@ mod tests {
             says();
         });
         assert_eq!(events.iter().map(TracedEvent::message).collect::<Vec<_>>(), ["said"]);
+    }
+
+    /// A subscriber of a test's own, and the messages it heard.
+    fn own() -> (impl Subscriber + Send + Sync, impl Fn() -> Vec<String>) {
+        let events = Arc::new(Mutex::new(Vec::<TracedEvent>::new()));
+        let subscriber = Registry::default().with(Recorder { events: Arc::clone(&events) });
+        (subscriber, move || events.lock().unwrap().iter().map(|event| event.message().to_owned()).collect())
+    }
+
+    #[test]
+    fn a_subscriber_for_a_closure_hears_a_line_another_thread_came_to_first() {
+        let (subscriber, heard) = own();
+        heard_by(subscriber, || {
+            std::thread::spawn(says).join().unwrap();
+            says();
+        });
+        says();
+        assert_eq!(heard(), ["said"]);
+    }
+
+    #[test]
+    fn a_subscriber_that_is_kept_hears_a_line_another_thread_came_to_first() {
+        let (subscriber, heard) = own();
+        let kept = heard_while_kept(subscriber);
+        std::thread::spawn(says).join().unwrap();
+        says();
+        drop(kept);
+        says();
+        assert_eq!(heard(), ["said"]);
+    }
+
+    #[test]
+    fn a_subscriber_for_a_future_hears_a_line_another_thread_came_to_first() {
+        let (subscriber, heard) = own();
+        crate::block_on(heard_through(subscriber, async {
+            std::thread::spawn(says).join().unwrap();
+            says();
+        }));
+        says();
+        assert_eq!(heard(), ["said"]);
     }
 
     #[test]

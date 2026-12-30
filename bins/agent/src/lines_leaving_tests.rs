@@ -32,7 +32,7 @@ fn on() -> LinesLeaving {
 
 /// The messages that wait after `code`, each line it writes heard by `lines`.
 fn waiting_after(lines: &LinesLeaving, code: impl FnOnce()) -> Vec<String> {
-    tracing::subscriber::with_default(subscriber(lines.clone()), code);
+    weft_testkit::heard_by(subscriber(lines.clone()), code);
     lines.held().waiting.iter().map(|line| line.message.clone()).collect()
 }
 
@@ -202,7 +202,7 @@ fn a_batch_that_is_not_taken_is_never_sent_again_and_told_of_once_a_minute_in_a_
         std::thread::scope(|scope| {
             scope.spawn(|| {
                 SENDS.set(true);
-                tracing::subscriber::with_default(subscriber(lines.clone()), || {
+                weft_testkit::heard_by(subscriber(lines.clone()), || {
                     lines.send_next(&agent.client, LinesOf::Agent, &mut lost, Duration::ZERO);
                 });
             });
@@ -244,7 +244,7 @@ fn a_control_plane_that_never_answers_a_batch_holds_up_no_job() {
     let agent = agent_of(&data, &url, weft_adapter_fakes::ScriptedRunner::default(), Arc::default());
     let lines = LinesLeaving::default();
     agent.sends_lines(&lines);
-    tracing::subscriber::with_default(subscriber(lines.clone()), || {
+    weft_testkit::heard_by(subscriber(lines.clone()), || {
         agent.run_once().unwrap();
         (0..WAITING * 2).for_each(|n| tracing::info!(n, "more than fit"));
         asks.recv_timeout(SOON).expect("a full batch goes at once");
