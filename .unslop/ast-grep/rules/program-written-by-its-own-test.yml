@@ -7,52 +7,157 @@ note: |
   the kernel runs no file that somebody has open to write (#993, #2222). A rename does not help: it is the same file. So a
   child writes the program. It shows only now and then, where tests share a process (`cargo xtask shake`, `cargo test`)
   or the code under test starts programs on threads of its own.
-  Not seen here: a mode that is set in another function than the one that writes the file.
+  A file counts as made a program where one function opens it to write and gives it a mode its owner may run it by, both
+  by the same path (`path`, `&path`, `dir.join(path)`), or through the open file. A mode that is only compared with, or
+  that a folder beside it is given, is none.
+  Not seen here: a mode that is set in another function than the one that writes the file, or comes from another file; a
+  path that goes by one name as the file is written and by another as it gets its mode, also after a rename; a mode with
+  a bit more than who may do what (`0o4755`), or put together (`mode | 0o111`); and a program copied from a path that
+  does not say it is one, with no mode given (`fs::copy(shell, &at)`).
+utils:
+  first: { nthChild: { position: 1, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } } }
+  second: { nthChild: { position: 2, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } } }
+  # A mode with which its owner may run the file.
+  runs: { kind: integer_literal, regex: '^0o0?[1357][0-7]{2}(_?u32)?$' }
+  # The same by the name a `let` of the function or a `const` of the file gave it.
+  runs-by-name:
+    kind: identifier
+    pattern: $MODE
+    any:
+      - inside:
+          stopBy: end
+          kind: function_item
+          has:
+            stopBy: end
+            kind: let_declaration
+            all:
+              - has: { field: pattern, any: [{ pattern: $MODE }, { has: { stopBy: end, pattern: $MODE } }] }
+              - has: { field: value, any: [{ matches: runs }, { kind: tuple_expression, has: { matches: runs } }] }
+      - inside:
+          stopBy: end
+          kind: source_file
+          has:
+            stopBy: end
+            any: [{ kind: const_item }, { kind: static_item }]
+            all: [{ has: { field: name, pattern: $MODE } }, { has: { field: value, matches: runs } }]
+  mode: { any: [{ matches: runs }, { matches: runs-by-name }] }
+  # A mode that is given, and not one that is compared with or masked by: `from_mode(0o755)`, `perms.set_mode(0o755)`.
+  gives:
+    kind: call_expression
+    all:
+      - has: { field: function, regex: '(^|::)from_mode$|\.(set_mode|mode)$' }
+      - has: { field: arguments, has: { matches: mode } }
+  # The permissions handed over give it: where they stand, or by a name that was bound to it or had it set.
+  permissions:
+    any:
+      - matches: gives
+      - has: { stopBy: end, matches: gives }
+      - matches: permissions-by-name
+      - has: { stopBy: end, matches: permissions-by-name }
+  permissions-by-name:
+    kind: identifier
+    pattern: $PERMISSIONS
+    inside:
+      stopBy: end
+      kind: function_item
+      has:
+        stopBy: end
+        any:
+          - kind: let_declaration
+            all:
+              - has: { field: pattern, any: [{ pattern: $PERMISSIONS }, { has: { stopBy: end, pattern: $PERMISSIONS } }] }
+              - has: { field: value, any: [{ matches: gives }, { has: { stopBy: end, matches: gives } }] }
+          - matches: gives
+            has: { field: function, has: { field: value, pattern: $PERMISSIONS } }
+  # A path, with or without its `&`.
+  path:
+    any:
+      - { kind: reference_expression, has: { field: value, pattern: $PATH } }
+      - { not: { kind: reference_expression }, pattern: $PATH }
+  # The same in a folder, for a function of the test's own that takes it from there: `dir.join("tool")` for `"tool"`.
+  joined:
+    any:
+      - matches: join
+      - { kind: reference_expression, has: { field: value, matches: join } }
+  join:
+    kind: call_expression
+    all:
+      - has: { field: function, regex: '\.join$' }
+      - has: { field: arguments, has: { all: [{ matches: first }, { matches: path }] } }
+  # The file at that path is open to write in this process, by `std::fs`, `tokio::fs`, the bare name or a method.
+  opened:
+    kind: call_expression
+    any:
+      - all: [{ matches: opens-first }, { has: { field: arguments, has: { all: [{ matches: first }, { matches: path }] } } }]
+      - all: [{ matches: opens-second }, { has: { field: arguments, has: { all: [{ matches: second }, { matches: path }] } } }]
+  opened-joined:
+    kind: call_expression
+    any:
+      - all: [{ matches: opens-first }, { has: { field: arguments, has: { all: [{ matches: first }, { matches: joined }] } } }]
+      - all: [{ matches: opens-second }, { has: { field: arguments, has: { all: [{ matches: second }, { matches: joined }] } } }]
+  opens-first: { has: { field: function, regex: '(^|::|\.)write$|(^|::)File::(create|create_new)$|\.open$' } }
+  opens-a-file: { kind: call_expression, has: { field: function, regex: '(^|::)File::(create|create_new)$|\.open$' } }
+  opens-second: { has: { field: function, regex: '(^|::|\.)copy$' } }
+  of-the-system: { regex: '"/(usr/)?(local/)?s?bin/|CARGO_BIN_EXE_' }
+  of-the-system-by-name:
+    any:
+      - matches: bound-to-the-system
+      - { kind: reference_expression, has: { field: value, matches: bound-to-the-system } }
+  bound-to-the-system:
+    kind: identifier
+    pattern: $FROM
+    inside:
+      stopBy: end
+      kind: function_item
+      has:
+        stopBy: end
+        kind: let_declaration
+        all:
+          - has: { field: pattern, any: [{ pattern: $FROM }, { has: { stopBy: end, pattern: $FROM } }] }
+          - has: { field: value, matches: of-the-system }
 rule:
   any:
-    # A script spelled out where it is written and made a program: `write(&at, "#!/bin/sh ..")` and `0o755` in one function.
-    - any: [{ kind: string_literal }, { kind: raw_string_literal }]
-      regex: '^b?r?#*"#!'
-      inside:
-        stopBy: end
-        kind: function_item
-        all:
-          - has: { stopBy: end, kind: integer_literal, regex: '^0o7[0-7]{2}$' }
-          - has: { stopBy: end, kind: call_expression, has: { field: function, regex: '(^|::|\.)(write|write_all)$' } }
+    # A file written or copied, and made a program by the same path, in either order and by whatever functions:
+    # `set_permissions(&at, ..)`, `self.set_mode(&at, 0o755)`.
+    - kind: call_expression
+      all:
+        - any:
+            - all:
+                - has: { field: function, regex: '(^|::)set_permissions$' }
+                - has: { field: arguments, has: { all: [{ matches: second }, { matches: permissions }] } }
+            - all:
+                - has: { field: function, regex: '(^|::|\.)(set_mode|mode|chmod)$' }
+                - has: { field: arguments, has: { all: [{ matches: second }, { matches: mode }] } }
+        - any:
+            - all:
+                - has: { field: arguments, has: { all: [{ matches: first }, { matches: path }] } }
+                - inside: { stopBy: end, kind: function_item, has: { stopBy: end, any: [{ matches: opened }, { matches: opened-joined }] } }
+            - all:
+                - has: { field: arguments, has: { all: [{ matches: first }, { matches: joined }] } }
+                - inside: { stopBy: end, kind: function_item, has: { stopBy: end, matches: opened } }
+    # The same by the file that is open.
+    - kind: call_expression
+      all:
+        - has: { field: function, regex: '\.set_permissions$' }
+        - has: { field: arguments, has: { matches: permissions } }
+        - inside: { stopBy: end, kind: function_item, has: { stopBy: end, matches: opens-a-file } }
+    # Its mode given as it is opened.
+    - kind: call_expression
+      all:
+        - matches: gives
+        - has: { field: function, regex: '\.mode$' }
+        - inside: { stopBy: end, kind: function_item, has: { stopBy: end, kind: call_expression, has: { field: function, regex: '\.open$' } } }
     # A program of the system, or one of ours, copied: its mode comes with it.
     - kind: call_expression
       all:
-        - has: { field: function, regex: '(^|::)fs::copy$' }
-        - has: { field: arguments, regex: '"/(usr/)?(local/)?s?bin/|CARGO_BIN_EXE_' }
-    # A file written or copied, and then made a program by the same path.
-    - any: [{ kind: expression_statement }, { kind: let_declaration, has: { field: pattern, regex: ^_ } }]
-      all:
-        - has: { stopBy: end, kind: integer_literal, regex: '^0o7[0-7]{2}$' }
-        - any:
-            - has: { stopBy: end, pattern: 'std::fs::set_permissions($PATH, $$$)' }
-            - has: { stopBy: end, pattern: 'fs::set_permissions($PATH, $$$)' }
-        - follows:
-            stopBy: end
-            all:
-              - any: [{ kind: expression_statement }, { kind: let_declaration, has: { field: pattern, regex: ^_ } }]
-              - any:
-                  - has: { stopBy: end, pattern: 'std::fs::write($PATH, $$$)' }
-                  - has: { stopBy: end, pattern: 'fs::write($PATH, $$$)' }
-                  - has: { stopBy: end, pattern: 'std::fs::copy($FROM, $PATH)' }
-                  - has: { stopBy: end, pattern: 'fs::copy($FROM, $PATH)' }
-    # Its mode is set through the permissions it has.
-    - kind: call_expression
-      all:
-        - pattern: '$PERMISSIONS.set_mode($MODE)'
-        - has: { field: arguments, has: { kind: integer_literal, regex: '^0o7[0-7]{2}$' } }
-        - inside:
-            stopBy: end
-            kind: function_item
-            has: { stopBy: end, kind: call_expression, has: { field: function, regex: '(^|::)fs::(write|copy)$' } }
-# Not mended yet, each under the issue that does it.
+        - has: { field: function, regex: '(^|::)copy$' }
+        - has: { field: arguments, has: { all: [{ matches: first }, { any: [{ matches: of-the-system }, { matches: of-the-system-by-name }] }] } }
 ignores:
+  # No tests: what Weft itself unpacks of a release, and of a tool, on a server.
+  - "bins/agent/src/release_check.rs"
+  - "crates/adapters/toolchains/src/programs.rs"
+  # Not mended yet, each under the issue that does it.
   # #2260
-  - "crates/folders/src/copy_tests.rs"
   - "crates/adapters/buildah/src/testing.rs"
   - "crates/adapters/process/src/lib_tests.rs"
   - "crates/adapters/toolchains/src/lib_tests.rs"
@@ -78,7 +183,6 @@ ignores:
   - "crates/application/src/install_uninstall_tests.rs"
   # #2262
   - "bins/agent/src/archive_tests.rs"
-  - "bins/agent/src/folder_tests.rs"
   - "bins/agent/src/nofile_limit.rs"
   - "bins/cli/src/install_mac_tests.rs"
   - "bins/cli/src/install_signature_tests.rs"

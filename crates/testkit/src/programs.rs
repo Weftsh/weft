@@ -34,6 +34,15 @@ mod tests {
     use super::*;
     use crate::TempDir;
 
+    /// Says that it is over when it is let go, also by a panic: the threads that wait for it would go on for ever.
+    struct Ends<'a>(&'a AtomicBool);
+
+    impl Drop for Ends<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
+
     /// As in one process with other tests, each of which starts programs all the time.
     #[test]
     fn a_program_can_be_run_as_soon_as_it_is_made_whatever_else_is_started() {
@@ -41,6 +50,7 @@ mod tests {
         let [written, copied] = ["written", "copied"].map(|name| dir.path().join(name));
         let over = AtomicBool::new(false);
         let refused: Vec<_> = std::thread::scope(|threads| {
+            let _ends = Ends(&over);
             for _ in 0..4 {
                 threads.spawn(|| {
                     while !over.load(Ordering::Relaxed) {
@@ -54,9 +64,7 @@ mod tests {
                 copy_program(&written, &copied);
                 [ran, Command::new(&copied).status()]
             };
-            let refused = (0..300).flat_map(run).filter_map(Result::err).collect();
-            over.store(true, Ordering::Relaxed);
-            refused
+            (0..300).flat_map(run).filter_map(Result::err).collect()
         });
         assert!(refused.is_empty(), "{} of 600: {}", refused.len(), refused[0]);
     }
