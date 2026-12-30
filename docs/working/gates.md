@@ -28,7 +28,8 @@
 | Marketing site (`web/site`) and the docs it renders at /docs: build, the scenarios in `specs/features/site/` (Playwright: every call to action sends its event, copy rules, attribution, every link in the guides leads somewhere, axe at desktop and phone widths, no sideways scroll, plus WEF-84 guardrails via `@weft/guardrails`), Lighthouse as a phone (performance and accessibility ≥ 95, LCP < 1.5 s) on every page a change can move: a guide alone moves only the page it renders at, `README.md` moves `/docs`, the agent skill (served as text), `docs/openapi.json`, `site_tools.txt`, the domain's cron parser and what answers the tools' pages none (`xtask/src/site.rs`) | | When `web/site`, `specs/features/site/`, `skills/`, `docs/quick-start.md`, `docs/guide.md`, `docs/self-hosting.md`, `README.md`, production's Caddyfile, `docs/openapi.json`, `bins/cli/src/site_tools.txt`, `crates/domain/src/cron*` (what the cron page is held to), the control plane's `/api/tools/*` handlers, `crates/adapters/config-vercel`, what the web packages share, or how the web gates run changed |
 
 A check that reads another program's language (shell, Python) is compared with that program in its own test, on lines the
-test puts together; copy `xtask/src/e2e_env_bash_tests.rs`.
+test puts together: for one line of shell copy `xtask/src/e2e_env_bash_tests.rs`; for whole scripts call `Check` of
+`xtask/src/asks_bash.rs`, as `xtask/src/tools_lib_quotes_bash_tests.rs` does.
 
 **A new check is tried on its mistake written the other ways too**, each a case of its tests: bound to a name first, handed
 to another function, with one more step behind it, in a macro, last in a `case` arm, over several lines, as a path from
