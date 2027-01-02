@@ -6046,6 +6046,13 @@
               }
             ]
           },
+          "analytics_id": {
+            "description": "The team's id in product analytics (decision 0028): made of a number alone, so it names nobody, and\nthe dashboard identifies itself with it there, joining its pageviews to the team's events\n(issue 2573). A control plane from before this said it leaves it out.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "apps_domain": {
             "description": "The domain this control plane's projects get their addresses under (`WEFT_PLATFORM_DOMAIN`): production answers at\n`<project>-<scope>.<domain>`. A control plane from before this said it leaves it out.",
             "type": [

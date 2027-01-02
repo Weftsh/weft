@@ -221,6 +221,9 @@ export interface WhoAmI {
   readonly operator: boolean;
   /** The team the request acts for. */
   readonly team?: string;
+  /** The team's id in product analytics (decision 0028): made of a number alone, so it names nobody, and the
+   * dashboard identifies itself with it there, joining its pageviews to the team's events (issue 2573). */
+  readonly analytics_id?: string;
   /** True when this control plane bills each team for its plan (decision 0087). */
   readonly bills?: boolean;
   /** True when this control plane mails alerts (decision 0100). */

@@ -1,6 +1,8 @@
 //! Product analytics (decision 0028): every successful operation is an event named by its id in the contract
 //! (the PRD's gate, "PostHog event for every new user action"), and the funnel's steps the control plane sees
-//! (`signed_in`, `server_connected`, `live_url`). The same layer keeps the audit trail (`crate::audit`): every change
+//! (`signed_in`, `user_signed_up`, `server_connected`, `live_url`). Every event is tagged with the product,
+//! the app, this control plane's environment and the release it runs (issue 2573), as the frontends tag
+//! theirs, so an event is never read as another product's or another build's. The same layer keeps the audit trail (`crate::audit`): every change
 //! a person makes goes in the activity log under who made it (decision 0029), and every request refused (0190). Off unless the operator sets a PostHog key: a self-hosted
 //! control plane sends nothing anywhere. Events go by team, under an id that says nothing of who it is
 //! (`crate::analytics_id`), never by a person's name or login, and are sent on the side: a failure is logged and changes
@@ -52,10 +54,18 @@ impl<S: Stores> AppState<S> {
         &self,
         team: &TeamId,
         event: &str,
-        properties: BTreeMap<String, Property>,
+        mut properties: BTreeMap<String, Property>,
         numbers: BTreeMap<String, u64>,
     ) {
         let Some(analytics) = self.analytics.clone() else { return };
+        // Every event says which product and app sent it, in which environment, under which release
+        // (issue 2573) — unless the event itself says otherwise, which none does today.
+        properties.entry("product".to_owned()).or_insert_with(|| "weft".into());
+        properties.entry("app".to_owned()).or_insert_with(|| "weft".into());
+        properties.entry("environment".to_owned()).or_insert_with(|| self.environment.into());
+        properties
+            .entry("release".to_owned())
+            .or_insert_with(|| Property::release(weft_contracts::release()));
         let captured = Captured {
             event: event.to_owned(),
             distinct_id: self.analytics_id(team).to_string(),

@@ -50,6 +50,9 @@ pub struct Config {
     /// Where product analytics go (`WEFT_POSTHOG_KEY`, and `WEFT_POSTHOG_HOST`, PostHog's US instance by
     /// default) (decision 0028): the hosted control plane's; without a key nothing is sent anywhere.
     pub posthog: Option<PostHogSettings>,
+    /// Which environment this control plane is (`WEFT_ENVIRONMENT`), in the word product analytics tags
+    /// every event with (issue 2573): `production` unless it says `preview` or `development`.
+    pub environment: &'static str,
     /// A GitHub token that may comment on the team's pull requests (`WEFT_GITHUB_TOKEN`; "Pull requests:
     /// write"), so each gets its preview's link (decision 0032); without one, nothing is commented.
     pub github_token: Option<String>,
@@ -353,7 +356,19 @@ impl Config {
                 host: get("WEFT_POSTHOG_HOST").unwrap_or_else(|| "https://us.i.posthog.com".to_owned()),
                 key,
             }),
+            environment: environment(get("WEFT_ENVIRONMENT")),
         })
+    }
+}
+
+/// `WEFT_ENVIRONMENT`: which environment this is, in the word analytics tags its events with: `preview` or
+/// `development` where it says so, and `production` otherwise — a control plane serving teams is in
+/// production until it says it is not.
+fn environment(raw: Option<String>) -> &'static str {
+    match raw.as_deref().map(str::trim) {
+        Some("preview") => "preview",
+        Some("development") => "development",
+        _ => "production",
     }
 }
 

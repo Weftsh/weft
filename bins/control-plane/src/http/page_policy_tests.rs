@@ -17,9 +17,13 @@ const RED: &str = "'sha256-FcQqt3aNlV7AZnGV4zkQRVeCeJOxbMPnQSx258L803E='";
 const SEGOE: &str = "'sha256-1K6ehTZJOz8LJC5stLUXYxhQZSGcP1+qeB0OLv22rDk='";
 
 fn policy(html: &str) -> String {
+    policy_with(html, None)
+}
+
+fn policy_with(html: &str, analytics: Option<&str>) -> String {
     let domains =
         weft_contracts::Domains { platform: "weft.test".into(), previews: "preview.weft.test".into() };
-    OnDisk(html.into()).policy(&domains).to_str().unwrap().to_owned()
+    OnDisk(html.into()).policy(&domains, analytics).to_str().unwrap().to_owned()
 }
 
 fn set(texts: &[&str]) -> std::collections::BTreeSet<String> {
@@ -39,6 +43,21 @@ fn names_each_inline_script_and_style_by_its_hash_and_nothing_inline_else() {
              connect-src 'self' https://*.weft.test https://*.preview.weft.test; object-src 'none'; base-uri 'none'; \
              form-action 'self'; frame-ancestors 'none'"
         )
+    );
+}
+
+#[test]
+fn names_the_analytics_origin_for_connecting_where_the_control_plane_sends_its_own() {
+    let html = "<html><head></head><body>Projects</body></html>";
+    assert!(
+        policy_with(html, Some("https://us.i.posthog.com")).contains(
+            "connect-src 'self' https://*.weft.test https://*.preview.weft.test https://us.i.posthog.com;"
+        ),
+        "the dashboard may send its pageviews where the control plane sends its events"
+    );
+    assert!(
+        !policy(html).contains("posthog"),
+        "with no analytics set, no origin outside the platform's own is named"
     );
 }
 

@@ -140,6 +140,12 @@ pub struct Parts<S: Stores> {
     pub(crate) mailer: Option<Arc<dyn crate::alerts::SendMail>>,
     /// Where product analytics go (decision 0028); `None` sends nothing anywhere.
     pub(crate) analytics: Option<Arc<dyn crate::analytics::Capture>>,
+    /// Which environment this control plane is, in the word every analytics event is tagged with
+    /// (issue 2573).
+    pub(crate) environment: &'static str,
+    /// The origin product analytics are sent to, which the dashboard's pages may call (issue 2573); `None`
+    /// where analytics are off, and the dashboard's policy then names no origin outside itself.
+    pub(crate) analytics_origin: Option<String>,
     /// Takes the lines servers send of Weft's own programs (decision 0262); `None` while the control plane does not send
     /// its own.
     pub server_lines: Option<Arc<crate::server_lines::ServerLines>>,
@@ -278,6 +284,8 @@ impl<S: Stores> AppState<S> {
             app_pull_requests: None,
             mailer: None,
             analytics: None,
+            environment: config.environment,
+            analytics_origin: config.posthog.as_ref().map(|posthog| posthog.host.clone()),
             server_lines: None,
             ssh_keys: Arc::new(Ed25519SshKeys),
             shell: Shell::over_ssh(config.private_ssh),

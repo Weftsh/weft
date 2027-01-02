@@ -6,6 +6,21 @@ use crate::http::router;
 use crate::http::team_tests::member_of;
 use crate::http::tests::{TOKEN, call, state};
 
+/// Whoami hands the dashboard the team's analytics id (issue 2573): the very id the team's events go under,
+/// made of a number alone, so the dashboard can identify itself there without naming anybody.
+#[tokio::test]
+async fn whoami_says_the_teams_analytics_id() {
+    let state = state();
+    let expected = state.analytics_id(&TeamId::first()).to_string();
+    let app = router(state.clone());
+    let member = member_of(&state, TeamId::first().as_str(), "octocat").await;
+    for token in [TOKEN, &member] {
+        let (status, me) = call(&app, Method::GET, "/v1/me", None, Some(token)).await;
+        assert_eq!(status, StatusCode::OK, "{me}");
+        assert_eq!(me["analytics_id"], expected, "{me}");
+    }
+}
+
 /// What the dashboard says a new project will answer under: this control plane's own domain, never the hosted Weft's.
 #[tokio::test]
 async fn whoami_says_the_domain_apps_answer_under_to_whoever_is_signed_in_and_to_nobody_else() {

@@ -56,6 +56,25 @@ async fn counts_an_operation_that_succeeds_for_the_team_and_one_that_fails_not_a
     assert_eq!(named(&events, "projects.get").len(), 1);
 }
 
+/// Every event, the funnel's and the operations' alike, says which product and app sent it, in which
+/// environment, under which release (issue 2573), as the frontends' events say of themselves.
+#[tokio::test]
+async fn tags_every_event_with_product_app_environment_and_release() {
+    let analytics = RecordingAnalytics::default();
+    let state = state().with_analytics(analytics.clone());
+    let app = router(state);
+    let shop = json!({"name": "shop", "repo": "acme/shop"});
+    call(&app, Method::POST, "/v1/projects", Some(shop), Some(TOKEN)).await;
+    let events = captured(&analytics).await;
+    assert!(!events.is_empty(), "an operation was counted");
+    for event in &events {
+        assert_eq!(event.properties["product"], "weft", "{}", event.event);
+        assert_eq!(event.properties["app"], "weft", "{}", event.event);
+        assert_eq!(event.properties["environment"], "production", "{}", event.event);
+        assert_eq!(event.properties["release"], weft_contracts::release().as_str(), "{}", event.event);
+    }
+}
+
 #[tokio::test]
 async fn sends_the_funnel_steps_a_server_and_a_first_live_url_make() {
     let analytics = RecordingAnalytics::default();

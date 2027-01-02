@@ -110,6 +110,10 @@ async fn a_credit_is_told_as_the_events_is() {
     let known_by = |name: &str| world.state.analytics_id(&TeamId::own(&login(name)));
     let made = world.stripe.balance_credits().into_values().next().unwrap();
     let properties = [
+        ("app", "weft".into()),
+        ("environment", "production".into()),
+        ("product", "weft".into()),
+        ("release", Property::release(weft_contracts::release())),
         ("referred_team", known_by("hubot").into()),
         ("amount_cents", "500".into()),
         ("stripe_balance_tx", Property::outside(Outside::StripePayment, made)),

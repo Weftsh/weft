@@ -60,6 +60,8 @@ impl<S: Stores> Clone for Parts<S> {
             app_pull_requests: self.app_pull_requests.clone(),
             mailer: self.mailer.clone(),
             analytics: self.analytics.clone(),
+            environment: self.environment,
+            analytics_origin: self.analytics_origin.clone(),
             server_lines: self.server_lines.clone(),
             ssh_keys: Arc::clone(&self.ssh_keys),
             shell: self.shell.clone(),

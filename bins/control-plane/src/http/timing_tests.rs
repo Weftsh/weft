@@ -59,7 +59,7 @@ async fn nothing_but_an_operation_tells_how_long_it_took() {
 }
 
 #[tokio::test]
-async fn an_operations_event_carries_its_times_as_numbers_and_nothing_else_new() {
+async fn an_operations_event_carries_its_times_as_numbers_and_no_other_property_of_its_own() {
     let analytics = RecordingAnalytics::default();
     let app = router(state().with_analytics(analytics.clone()));
     assert_eq!(ask(&app, Method::GET, "/v1/projects", TOKEN).await.status, StatusCode::OK);
@@ -70,6 +70,9 @@ async fn an_operations_event_carries_its_times_as_numbers_and_nothing_else_new()
     let [event] = events.as_slice() else { panic!("one event: {events:?}") };
     let named: Vec<&str> = event.properties.keys().map(String::as_str).collect();
     let numbers: Vec<&str> = event.numbers.keys().map(String::as_str).collect();
-    assert_eq!((event.event.as_str(), named), ("projects.list", vec!["by"]));
+    assert_eq!(
+        (event.event.as_str(), named),
+        ("projects.list", vec!["app", "by", "environment", "product", "release"])
+    );
     assert_eq!(numbers, ["database_ms", "database_statements", "took_ms"]);
 }

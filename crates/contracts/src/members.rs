@@ -86,6 +86,11 @@ pub struct WhoAmI {
     /// The team the request acts for. A control plane from before this said it leaves it out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team: Option<String>,
+    /// The team's id in product analytics (decision 0028): made of a number alone, so it names nobody, and
+    /// the dashboard identifies itself with it there, joining its pageviews to the team's events
+    /// (issue 2573). A control plane from before this said it leaves it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub analytics_id: Option<String>,
     /// For an agent token: its id, name, and what it reaches, as `tokens.list` shows it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<crate::TokenView>,

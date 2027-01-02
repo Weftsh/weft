@@ -44,6 +44,12 @@ impl Property {
         Self(format!("{}.{:02}", cents / 100, cents % 100))
     }
 
+    /// The release of Weft itself that sent the event (a version and the commit it was built from, both
+    /// Weft's own words, naming nobody): which build a thing happened under (issue 2573).
+    pub fn release(text: impl Into<String>) -> Self {
+        Self(text.into())
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -141,6 +147,9 @@ never_from!(String, &'static String, TeamId, &'static TeamId, GitHubLogin, &'sta
 /// The funnel steps the control plane sees, after the site's visit and CTA click.
 pub mod funnel {
     pub const SIGNED_IN: &str = "signed_in";
+    /// A new account's creation: a sign-in that lands a person on a first team they were not on before
+    /// (issue 2573). `SIGNED_IN` fires on every sign-in; this one only on the first.
+    pub const USER_SIGNED_UP: &str = "user_signed_up";
     pub const SERVER_CONNECTED: &str = "server_connected";
     pub const LIVE_URL: &str = "live_url";
 }

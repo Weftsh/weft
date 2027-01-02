@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use weft_adapter_fakes::{ManualClock, RecordingAnalytics};
 use weft_application::NewProject;
-use weft_domain::{AgentReport, Captured, ProductionAlias, RevisionStatus, ServerId, TeamId};
+use weft_domain::{AgentReport, Captured, ProductionAlias, Property, RevisionStatus, ServerId, TeamId};
 use weft_ports::{Analytics, AnalyticsError, DeploymentStore, ServerStore};
 use weft_testkit::{deployment_store::revision, traced_through};
 
@@ -72,17 +72,26 @@ async fn two_control_planes_on_one_store_say_each_team_once_a_day() {
 
 /// All an event carries is compared, so one that also held a login, an app's name or an address fails here.
 #[tokio::test]
-async fn an_event_goes_under_its_teams_id_and_says_three_things_as_text() {
+async fn an_event_goes_under_its_teams_id_and_says_its_three_things_as_text_with_the_tags_on_every_event() {
     let (state, _) = control_plane().await;
     let heard = RecordingAnalytics::default();
     let state = state.with_analytics(heard.clone());
     pass(&state).await;
     let said = sent(&heard).await;
-    let properties = [("live_apps", "1"), ("paying", "false"), ("servers", "1")]
-        .map(|(name, value)| (name.to_owned(), value.into()));
+    let mut properties: BTreeMap<String, Property> = [
+        ("app", "weft"),
+        ("environment", "production"),
+        ("live_apps", "1"),
+        ("paying", "false"),
+        ("product", "weft"),
+        ("servers", "1"),
+    ]
+    .map(|(name, value)| (name.to_owned(), value.into()))
+    .into();
+    properties.insert("release".to_owned(), Property::release(weft_contracts::release()));
     for event in &said {
         assert_eq!(event.event, "team_active");
-        assert_eq!(event.properties, BTreeMap::from(properties.clone()));
+        assert_eq!(event.properties, properties);
         assert_eq!(event.numbers, BTreeMap::new());
     }
     // Whatever analytics know a team by, these are under it as every other event is.
