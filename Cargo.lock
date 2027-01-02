@@ -5221,6 +5221,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "weft-pixel"
+version = "0.0.0"
+dependencies = [
+ "weft-domain",
+ "weft-os",
+ "weft-testkit",
+]
+
+[[package]]
 name = "weft-ports"
 version = "0.0.0"
 dependencies = [

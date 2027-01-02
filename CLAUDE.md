@@ -99,6 +99,7 @@ edited. Every operation is one entry in `weft_contracts::OPERATIONS`, which the 
 - `bins/agent`: The agent on each customer server
 - `bins/cli`: The `weft` command
 - `bins/control-plane`: The control plane
+- `bins/pixel`: The X pixel put into a folder of pages a workflow built
 - `bins/router`: The edge on each customer server
 - `crates/adapters/acme`: CertificateAuthority over ACME
 - `crates/adapters/buildah`: ImageBuilder over buildah

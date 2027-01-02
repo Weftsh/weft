@@ -239,7 +239,17 @@ impl Agent {
             worker_only: *worker_only,
             deployment: crate::vercel_vars::deployment(&job.work),
         };
-        take_build(run_build(&request, &tools), cache, workdir, worked)
+        let built = take_build(run_build(&request, &tools), cache, workdir, worked)?;
+        // The X pixel the project's variables ask for (decision 2578) goes in now, with every page the build
+        // leaves written: in the build's own folder, which is the deployment's and never committed, so no
+        // page of the project's repository ever carries it.
+        if let Some(spec) = &built
+            && let Some(id) = env.get(crate::pixel::VARIABLE)
+        {
+            let dir = root.as_ref().map_or_else(|| workdir.to_path_buf(), |root| workdir.join(root.as_str()));
+            crate::pixel::put(spec, &dir, id, &said)?;
+        }
+        Ok(built)
     }
 }
 

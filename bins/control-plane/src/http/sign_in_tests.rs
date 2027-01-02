@@ -35,6 +35,7 @@ pub(super) fn state() -> AppState<InMemory> {
         release_version: "0.1.0".to_owned(),
         freeze_previews_after: Some(900),
         posthog: None,
+        environment: "production",
         github_token: None,
         dashboard_dir: None,
         cloud_apis: crate::config::CloudApis::default(),
@@ -237,7 +238,7 @@ async fn keeps_where_someone_came_from_through_sign_in() {
     let events = analytics.captured();
     let signed = events.iter().find(|e| e.event == "signed_in").expect("signed_in");
     let keys: Vec<&str> = signed.properties.keys().map(String::as_str).collect();
-    assert_eq!(keys, ["ref", "utm_campaign", "utm_source"]);
+    assert_eq!(keys, ["app", "environment", "product", "ref", "release", "utm_campaign", "utm_source"]);
     assert_eq!(signed.properties["ref"], "https://news.example");
     let identify = events.iter().find(|e| e.event == "$identify").expect("$identify");
     assert_eq!(identify.properties["$anon_distinct_id"], "019b5400-7c1a-7d3e-9f42-5b8e0c6a1d27");

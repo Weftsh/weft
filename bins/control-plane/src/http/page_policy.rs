@@ -41,10 +41,12 @@ impl OnDisk {
     }
 
     /// The page's policy: its own inline scripts and styles, and nothing else inline, reading from here and from the
-    /// routers that serve apps on `domains`.
-    pub(super) fn policy(&self, domains: &Domains) -> HeaderValue {
-        std::str::from_utf8(&self.0)
-            .map_or(HeaderValue::from_static(NOT_A_PAGE), |html| of_inline(&Inline::read(html), domains))
+    /// routers that serve apps on `domains`, and sending its product analytics to `analytics` where the control
+    /// plane sends its own (issue 2573); without one, no origin outside itself is named for connecting.
+    pub(super) fn policy(&self, domains: &Domains, analytics: Option<&str>) -> HeaderValue {
+        std::str::from_utf8(&self.0).map_or(HeaderValue::from_static(NOT_A_PAGE), |html| {
+            of_inline(&Inline::read(html), domains, analytics)
+        })
     }
 
     pub(super) fn into_bytes(self) -> Vec<u8> {
@@ -52,15 +54,16 @@ impl OnDisk {
     }
 }
 
-fn of_inline(inline: &Inline, domains: &Domains) -> HeaderValue {
+fn of_inline(inline: &Inline, domains: &Domains, analytics: Option<&str>) -> HeaderValue {
     let named = |texts: &BTreeSet<String>| {
         texts.iter().map(|text| format!(" '{}'", weft_adapter_crypto::csp_hash(text))).collect::<String>()
     };
     let attributes = if inline.style_attributes.is_empty() { "" } else { " 'unsafe-hashes'" };
     let styles: BTreeSet<String> = inline.styles.union(&inline.style_attributes).cloned().collect();
+    let analytics = analytics.map(|origin| format!(" {origin}")).unwrap_or_default();
     let policy = format!(
         "default-src 'self'; script-src 'self'{scripts}; style-src 'self'{attributes}{styles}; connect-src 'self' \
-         https://*.{platform} https://*.{previews}; object-src 'none'; base-uri 'none'; form-action 'self'; \
+         https://*.{platform} https://*.{previews}{analytics}; object-src 'none'; base-uri 'none'; form-action 'self'; \
          frame-ancestors 'none'",
         scripts = named(&inline.scripts),
         styles = named(&styles),

@@ -10,6 +10,7 @@ pub(super) fn sample() -> WhoAmI {
         login: None,
         operator: false,
         team: Some(TeamId::demo().to_string()),
+        analytics_id: None,
         agent: None,
         bills: false,
         mails: false,

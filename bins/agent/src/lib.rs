@@ -58,6 +58,7 @@ mod not_yet;
 mod one_off;
 mod owed;
 mod pinned;
+mod pixel;
 mod preload;
 mod release_check;
 pub mod releases;

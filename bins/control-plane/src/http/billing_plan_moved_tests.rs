@@ -79,10 +79,14 @@ fn properties(
     discounted: &'static str,
 ) -> BTreeMap<String, Property> {
     [
+        ("app", "weft".into()),
         ("currency", "USD".into()),
         ("discounted", discounted.into()),
+        ("environment", "production".into()),
         ("interval", "month".into()),
         ("monthly_usd", monthly_usd.into()),
+        ("product", "weft".into()),
+        ("release", Property::release(weft_contracts::release())),
         ("servers", servers.into()),
     ]
     .map(|(name, value)| (name.to_owned(), value))

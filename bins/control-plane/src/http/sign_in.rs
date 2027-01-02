@@ -219,6 +219,10 @@ async fn callback<S: Stores>(
             .unwrap_or_else(|error| {
                 tracing::warn!(login = %user.login, %error, "a sign-in's referral was not looked at to the end");
             });
+        // A first team is a new account (issue 2573): `signed_in` fires on every sign-in, this one only here.
+        if new_team {
+            state.capture(team, weft_domain::funnel::USER_SIGNED_UP, std::collections::BTreeMap::new());
+        }
         signed_in_event(&state, team, from);
     }
     let next = landing(&next, &on);

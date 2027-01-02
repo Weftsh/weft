@@ -41,8 +41,9 @@ pub(super) async fn serve<S: Stores>(
     }
     let Some(root) = &state.dashboard else { return not_installed(path) };
     let domains = &state.domains;
-    let Some(relative) = relative(path) else { return not_found(root, &method, domains).await };
-    let response = match file(root, &relative, &asked, domains).await {
+    let analytics = state.analytics_origin.as_deref();
+    let Some(relative) = relative(path) else { return not_found(root, &method, domains, analytics).await };
+    let response = match file(root, &relative, &asked, domains, analytics).await {
         Some(found) => found,
         // `/project` is the folder `project/`, as the export writes it: there, keeping the query.
         None if !path.ends_with('/')
@@ -52,7 +53,7 @@ pub(super) async fn serve<S: Stores>(
             return (StatusCode::PERMANENT_REDIRECT, [(header::LOCATION, format!("{path}/{query}"))])
                 .into_response();
         }
-        None => return not_found(root, &method, domains).await,
+        None => return not_found(root, &method, domains, analytics).await,
     };
     if method == Method::HEAD {
         let (parts, _) = response.into_parts();
@@ -67,7 +68,13 @@ const COPIES: [(&str, &str); 2] = [("br", "br"), ("gz", "gzip")];
 
 /// The file at `relative` under `root` (a folder's `index.html`), as the browser asked: a compressed copy when
 /// it takes one, and `304` when its `If-None-Match` names the copy it would be sent.
-async fn file(root: &Path, relative: &str, asked: &HeaderMap, domains: &Domains) -> Option<Response> {
+async fn file(
+    root: &Path,
+    relative: &str,
+    asked: &HeaderMap,
+    domains: &Domains,
+    analytics: Option<&str>,
+) -> Option<Response> {
     let mut on_disk = root.join(relative);
     if relative.is_empty() || relative.ends_with('/') {
         on_disk.push("index.html");
@@ -98,7 +105,8 @@ async fn file(root: &Path, relative: &str, asked: &HeaderMap, domains: &Domains)
     // A page's policy is read from the page itself, whichever copy of it is sent, and on a 304 too.
     let plain =
         if content_type(&on_disk).starts_with("text/html") { OnDisk::read(&on_disk).await } else { None };
-    let policy = plain.as_ref().map_or(HeaderValue::from_static(NOT_A_PAGE), |page| page.policy(domains));
+    let policy =
+        plain.as_ref().map_or(HeaderValue::from_static(NOT_A_PAGE), |page| page.policy(domains, analytics));
     let mut headers = headers(&on_disk, relative.starts_with(IMMUTABLE), policy);
     headers.insert(header::VARY, HeaderValue::from_static("Accept-Encoding"));
     if let Some(encoding) = encoding {
@@ -147,11 +155,11 @@ fn headers(file: &Path, immutable: bool, policy: HeaderValue) -> HeaderMap {
 }
 
 /// The dashboard's own "not found" page, or a plain one.
-async fn not_found(root: &Path, method: &Method, domains: &Domains) -> Response {
+async fn not_found(root: &Path, method: &Method, domains: &Domains, analytics: Option<&str>) -> Response {
     let page = root.join("404.html");
     match OnDisk::read(&page).await {
         Some(found) if *method == Method::GET => {
-            let headers = headers(&page, false, found.policy(domains));
+            let headers = headers(&page, false, found.policy(domains, analytics));
             (StatusCode::NOT_FOUND, headers, found.into_bytes()).into_response()
         }
         _ => StatusCode::NOT_FOUND.into_response(),

@@ -214,3 +214,13 @@ fn never_shows_a_secret_in_debug_output() {
     }
     assert!(shown.contains("127.0.0.1:4700"), "{shown}");
 }
+
+#[test]
+fn environment_is_production_unless_it_says_preview_or_development() {
+    let token = "t".repeat(32);
+    let word = |pairs: &[(&str, &str)]| Config::from_env(env(pairs)).unwrap().environment;
+    assert_eq!(word(&[("WEFT_TOKEN", &token)]), "production");
+    assert_eq!(word(&[("WEFT_TOKEN", &token), ("WEFT_ENVIRONMENT", "preview")]), "preview");
+    assert_eq!(word(&[("WEFT_TOKEN", &token), ("WEFT_ENVIRONMENT", "development")]), "development");
+    assert_eq!(word(&[("WEFT_TOKEN", &token), ("WEFT_ENVIRONMENT", "staging")]), "production");
+}

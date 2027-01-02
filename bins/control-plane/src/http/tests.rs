@@ -37,6 +37,7 @@ pub(crate) fn state() -> State {
         release_version: "0.1.0".to_owned(),
         freeze_previews_after: Some(900),
         posthog: None,
+        environment: "production",
         github_token: None,
         dashboard_dir: None,
         cloud_apis: crate::config::CloudApis::default(),

@@ -367,6 +367,7 @@
     "weft-agent": "bin",
     "weft-cli": "bin",
     "weft-control-plane": "bin",
+    "weft-pixel": "bin",
     "weft-router": "bin",
     "weft-features": "features",
     "weft-fuzz": "fuzz",

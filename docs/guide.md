@@ -729,6 +729,13 @@ split as Vercel splits them: `build.env` is the build's, and the top-level `env`
 commands, `weft run` and `weft dev`, never the other way round. The project's own variables win over both
 (decision 0144).
 
+One variable is Weft's own: `WEFT_X_PIXEL_ID` names the project's X (Twitter) pixel, and a build given it puts X's
+base snippet before the `</head>` of every page the build leaves, so the site's repository never holds the snippet
+(decision 2578). Set it for production alone and previews carry nothing. Pages an app renders as they are asked
+for are not a build's to put it in — an app adds the snippet to its own templates — and a site whose headers set a
+strict Content-Security-Policy must allow `static.ads-twitter.com` and `analytics.twitter.com`, or its visitors'
+browsers block the pixel though it stands in the page.
+
 Every build also sees the variables Vercel gives its builds, which frameworks made for Vercel read: `VERCEL=1`,
 `CI=1`, `VERCEL_ENV` and `VERCEL_TARGET_ENV` (`production` or `preview`), `VERCEL_GIT_PROVIDER`, `VERCEL_GIT_REPO_OWNER`,
 `VERCEL_GIT_REPO_SLUG`, `VERCEL_GIT_COMMIT_REF` (the branch) and `VERCEL_GIT_COMMIT_SHA` (none for a deploy from a

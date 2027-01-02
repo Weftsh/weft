@@ -67,6 +67,7 @@ pub(super) async fn whoami<S: Stores>(
         login: None,
         operator: false,
         team: Some(team.to_string()),
+        analytics_id: Some(state.analytics_id(&team).to_string()),
         agent: None,
         bills: state.stripe.is_some(),
         mails: state.mails(),
