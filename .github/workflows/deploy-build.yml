@@ -125,6 +125,9 @@ jobs:
           # The public project key every page of the site carries.
           PUBLIC_POSTHOG_KEY: ${{ secrets.WEFT_POSTHOG_KEY }}
           PUBLIC_POSTHOG_HOST: https://us.i.posthog.com
+          # The X pixel's ID, which every page of the site carries too (decision 2578). Unlike the key above
+          # it may be missing: the step at the end then puts nothing in, and the build goes on.
+          WEFT_X_PIXEL_ID: ${{ secrets.WEFT_X_PIXEL_ID }}
         working-directory: web
         run: |
           [ -n "$PUBLIC_POSTHOG_KEY" ] || { echo "::error::the WEFT_POSTHOG_KEY secret is not set"; exit 1; }
@@ -137,6 +140,12 @@ jobs:
           bash ../.github/deploy/posthog-key.sh check-bundle site/dist/_astro
           wait "$dashboard" || { echo "::error::dashboard build failed"; cat "$RUNNER_TEMP/dashboard.log"; exit 1; }
           tail -n 20 "$RUNNER_TEMP/dashboard.log"
+          # The X pixel goes into the site's and the dashboard's pages here, by the platform's own step
+          # (decision 2578), the same one an agent's build runs: never by either's source, which stays free
+          # of it. No ID set: the step says so, puts nothing in, and this build goes on without it. The base
+          # snippet only: the events a signup or a purchase sends are separate work, not this step's.
+          cargo run -p weft-pixel --quiet -- site/dist
+          cargo run -p weft-pixel --quiet -- dashboard/out
       - name: Pack them, each in the folder it is deployed from
         run: |
           mkdir -p dist

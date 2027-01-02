@@ -58,8 +58,9 @@ const WRITES: &[(&str, &str, &str)] = &[
     ("warm.yml", "publish", "attestations"),
 ];
 
-/// Secrets by name only: the marketing site carries this one in every page.
-pub(super) const PUBLIC: &[&str] = &["WEFT_POSTHOG_KEY"];
+/// Secrets by name only: the marketing site carries each of these in every page — a key its visitors'
+/// browsers are given, and the X pixel's ID, which is a public name by design (decision 2578).
+pub(super) const PUBLIC: &[&str] = &["WEFT_POSTHOG_KEY", "WEFT_X_PIXEL_ID"];
 
 /// Programs that run what a dependency brought: its build script, its install script, its macros.
 const RUNS_DEPENDENCIES: &[&str] =
