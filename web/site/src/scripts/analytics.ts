@@ -12,7 +12,7 @@
 // build time, after the page has loaded, so it never slows the first paint.
 
 import { CTA_EVENT } from "../content";
-import { POSTHOG_HOST, POSTHOG_KEY } from "../config";
+import { POSTHOG_HOST, POSTHOG_KEY, RELEASE } from "../config";
 import { keepErrors } from "./early-errors";
 import { campaign, firstTouch, forget, type Source } from "./first-touch";
 import { mayBeJoined } from "./joined-zones";
@@ -131,14 +131,30 @@ function onClick(event: MouseEvent): void {
   });
 }
 
+/** Which surface of the site this is (issue 2573): the same build answers for the docs name too, and its
+ *  pageviews are told from the marketing pages' by the name the visitor came to. */
+function surfaceOf(hostname: string): string {
+  return hostname === "docs.weft.sh" ? "docs" : "site";
+}
+
+/** Which environment a page on `hostname` is in (issue 2573): the hosted names are production, a developer's
+ *  own machine is development, and any other name (a preview's) is a preview. */
+function environmentOf(hostname: string): string {
+  if (hostname === "weft.sh" || hostname === "docs.weft.sh" || hostname === "app.weft.sh") return "production";
+  if (hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]") return "development";
+  return "preview";
+}
+
 async function loadPostHog(): Promise<void> {
   if (!usablePosthogKey(POSTHOG_KEY)) return;
   const { default: posthog } = await import("posthog-js");
   posthog.init(POSTHOG_KEY, {
     api_host: POSTHOG_HOST,
-    // Whoever may not be joined is somebody new on every page: PostHog keeps no id in their browser. It asks for no flags
-    // either, which it would put on their every event as if they had seen the variant.
-    ...(joined ? {} : { persistence: "memory", advanced_disable_feature_flags: true }),
+    // Whoever may be joined keeps their id in a cookie on the root domain, so the dashboard on app.weft.sh
+    // reads the same visitor and their visits join their sign-in (issue 2573). Whoever may not be joined is
+    // somebody new on every page: PostHog keeps no id in their browser. It asks for no flags either, which it
+    // would put on their every event as if they had seen the variant.
+    ...(joined ? { cross_subdomain_cookie: true } : { persistence: "memory", advanced_disable_feature_flags: true }),
     capture_pageview: true,
     person_profiles: "identified_only",
     // Uncaught errors and unhandled rejections go to error tracking (PostHog's `$exception`).
@@ -152,8 +168,16 @@ async function loadPostHog(): Promise<void> {
     // A click says which button by its words; its attributes may hold an address (a link to sign-in carries one).
     mask_all_element_attributes: true,
   });
-  // Every event from the site says where it came from, so its errors are told from other products' in one project.
-  posthog.register({ product: "weft", source: "weft-frontend", surface: "site", app: "weft" });
+  // Every event from the site says where it came from, so its errors are told from other products' in one project,
+  // and which surface, environment and release sent it (issue 2573).
+  posthog.register({
+    product: "weft",
+    source: "weft-frontend",
+    surface: surfaceOf(location.hostname),
+    app: "weft",
+    environment: environmentOf(location.hostname),
+    release: RELEASE,
+  });
   // It listens for errors itself since `init`, in this same step.
   tellEarlyErrors?.();
   analytics = posthog;

@@ -40,7 +40,7 @@ const PAGE_POLICY: &str = "bins/control-plane/src/http/page_policy.rs";
 const ANALYTICS_NEEDLES: &[&str] = &[
     "posthog.init",
     "capture_pageview: true",
-    r#"register({ product: "weft", source: "weft-frontend", surface: "site""#,
+    "register({\n    product: \"weft\",\n    source: \"weft-frontend\",\n    surface: surfaceOf(location.hostname),\n    app: \"weft\",\n    environment: environmentOf(location.hostname),\n    release: RELEASE,\n  })",
     r#"/^phc_[A-Za-z0-9]{40,}$/"#,
 ];
 

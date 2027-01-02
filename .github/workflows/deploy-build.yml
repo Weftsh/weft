@@ -125,6 +125,8 @@ jobs:
           # The public project key every page of the site carries.
           PUBLIC_POSTHOG_KEY: ${{ secrets.WEFT_POSTHOG_KEY }}
           PUBLIC_POSTHOG_HOST: https://us.i.posthog.com
+          # The release both frontends tag their analytics events with (issue 2573): this commit.
+          PUBLIC_RELEASE: ${{ github.sha }}
           # The X pixel's ID, which every page of the site carries too (decision 2578). Unlike the key above
           # it may be missing: the step at the end then puts nothing in, and the build goes on.
           WEFT_X_PIXEL_ID: ${{ secrets.WEFT_X_PIXEL_ID }}

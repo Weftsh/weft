@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 
 import "./globals.css";
+import { Analytics } from "../src/analytics-boot.tsx";
 import { ErrorReporting } from "../src/error-reporting.tsx";
 
 export const metadata: Metadata = {
@@ -21,7 +22,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <meta property="csp-nonce" />
       </head>
       <body className="min-h-dvh font-sans antialiased">
-        <ErrorReporting>{children}</ErrorReporting>
+        <ErrorReporting>
+          <Analytics>{children}</Analytics>
+        </ErrorReporting>
       </body>
     </html>
   );

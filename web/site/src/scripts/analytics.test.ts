@@ -14,7 +14,8 @@ Object.assign(globalThis, { given });
 
 /** What the script imports that Node cannot read as it stands, or that a test gives in its place. */
 const INSTEAD: Record<string, string> = {
-  "../config": "export const POSTHOG_KEY = given.key; export const POSTHOG_HOST = 'https://posthog.test';",
+  "../config":
+    "export const POSTHOG_KEY = given.key; export const POSTHOG_HOST = 'https://posthog.test'; export const RELEASE = '0.0.0+test';",
   "../content": "export const CTA_EVENT = 'cta_click';",
   "posthog-js": "export default await given.load();",
 };
@@ -42,14 +43,21 @@ let moment = LOADED;
 
 /** Opens a page in the time zone `timeZone`: its one link to sign-in, what PostHog was started with, its headline, which
  *  a flag that is on would re-word, and the flags that were read. */
-async function opened(timeZone: string, key: string, load: (posthog: object) => unknown, flags?: object) {
+async function opened(
+  timeZone: string,
+  key: string,
+  load: (posthog: object) => unknown,
+  flags?: object,
+  at = "https://weft.sh/?utm_source=x",
+) {
   const started: Record<string, unknown>[] = [];
+  const registered: Record<string, unknown>[] = [];
   const read: string[] = [];
   const headline = { dataset: { experiment: "headline" }, querySelector: () => null, textContent: "As built" };
   const posthog = {
     init: (_: string, options: Record<string, unknown>) => started.push(options),
     get_distinct_id: () => ID,
-    register: () => undefined,
+    register: (properties: Record<string, unknown>) => registered.push(properties),
     capture: () => undefined,
     onFeatureFlags: (then: () => void) => then(),
     getFeatureFlag: (flag: string) => read.push(flag),
@@ -58,7 +66,7 @@ async function opened(timeZone: string, key: string, load: (posthog: object) => 
   Object.assign(given, { key, load: () => load(posthog) });
   mock.method(Intl, "DateTimeFormat", () => ({ resolvedOptions: () => ({ timeZone }) }));
   const link = { href: SIGN_IN };
-  const page = new URL("https://weft.sh/?utm_source=x");
+  const page = new URL(at);
   Object.assign(globalThis, {
     window: Object.assign(new EventTarget(), { requestIdleCallback: moment.idle, __WEFT_FLAGS__: flags }),
     location: page,
@@ -73,7 +81,7 @@ async function opened(timeZone: string, key: string, load: (posthog: object) => 
   });
   run += 1;
   await import(`./analytics.ts?${run}`);
-  return { link, started, headline, read };
+  return { link, started, registered, headline, read };
 }
 
 /** Lets the script's own import of PostHog end: the same module is imported here, and ends for both at once. */
@@ -166,4 +174,40 @@ test("listens for no error where there is no key", async () => {
   const listening = mock.method(EventTarget.prototype, "addEventListener");
   await opened("America/New_York", "", () => undefined);
   assert.equal(listening.mock.callCount(), 0);
+});
+
+test("keeps a joined visitor's id in a cookie on the root domain, so the dashboard reads the same visitor", async () => {
+  const { started, registered } = await opened("America/New_York", KEY, (posthog) => posthog);
+  await settled();
+  assert.equal(started[0]?.cross_subdomain_cookie, true);
+  assert.deepEqual(registered, [
+    {
+      product: "weft",
+      source: "weft-frontend",
+      surface: "site",
+      app: "weft",
+      environment: "production",
+      release: "0.0.0+test",
+    },
+  ]);
+});
+
+test("calls the docs name its own surface, in the same tags", async () => {
+  const { registered } = await opened(
+    "America/New_York",
+    KEY,
+    (posthog) => posthog,
+    undefined,
+    "https://docs.weft.sh/guide",
+  );
+  await settled();
+  assert.equal(registered[0]?.surface, "docs");
+  assert.equal(registered[0]?.environment, "production");
+});
+
+test("keeps no cross-subdomain cookie for a visitor who may not be joined", async () => {
+  const { started } = await opened("Europe/London", KEY, (posthog) => posthog);
+  await settled();
+  assert.ok(!("cross_subdomain_cookie" in (started[0] ?? {})), "no root-domain cookie is written");
+  assert.equal(started[0]?.persistence, "memory");
 });

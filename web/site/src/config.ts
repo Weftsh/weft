@@ -14,3 +14,7 @@ export const REPORT_URL: string = env.PUBLIC_REPORT_URL || "/report";
 export const POSTHOG_KEY: string = env.PUBLIC_POSTHOG_KEY || "";
 
 export const POSTHOG_HOST: string = env.PUBLIC_POSTHOG_HOST || "https://us.i.posthog.com";
+
+/** The release these pages were built from (the workflow sets it to the commit; issue 2573): every event says
+ *  which build sent it. A build that was not told says `development`. */
+export const RELEASE: string = env.PUBLIC_RELEASE || "development";
