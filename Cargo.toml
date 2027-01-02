@@ -45,6 +45,7 @@ members = [
   "bins/agent",
   "bins/cli",
   "bins/control-plane",
+  "bins/pixel",
   "bins/router",
   "xtask",
 ]
